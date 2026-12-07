@@ -1,0 +1,859 @@
+export type ScenarioDifficultyId =
+  | 'estabilizacion-ordenada'
+  | 'equilibrio-fragil'
+  | 'herencia-critica'
+  | 'colapso-sistemico';
+
+export type ScenarioProblemFocus =
+  | 'random'
+  | 'inflation-crisis'
+  | 'fx-reserves-crisis'
+  | 'debt-liabilities-bomb';
+
+export type ScenarioStartMode = 'month-1' | 'emergency-relief' | 'random';
+
+export interface VictoryTargetsConfig {
+  maxMonthlyInflationPct: number;
+  minNetReservesUsdM: number;
+  minActivityIndex: number;
+  minCredibility?: number;
+  summaryText: string;
+}
+
+export interface ProceduralScenarioMeta {
+  difficultyId: ScenarioDifficultyId;
+  difficultyName: string;
+  difficultyTierLabel: string;
+  problemFocus: Exclude<ScenarioProblemFocus, 'random'>;
+  problemFocusLabel: string;
+  requestedFocus: ScenarioProblemFocus;
+  isEmergencyRelief: boolean;
+  startMonth: number;
+  dossierCode: string;
+  remuneratedToBaseRatioPct: number;
+  initialRealRateDiffPct: number;
+}
+
+export type LegacyScenarioId =
+  | 'herencia-critica'
+  | 'atraso-elecciones'
+  | 'estabilizacion-fragil'
+  | 'caja-conversion'
+  | 'super-ciclo-commodities'
+  | 'silla-caliente';
+
+export type ScenarioId = LegacyScenarioId | ScenarioDifficultyId;
+
+export type ExchangeRegime = 'free-float' | 'crawling-peg' | 'strict-controls';
+
+export type RofexInterventionLevel = 'none' | 'low' | 'medium' | 'high';
+
+export type SterilizationAuctionStrategy = 'fix-rate' | 'absorb-quantity';
+
+export type NominalAnchorRegime =
+  | 'inflation-targeting'
+  | 'monetary-aggregates'
+  | 'fx-bands';
+
+export interface NominalAnchorState {
+  regime: NominalAnchorRegime;
+  /** Monthly CPI target path (%) under Inflation Targeting */
+  inflationTargetMonthlyPct: number;
+  /** Consecutive months with monthlyInflation > inflationTargetMonthlyPct */
+  inflationMissStreak: number;
+  /** Consecutive months meeting the inflation target (grants +3 credibility every 3 months) */
+  inflationHitStreak: number;
+  /** Strict Monetary Base cap (Trillions ARS) under Monetary Aggregates */
+  monetaryBaseCapTrn: number;
+  /** Official FX flotation band floor (ARS per USD) under FX Bands */
+  bandFloorFx: number;
+  /** Official FX flotation band ceiling (ARS per USD) under FX Bands */
+  bandCeilingFx: number;
+  /** True if reserves were insufficient to defend the FX band ceiling */
+  bandBroken: boolean;
+  /** Latest operational headline triggered by the nominal anchor */
+  lastAnchorEvent: string | null;
+}
+
+export interface RateCorridorMetrics {
+  passiveTna: number;
+  activeTna: number;
+  spreadPts: number;
+  callRateTna: number;
+  regime: 'narrow' | 'balanced' | 'wide';
+  label: string;
+  banksDeltaPts: number;
+  endogenousRateAdjustmentPct: number;
+  activityVolatilityDrag: number;
+  remVolatilityPp: number;
+}
+
+export type DebtSwapIndexation = 'cer' | 'dollar-linked';
+
+export interface MaturityWallState {
+  /** Maturing BCRA Letras over the next 6 months [M+1 .. M+6] in Trillions ARS */
+  bucketsTrn: [number, number, number, number, number, number];
+  /** Long-term (6-12m) indexed debt stock created via Voluntary Swaps (Trillions ARS) */
+  indexedLongTermDebtTrn: number;
+  /** Dominant indexation mechanism of swapped long-term debt */
+  indexedType: DebtSwapIndexation | null;
+  /** Mandate month when the last Voluntary Debt Swap was executed (quarterly cooldown = 3 months) */
+  lastSwapMonth: number | null;
+}
+
+export type ShockSeverity = 'positive' | 'neutral' | 'negative' | 'critical';
+
+export type LiquidityAgreementType = 'imf-facility' | 'bank-repo';
+
+export type MinisterProfile = 'orthodox-fiscal' | 'pro-consumption' | 'pragmatic-emergency';
+
+export interface EconomyMinisterState {
+  name: string;
+  profile: MinisterProfile;
+  profileLabel: string;
+  mandateSummary: string;
+  /** Consecutive months with alignment (sectors.economyMinistry) below 15% */
+  lowAlignmentStreak: number;
+  /** Months in office (used by Pragmatic minister's 6-month results horizon) */
+  monthsInOffice: number;
+  /** Total cabinet reshuffles occurred during the mandate */
+  reshuffleCount: number;
+}
+
+export interface ElectoralCycleState {
+  isPreElectoral: boolean;
+  isElectionMonth: boolean;
+  electionType: 'legislative' | 'presidential' | null;
+  nextElectionType: 'legislative' | 'presidential';
+  nextElectionMonth: number;
+  monthsUntilElection: number;
+  label: string;
+  /** Structural + proportional FX gap dollarization pressure (%) during pre-electoral window */
+  dollarizationPressurePct: number;
+}
+
+export interface ElectionOutcome {
+  month: number;
+  dateLabel: string;
+  electionType: 'legislative' | 'presidential';
+  won: boolean;
+  credibilityDelta: number;
+  ministryAlignmentDelta: number;
+  headline: string;
+  summary: string;
+}
+
+export interface ImfAuditEvent {
+  month: number;
+  dateLabel: string;
+  agreementId: string;
+  agreementName: string;
+  scheduledDisbursementUsdM: number;
+  waiverDisbursementUsdM: number;
+  waiversUsed: number;
+  maxWaivers: number;
+  reservesTargetUsdM: number;
+  actualReservesUsdM: number;
+  reservesMet: boolean;
+  zeroEmissionMet: boolean;
+  realRateTargetRequired: boolean;
+  realRateMet: boolean;
+  missedReasons: string[];
+}
+
+export type ImfAuditChoice = 'request-waiver' | 'suspend-agreement';
+
+export type GameMode = 'standard' | 'sandbox';
+
+export interface CityThermometerMetrics {
+  /** Fixed-term deposit rollover rate in ARS (25..98%); <70% warns pesos migrating to USD */
+  plazoFijoRolloverPct: number;
+  /** Monthly net private USD deposit flow (USD M / month); negative = window withdrawals */
+  usdDepositFlowUsdM: number;
+  /** Real street purchasing power / mass consumption index (Base 100) */
+  massConsumptionIndex: number;
+  /** Concise street warning if rollover < 70% or USD deposit run occurs */
+  streetAlert: string | null;
+}
+
+export type MilestoneCategory = 'positive' | 'critical' | 'political';
+
+export interface MilestoneSnapshotSummary {
+  monthlyInflation: number;
+  netReservesUsdM: number;
+  fxGap: number;
+  activityIndex: number;
+  credibility: number;
+  policyRateTna: number;
+  officialFx: number;
+  financialFx: number;
+}
+
+export interface Milestone {
+  id: string;
+  month: number;
+  dateLabel: string;
+  title: string;
+  detail: string;
+  category: MilestoneCategory;
+  snapshot: MilestoneSnapshotSummary;
+}
+
+export type SandboxShockId =
+  | 'devaluation-30'
+  | 'soy-boom'
+  | 'bank-run'
+  | 'massive-emission';
+
+export interface SandboxShockPreset {
+  id: SandboxShockId;
+  label: string;
+  shortTag: string;
+  description: string;
+  tone: 'positive' | 'warning' | 'critical';
+}
+
+export interface AutopilotComparisonResult {
+  baselineHistory: MacroSnapshot[];
+  playerCumulativeInflationPct: number;
+  baselineCumulativeInflationPct: number;
+  /** Positive means player avoided inflation vs autopilot; negative means player had higher inflation */
+  cumulativeInflationDiffPct: number;
+  /** Positive means player ended with more Net Reserves than autopilot */
+  reservesDiffUsdM: number;
+  /** Positive means player ended with higher Activity Index than autopilot */
+  activityDiffPts: number;
+  summaryText: string;
+}
+
+export type CreditRatingGrade = 'D' | 'CCC' | 'B-' | 'B' | 'B+' | 'BB-' | 'BB+';
+
+export type CreditRatingOutlook = 'Negativa' | 'Estable' | 'Positiva';
+
+export type CreditRatingAction = 'upgrade' | 'downgrade' | 'outlook-negative' | 'affirmed';
+
+export interface AgencyCommentary {
+  agency: string;
+  role: string;
+  stance: 'positive' | 'neutral' | 'negative';
+  comment: string;
+}
+
+export interface SemestralRatingReport {
+  month: number;
+  dateLabel: string;
+  previousRating: CreditRatingGrade;
+  newRating: CreditRatingGrade;
+  previousOutlook: CreditRatingOutlook;
+  newOutlook: CreditRatingOutlook;
+  action: CreditRatingAction;
+  compositeScore: number;
+  credibilityDelta: number;
+  fxGapDelta: number;
+  repoAnnualRatePct: number;
+  rolloverBonusPp: number;
+  headline: string;
+  criteriaBreakdown: {
+    reservesTrajectory: { label: string; score: number; detail: string };
+    nominalAnchorCompliance: { label: string; score: number; detail: string };
+    bcraIndependence: { label: string; score: number; detail: string };
+    fxGapStability: { label: string; score: number; detail: string };
+  };
+  agencyCommentaries: AgencyCommentary[];
+}
+
+export interface CreditRatingState {
+  grade: CreditRatingGrade;
+  outlook: CreditRatingOutlook;
+  lastEvaluatedMonth: number;
+  repoAnnualRatePct: number;
+  rolloverBonusPp: number;
+  score: number;
+  semesterStartReservesUsdM: number;
+  semesterTreasuryEmissions: number;
+  semesterAnchorBreaches: number;
+  lastReport: SemestralRatingReport | null;
+}
+
+export interface StressTestParams {
+  /** Simulated FX devaluation jump (0% to +80%) */
+  fxJumpPct: number;
+  /** Simulated Peso time-deposit run (0% to 50%) */
+  pesoDepositRunPct: number;
+  /** Simulated USD bank deposit withdrawal run (0% to 60%) */
+  usdDepositRunPct: number;
+}
+
+export interface StressTestResult {
+  lcrPct: number;
+  status: 'healthy' | 'warning' | 'critical';
+  statusLabel: string;
+  postShockNetReservesUsdM: number;
+  postShockGrossReservesUsdM: number;
+  postShockOfficialFx: number;
+  usdOutflowUsdM: number;
+  pesoOutflowTrn: number;
+  emergencyRediscountTrn: number;
+  corralitoRisk: boolean;
+  preventiveRecommendation: string;
+  vulnerabilities: string[];
+}
+
+export type EquityTicker = 'GGAL' | 'BMA' | 'YPFD' | 'PAMP' | 'TXAR' | 'CRES';
+
+export type StockTrendStance = 'bullish' | 'bearish' | 'neutral';
+
+export interface EquityQuote {
+  ticker: EquityTicker;
+  name: string;
+  sector: string;
+  priceUsd: number;
+  monthlyChangePct: number;
+  driverLabel: string;
+}
+
+export interface CapitalMarketsSnapshot {
+  /** S&P Merval measured in USD CCL (base 1.200 pts) */
+  mervalUsd: number;
+  /** Monthly percentage variation of S&P Merval USD CCL */
+  mervalMonthlyChangePct: number;
+  /** Sovereign Country Risk spread in basis points (EMBI+, ~650 pb easy up to ~2.400+ pb crisis) */
+  countryRiskBps: number;
+  /** Monthly variation in Country Risk (pb) */
+  countryRiskDeltaBps: number;
+  /** Reference sovereign bond AL30D parity in USD (35 to 85 USD, inversely correlated with Country Risk) */
+  al30dParityUsd: number;
+  /** Monthly percentage variation of AL30D parity */
+  al30dMonthlyChangePct: number;
+  /** 6 benchmark Argentine ADRs (Panel Líder by sector) */
+  equities: EquityQuote[];
+}
+
+export interface EquityLivePreview {
+  ticker: EquityTicker;
+  stance: StockTrendStance;
+  stanceLabel: '▲ Alcista' | '▼ Bajista' | '— Neutral';
+  projectedChangePct: number;
+  projectedPriceUsd: number;
+  reason: string;
+}
+
+
+export type CommunicationLevel = 'optional' | 'recommended' | 'required';
+
+export interface CommunicationRequirement {
+  level: CommunicationLevel;
+  badgeLabel: string;
+  reasons: string[];
+  primaryReason: string;
+  minChars: number;
+}
+
+export type PresidentArchetypeId =
+  | 'monetary-hawk'
+  | 'pragmatic-desk'
+  | 'developmentalist';
+
+export interface PresidentArchetypeSpec {
+  id: PresidentArchetypeId;
+  name: string;
+  shortLabel: string;
+  subtitle: string;
+  advantageTitle: string;
+  advantageDetail: string;
+  disadvantageTitle: string;
+  disadvantageDetail: string;
+  badgeTone: 'cyan' | 'amber' | 'emerald';
+  initialCredibilityDelta: number;
+  initialBanksDelta: number;
+  initialMinistryDelta: number;
+  initialExportersDelta: number;
+  initialFxGapDelta: number;
+}
+
+export type BlackSwanEventId =
+  | 'historic-drought'
+  | 'super-dollar-fed'
+  | 'brazil-devaluation'
+  | 'financial-tailwind';
+
+export interface ActiveBlackSwanEvent {
+  id: BlackSwanEventId;
+  title: string;
+  shortLabel: string;
+  description: string;
+  effectSummary: string;
+  tone: 'negative' | 'positive';
+  startedMonth: number;
+  totalTurns: number;
+  /** Turns remaining including the current active turn (counts down to 1, then clears on next turn) */
+  remainingTurns: number;
+  /** True only on the turn the Black Swan first erupts (used for one-time shocks like -10 pts ITCRM) */
+  justTriggered?: boolean;
+}
+
+export interface GlobalContextState {
+  /** US Fed Funds Rate (%) between 1.0% and 6.5% */
+  fedRatePct: number;
+  /** Agro/Energy Commodities Index (Base 100) */
+  commoditiesIndex: number;
+  /** Last mandate month when global context shifted */
+  lastUpdatedMonth: number;
+  /** Change in Fed rate vs previous quarter */
+  fedRateDelta: number;
+  /** Change in Commodities index vs previous quarter */
+  commoditiesDelta: number;
+  /** Concise Spanish market context summary */
+  summary: string;
+  /** Currently active multi-turn international Black Swan shock (3–5 turns) */
+  activeBlackSwan?: ActiveBlackSwanEvent | null;
+  /** Total Black Swan events triggered so far during the mandate (capped at 2 in 48m) */
+  blackSwansTriggeredCount?: number;
+  /** Month when the previous Black Swan concluded (enforces cooldown spacing) */
+  lastBlackSwanEndMonth?: number;
+  /** IDs of Black Swans already experienced in this mandate to avoid repeats */
+  triggeredBlackSwanIds?: BlackSwanEventId[];
+}
+
+export interface ExportDollarState {
+  /** Remaining active turns of the Special Export Dollar (0 = inactive, 1..2 = active) */
+  remainingTurns: number;
+  /** Remaining cooldown months after the 2-turn window concludes (0 = ready, 1..6 = cooling down) */
+  cooldownMonthsRemaining: number;
+  /** Total times the Export Dollar regime has been activated during the mandate */
+  usesCount: number;
+  /** Last mandate month when the regime was activated */
+  lastActivatedMonth: number | null;
+  /** Estimated extraordinary USD M inflow per active turn (800..1400 USD M) */
+  lastInflowUsdM: number;
+}
+
+export type CityLeakType =
+  | 'fx-devaluation'
+  | 'surprise-rate-cut'
+  | 'encajes-corralito'
+  | 'treasury-printing';
+
+export type CityLeakChoice = 'deny' | 'silence';
+
+export interface CityLeakEvent {
+  id: string;
+  type: CityLeakType;
+  month: number;
+  headline: string;
+  rumorQuote: string;
+  /** Human-readable description of the immediate cost if player stays silent */
+  silenceCostSummary: string;
+  /** Human-readable description of what action violates an official denial for 2 turns */
+  denialRuleSummary: string;
+  /** Immediate impacts applied if player chooses silence (or closes turn without denying) */
+  fxGapImpactPp: number;
+  reservesImpactUsdM: number;
+  remImpactPp: number;
+  credibilityImpactPts: number;
+  banksImpactPts: number;
+  /** Current resolution state during the active month */
+  status: 'pending' | 'denied' | 'silenced';
+}
+
+export interface CityLeakDenialCommitment {
+  id: string;
+  type: CityLeakType;
+  deniedAtMonth: number;
+  /** Number of turn executions left during which contradicting the denial triggers -15 Credibility (starts at 2) */
+  remainingTurns: number;
+  ruleSummary: string;
+  /** Baseline metrics captured at the moment of denial to verify contradiction */
+  baselineRateTna: number;
+  baselineEncajesPct: number;
+  baselineCepoLayersCount: number;
+}
+
+export type ManagementStyleId =
+  | 'surgeon'
+  | 'orthodox-hawk'
+  | 'fx-anchor-voluntarist';
+
+export interface ManagementStyleBadge {
+  id: ManagementStyleId;
+  label: string;
+  shortLabel: string;
+  tone: 'emerald' | 'sky' | 'amber';
+  criteriaSummary: string;
+  effectSummary: string;
+}
+
+export interface CepoLayers {
+  /** Cupo a Importadores (SIRA / Plazos) */
+  importQuotas: boolean;
+  /** Intervención en Dólar Financiero (CCL / MEP) */
+  financialDollarIntervention: boolean;
+  /** Restricción al Ahorro Minorista */
+  retailSavingsRestriction: boolean;
+}
+
+export interface FactorContribution {
+  label: string;
+  value: number;
+  unit: 'pp' | 'USD M';
+}
+
+export interface TurnOutcomeBreakdown {
+  inflationDeltaPp: number;
+  inflationFactors: FactorContribution[];
+  reservesDeltaUsdM: number;
+  reservesFactors: FactorContribution[];
+}
+
+export interface MandateAchievement {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+}
+
+export interface EconomicShock {
+  id: string;
+  title: string;
+  description: string;
+  category: 'Externo' | 'Fiscal' | 'Político' | 'Financiero' | 'Sector Real';
+  severity: ShockSeverity;
+  /** Direct pressure on monthly inflation in percentage points */
+  inflationPressure: number;
+  /** Direct USD millions pressure on net reserves */
+  reservesImpactUsdM: number;
+  /** Direct impact on FX gap in percentage points */
+  fxGapPressure: number;
+  /** Direct impact on economic activity index points */
+  activityImpact: number;
+  /** Direct impact on Treasury monthly financing need (Trillions ARS) */
+  treasuryNeedDeltaBn: number;
+}
+
+export interface RofexContract {
+  id: string;
+  issuedMonth: number;
+  maturityMonth: number;
+  level: Exclude<RofexInterventionLevel, 'none'>;
+  /** Contract notional volume in USD Millions */
+  notionalUsdM: number;
+  /** Agreed future official FX strike price (ARS per USD) */
+  strikeFx: number;
+}
+
+export interface LiquidityAgreement {
+  id: string;
+  type: LiquidityAgreementType;
+  name: string;
+  disbursementUsdM: number;
+  startMonth: number;
+  targetMonth: number;
+  targetDescription: string;
+  /** For reserve accumulation target: minimum net reserves required at targetMonth */
+  targetNetReservesUsdM?: number;
+  /** For zero fiscal emission target: must keep treasuryAssistance === false */
+  requireZeroTreasuryEmission?: boolean;
+  /** Tracks whether zero-emission rule was already violated during the quarter */
+  violatedEarly?: boolean;
+  /** IMF quarterly mission fields */
+  quarterStartReservesUsdM?: number;
+  quarterlyReserveGainTargetUsdM?: number;
+  quarterlyDisbursementUsdM?: number;
+  treasuryEmittedThisQuarter?: boolean;
+  requirePositiveRealRate?: boolean;
+  waiversUsed?: number;
+  reviewsPassed?: number;
+}
+
+export interface TreasuryAuctionEvent {
+  month: number;
+  dateLabel: string;
+  maturingDebtTrn: number;
+  privateRolloverPct: number;
+  shortfallTrn: number;
+  title: string;
+  description: string;
+}
+
+export type TreasuryAuctionChoice = 'assist-secondary-market' | 'maintain-independence';
+
+export interface SectorRelations {
+  /** Ministerio de Economía / Poder Ejecutivo (0-100) */
+  economyMinistry: number;
+  /** Asociación de Bancos ADEBA/ABA (0-100) */
+  banks: number;
+  /** Sector Exportador Agro y Energía (0-100) */
+  exporters: number;
+}
+
+export interface SectorMessages {
+  economyMinistry: string;
+  banks: string;
+  exporters: string;
+}
+
+export interface PolicyDecision {
+  /** Passive Repo Rate / Floor of Interest Rate Corridor (Tasa de Pases Pasivos - TNA %) from 10 to 200 */
+  policyRateTna: number;
+  /** Active Repo Rate / Ceiling of Interest Rate Corridor (Tasa de Pases Activos - TNA %, always >= policyRateTna) */
+  activeRepoRateTna?: number;
+  /** Bank Reserve Requirements (Encajes %) from 5 to 60 */
+  reserveRequirementPct: number;
+  /** Exchange Rate Regime (derived automatically from cepoLayers when toggled) */
+  exchangeRegime: ExchangeRegime;
+  /** Layered FX controls (Cepo por Capas) */
+  cepoLayers: CepoLayers;
+  /** Monthly controlled devaluation rate (%) when using crawling-peg (0 to 15) */
+  crawlingPegRatePct: number;
+  /** FX Market Intervention in USD Millions (-2000 sell reserves, +2000 buy reserves) */
+  fxInterventionUsdM: number;
+  /** Monetary Sterilization % (0 to 100): % of peso issuance from USD purchases absorbed via BCRA Letras */
+  sterilizationPct: number;
+  /** BCRA Letras auction strategy: cap interest rate vs absorb 100% of target liquidity */
+  sterilizationStrategy: SterilizationAuctionStrategy;
+  /** 3-month USD Futures (ROFEX) selling intensity */
+  rofexIntervention: RofexInterventionLevel;
+  /** Whether to grant Treasury monetary assistance (fiscal money printing) */
+  treasuryAssistance: boolean;
+  /** Official Board Statement / Forward Guidance (max 300 chars) */
+  statement: string;
+}
+
+export interface MacroSnapshot {
+  /** 1 to 48 during mandate (negative or 0 for pre-mandate trailing baseline) */
+  month: number;
+  /** Display label e.g. "Ene 2027" */
+  dateLabel: string;
+  /** Monthly CPI inflation (%) */
+  monthlyInflation: number;
+  /** Market Expectations Survey (Encuesta REM) 3-month ahead expected monthly inflation (%) */
+  remInflation3m: number;
+  /** Year-over-Year compounded inflation (%) */
+  annualInflation: number;
+  /** Official Exchange Rate (ARS per USD) */
+  officialFx: number;
+  /** Financial Dollar (CCL/MEP, ARS per USD) */
+  financialFx: number;
+  /** Exchange Rate Gap (%) = ((financialFx / officialFx) - 1) * 100 */
+  fxGap: number;
+  /** Multilateral Real Exchange Rate Index (ITCRM - Base 100; <80 atraso, >120 competitivo) */
+  itcrm: number;
+  /** Net International Reserves (USD Millions, liquid own reserves; can be negative down to -8000M) */
+  netReservesUsdM: number;
+  /** Private USD deposit bank reserve requirements held at BCRA (USD Millions, base ~8000M) */
+  usdDepositEncajesUsdM?: number;
+  /** Activated external Swaps / Repo lines counted inside Gross Reserves (USD Millions) */
+  activeSwapsUsdM?: number;
+  /** Gross International Reserves (USD Millions) = Net + Encajes + Swaps (min 0) */
+  grossReservesUsdM?: number;
+  /** Exponential monthly probability (%) of USD deposit flight when net reserves fall below -USD 2.000M */
+  usdDepositFlightRiskPct?: number;
+  /** Monetary Base (Trillions ARS / Billones $) */
+  monetaryBaseTrn: number;
+  /** Remunerated Liabilities - Leliqs / Pases / Letras BCRA (Trillions ARS / Billones $) */
+  remuneratedLiabilitiesTrn: number;
+  /** Combined Broad Money Supply (Base + Remunerated Liabilities in Trillions ARS) */
+  totalMonetaryStockTrn: number;
+  /** Economic Activity Index (Base 100) */
+  activityIndex: number;
+  /** BCRA Institutional Credibility (0 to 100) */
+  credibility: number;
+  /** Policy Rate TNA (%) active in this month */
+  policyRateTna: number;
+  /** Policy Rate TEM (%) equivalent active in this month */
+  policyRateTem: number;
+  /** Reserve requirement (%) active in this month */
+  reserveRequirementPct: number;
+  /** Exchange regime active in this month */
+  exchangeRegime: ExchangeRegime;
+  /** Active layered FX controls */
+  cepoLayers: CepoLayers;
+  /** Global macro context (US Fed rate & Commodities index) */
+  globalContext: GlobalContextState;
+  /** Factor-by-factor breakdown explaining why inflation & reserves changed on this turn */
+  lastTurnBreakdown?: TurnOutcomeBreakdown;
+  /** Whether the one-time +15 credibility unified free-float bonus has already been granted */
+  unifiedFloatBonusGranted?: boolean;
+  /** Treasury monthly financing request (Trillions ARS) */
+  treasuryDeficitTrn: number;
+  /** Political tension with Ministry of Economy (0 to 100) */
+  politicalTension: number;
+  /** Sector pressure relations (0 to 100) */
+  sectors: SectorRelations;
+  /** Active Repo Rate ceiling TNA (%) active in this month */
+  activeRepoRateTna?: number;
+  /** Active Official Nominal Anchor Regime and commitment tracking */
+  nominalAnchor?: NominalAnchorState;
+  /** 6-Month BCRA Remunerated Debt Maturity Wall & Voluntary Swap state */
+  maturityWall?: MaturityWallState;
+  /** Active Economy Minister in office (profile, alignment streak, tenure) */
+  minister?: EconomyMinisterState;
+  /** High-impact headline if a cabinet reshuffle occurred on this turn */
+  lastCabinetEvent?: string | null;
+  /** Electoral outcome recorded on legislative (Month 24) or presidential (Month 48) elections */
+  lastElectionOutcome?: ElectionOutcome | null;
+  /** Scenario identifier carried on snapshot for scenario-specific macroeconomic rules */
+  scenarioId?: ScenarioId;
+  /** True while the rigid 1:1 Currency Board (Caja de Conversión) peg is active */
+  currencyBoardActive?: boolean;
+  /** True when Dutch Disease (ITCRM < 75 during commodity boom) is hurting local industry */
+  dutchDiseaseActive?: boolean;
+  /** True once the Phase 2 commodity crash (Month 21) has triggered in Súper Ciclo */
+  commodityCrashTriggered?: boolean;
+  /** Latest scenario-specific special event headline */
+  scenarioSpecialEvent?: string | null;
+  /** Current Sovereign/Monetary Credit Rating & Semestral Agency tracking */
+  creditRating?: CreditRatingState;
+  /** Dynamic victory targets adapted to the procedurally generated starting point */
+  victoryTargets?: VictoryTargetsConfig;
+  /** Capital Markets state: S&P Merval USD CCL, Country Risk (pb), AL30D parity & 6 Panel Líder ADRs */
+  capitalMarkets?: CapitalMarketsSnapshot;
+  /** Selected BCRA President Archetype carrying passive strategic strengths and trade-offs */
+  presidentArchetype?: PresidentArchetypeId;
+  /** Temporary Export Dollar differential regime (2 active turns + 6-month cooldown) */
+  exportDollar?: ExportDollarState;
+  /** Active short-term Off-The-Record board leak event ("Filtración en la City") */
+  activeCityLeak?: CityLeakEvent | null;
+  /** Active 2-turn credibility commitments from officially denying a City press leak */
+  activeDenialCommitments?: CityLeakDenialCommitment[];
+  /** Latest resolution/penalty notice from City press leaks or broken denials */
+  lastLeakNotice?: string | null;
+  /** Dynamic 6-turn behavioral reputation badge displayed alongside the BCRA President */
+  managementStyle?: ManagementStyleBadge | null;
+  /** Starting month of the player's mandate (1 for standard, 10-20 for emergency relief, 22 for silla-caliente) */
+  mandateStartMonth?: number;
+  /** Consecutive months with BCRA Credibility at 0% (dismissal requires 2 consecutive months from Turn 4+) */
+  consecutiveZeroCredibilityMonths?: number;
+  /** Consecutive months with Economy Ministry relation at 0% (dismissal requires 2 consecutive months from Turn 4+) */
+  consecutiveZeroMinistryMonths?: number;
+}
+
+export interface MarketEvaluation {
+  credibilityDelta: number;
+  inflationExpectationModifier: number;
+  marketReactionHeadline: string;
+  analystQuote: string;
+  sectorReactions: SectorMessages;
+  advisorTip: string;
+  usedLocalFallback?: boolean;
+  fastSilentTurn?: boolean;
+  nextMonthShock: {
+    title: string;
+    description: string;
+    category: EconomicShock['category'];
+    severity: ShockSeverity;
+    inflationPressure: number;
+    reservesImpactUsdM: number;
+    fxGapPressure: number;
+    activityImpact: number;
+    treasuryNeedDeltaBn: number;
+  };
+}
+
+export interface FinalReportData {
+  archetype: string;
+  chronicleLead: string;
+  usedLocalFallback?: boolean;
+  criticalDecisions: Array<{
+    monthLabel: string;
+    title: string;
+    analysis: string;
+  }>;
+}
+
+export interface TurnLogEntry {
+  month: number;
+  dateLabel: string;
+  policy: PolicyDecision;
+  shockTitle: string;
+  marketReactionHeadline: string;
+  analystQuote: string;
+  advisorTip: string;
+  usedLocalFallback?: boolean;
+  fastSilentTurn?: boolean;
+  credibilityDelta: number;
+  inflationExpectationModifier: number;
+  endogenousEmissionTrn: number;
+  fiscalEmissionTrn: number;
+  rofexLossEmissionTrn: number;
+  agreementEvent: string | null;
+  cabinetEvent?: string | null;
+  electionEvent?: string | null;
+  leakEvent?: string | null;
+  exportDollarEvent?: string | null;
+  monthlyInflationResult: number;
+  netReservesResultUsdM: number;
+  itcrmResult: number;
+}
+
+export interface ScenarioConfig {
+  id: ScenarioId;
+  name: string;
+  difficultyLabel: string;
+  summary: string;
+  keyChallenge: string;
+  victorySummary: string;
+  initialState: MacroSnapshot;
+  initialPolicy: Omit<PolicyDecision, 'statement'>;
+  initialShock: EconomicShock;
+  initialSectorMessages: SectorMessages;
+  initialAdvisorTip: string;
+  /** Last 12 monthly inflation figures prior to start for accurate YoY calculation */
+  trailingMonthlyInflations: number[];
+  /** 3 pre-mandate baseline points so charts show initial trajectory immediately */
+  preMandateHistory: MacroSnapshot[];
+  /** Dynamic victory targets computed for this scenario */
+  victoryTargets?: VictoryTargetsConfig;
+  /** Procedural generation metadata (difficulty, focus, dossier code, emergency relief) */
+  proceduralMeta?: ProceduralScenarioMeta;
+}
+
+export type MandateOutcomeType =
+  | 'ongoing'
+  | 'victory'
+  | 'term-completed-partial'
+  | 'gameover-hyperinflation'
+  | 'gameover-default'
+  | 'gameover-dismissed';
+
+export interface MandateAssessment {
+  outcome: MandateOutcomeType;
+  title: string;
+  subtitle: string;
+  historicalStyle: string;
+  historicalDescription: string;
+  targets: {
+    inflationMet: boolean;
+    reservesMet: boolean;
+    activityMet: boolean;
+    extraMet?: boolean;
+    inflationLabel?: string;
+    reservesLabel?: string;
+    activityLabel?: string;
+    extraLabel?: string;
+    extraValue?: string;
+  };
+}
+
+export interface PressRoomQuestion {
+  journalist: string;
+  outlet: string;
+  topicLabel: string;
+  metricKey: 'inflation' | 'reserves' | 'banks' | 'ministry' | 'fxGap' | 'shock';
+  question: string;
+}
+
+export interface MandateHistoryRecord {
+  id: string;
+  completedAtIso: string;
+  scenarioId: ScenarioId;
+  scenarioName: string;
+  durationMonths: number;
+  outcome: Exclude<MandateOutcomeType, 'ongoing'>;
+  finalInflation: number;
+  finalReservesUsdM: number;
+  finalActivityIndex: number;
+  archetype: string;
+  totalScore: number;
+}
+

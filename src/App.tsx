@@ -1,0 +1,1830 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BankStressTestModal } from './components/BankStressTestModal';
+import { ImfAuditModal } from './components/ImfAuditModal';
+import { LiquidityAgreementModal } from './components/LiquidityAgreementModal';
+import { LiveNewsTicker } from './components/LiveNewsTicker';
+import { MacroChartsPanel } from './components/MacroChartsPanel';
+import { MandateOutcomeModal } from './components/MandateOutcomeModal';
+import { PodiumPanel } from './components/PodiumPanel';
+import { PolicyControlsPanel } from './components/PolicyControlsPanel';
+import { QuarterlyStaffReportModal } from './components/QuarterlyStaffReportModal';
+import { ScenarioSelector } from './components/ScenarioSelector';
+import { SemestralRatingModal } from './components/SemestralRatingModal';
+import { TechnicalBulletinModal } from './components/TechnicalBulletinModal';
+import { TopKpiBar } from './components/TopKpiBar';
+import { TreasuryAuctionModal } from './components/TreasuryAuctionModal';
+import {
+  buildQuarterlyStaffReport,
+  type QuarterlyStaffReportData,
+  type StaffReportStamp,
+} from './utils/visualEnhancements';
+import {
+  activateExportDollarRegime,
+  applyImfAuditDecision,
+  applyMarketEvaluation,
+  applyNominalAnchorSwitch,
+  applyPresidentArchetypeToSnapshot,
+  applySandboxManualShock,
+  applyTreasuryAuctionDecision,
+  areControlsModified,
+  buildPressRoomQuestion,
+  calculateBaseTurn,
+  calculateCityThermometer,
+  calculateMandateScore,
+  clonePolicyBaseline,
+  createBlackSwanEvent,
+  createCityLeakEvent,
+  createEventMilestone,
+  createInitialCreditRating,
+  createInitialMaturityWall,
+  createInitialNominalAnchorState,
+  createTreasuryAuctionEvent,
+  type CurrencyBoardExitMode,
+  DEFAULT_PRESIDENT_ARCHETYPE,
+  deriveExchangeRegimeFromCepo,
+  detectTurnMilestones,
+  evaluateManagementStyle,
+  evaluateMandateStatus,
+  evaluateSemestralCreditRating,
+  executeVoluntaryDebtSwap,
+  exitCurrencyBoard,
+  generateScenarioByDifficulty,
+  MANAGEMENT_STYLE_CATALOG,
+  MAX_IMF_WAIVERS,
+  NOMINAL_ANCHOR_META,
+  normalizePresidentArchetype,
+  PRESIDENT_ARCHETYPES,
+  resolveCityLeakChoice,
+  sanitizeSnapshot,
+  simulateBaselineAutopilot,
+} from './engine/macroEngine';
+import {
+  evaluateCommunicationRequirement,
+  generateLocalFinalReport,
+  generateLocalMarketEvaluation,
+  generateSilentTurnEvaluation,
+} from './simulation/liveAnalysis';
+import {
+  createLiquidityAgreement,
+  formatMandateDate,
+  SCENARIOS,
+  TOTAL_MANDATE_MONTHS,
+} from './simulation/scenarios';
+import {
+  clearMandateHistory,
+  clearMandateSession,
+  loadMandateHistory,
+  loadMandateSession,
+  saveMandateSession,
+  upsertMandateHistoryRecord,
+  type SavedMandateSession,
+} from './simulation/storage';
+import type {
+  BlackSwanEventId,
+  CityLeakChoice,
+  CityLeakType,
+  DebtSwapIndexation,
+  EconomicShock,
+  FinalReportData,
+  GameMode,
+  ImfAuditChoice,
+  ImfAuditEvent,
+  LegacyScenarioId,
+  LiquidityAgreement,
+  LiquidityAgreementType,
+  MacroSnapshot,
+  ManagementStyleId,
+  MandateHistoryRecord,
+  MarketEvaluation,
+  Milestone,
+  NominalAnchorRegime,
+  PolicyDecision,
+  PresidentArchetypeId,
+  RofexContract,
+  SandboxShockId,
+  ScenarioConfig,
+  ScenarioId,
+  SectorMessages,
+  SemestralRatingReport,
+  TreasuryAuctionChoice,
+  TreasuryAuctionEvent,
+  TurnLogEntry,
+} from './simulation/types';
+
+interface ActiveSession {
+  runId: string;
+  scenarioId: ScenarioId;
+  scenarioConfig: ScenarioConfig;
+  gameMode: GameMode;
+  presidentArchetype: PresidentArchetypeId;
+  history: MacroSnapshot[];
+  trailingInflations: number[];
+  unsterilizedLagQueueTrn: number[];
+  activeRofexContracts: RofexContract[];
+  activeAgreement: LiquidityAgreement | null;
+  pendingImfAudit: ImfAuditEvent | null;
+  imfWaiversUsed: number;
+  latestImfNotice: string | null;
+  pendingAuction: TreasuryAuctionEvent | null;
+  pendingRatingReport: SemestralRatingReport | null;
+  pendingStaffReport: QuarterlyStaffReportData | null;
+  latestStaffReport: QuarterlyStaffReportData | null;
+  resolvedAuctionMonths: number[];
+  latestAuctionNotice: string | null;
+  currentShock: EconomicShock;
+  sectorMessages: SectorMessages;
+  advisorTip: string;
+  policy: PolicyDecision;
+  turnStartPolicy: Omit<PolicyDecision, 'statement'>;
+  turnLogs: TurnLogEntry[];
+  milestones: Milestone[];
+  turnShocks: EconomicShock[];
+  lastSandboxNotice: string | null;
+  lastAnchorNotice: string | null;
+  lastDebtSwapNotice: string | null;
+  lastScenarioNotice: string | null;
+  lastExportDollarNotice: string | null;
+}
+
+const API_TIMEOUT_MS = 25000;
+
+function generateRunId(scenarioId: ScenarioId): string {
+  return `${scenarioId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function resolveFallbackScenarioConfig(scenarioId: ScenarioId): ScenarioConfig {
+  if (scenarioId in SCENARIOS) {
+    return SCENARIOS[scenarioId as LegacyScenarioId];
+  }
+  if (
+    scenarioId === 'estabilizacion-ordenada' ||
+    scenarioId === 'equilibrio-fragil' ||
+    scenarioId === 'colapso-sistemico'
+  ) {
+    return generateScenarioByDifficulty(scenarioId);
+  }
+  return SCENARIOS['herencia-critica'];
+}
+
+function createInitialSession(
+  cfg: ScenarioConfig,
+  gameMode: GameMode = 'standard',
+  nominalAnchor: NominalAnchorRegime = 'inflation-targeting',
+  presidentArchetype: PresidentArchetypeId = DEFAULT_PRESIDENT_ARCHETYPE
+): ActiveSession {
+  const safeArchetype = normalizePresidentArchetype(presidentArchetype);
+  const initialActiveRepoTna = Math.min(230, cfg.initialPolicy.policyRateTna + 15);
+  const baseInitialSnapshot = applyPresidentArchetypeToSnapshot(
+    {
+      ...cfg.initialState,
+      activeRepoRateTna: initialActiveRepoTna,
+      nominalAnchor: createInitialNominalAnchorState(nominalAnchor, cfg.initialState),
+      maturityWall: createInitialMaturityWall(cfg.initialState.remuneratedLiabilitiesTrn),
+    },
+    safeArchetype
+  );
+  const initialSnapshot = sanitizeSnapshot(baseInitialSnapshot);
+  const baseline = clonePolicyBaseline({
+    ...cfg.initialPolicy,
+    activeRepoRateTna: initialActiveRepoTna,
+  });
+  const anchorLabel = NOMINAL_ANCHOR_META[nominalAnchor].label;
+  const archetypeLabel = PRESIDENT_ARCHETYPES[safeArchetype].shortLabel;
+  const startMilestone = createEventMilestone(
+    'mandate-start',
+    gameMode === 'sandbox' ? 'Inicio de Laboratorio Sandbox' : 'Asunción del Directorio',
+    gameMode === 'sandbox'
+      ? `Apertura del laboratorio económico en "${cfg.name}" (${archetypeLabel}) con ancla "${anchorLabel}" sin límite de meses ni destitución.`
+      : `Inicio del mandato en "${cfg.name}" como ${archetypeLabel} bajo "${anchorLabel}" con IPC ${initialSnapshot.monthlyInflation.toFixed(1)}% mensual y reservas netas USD ${initialSnapshot.netReservesUsdM.toLocaleString('es-AR')}M.`,
+    'political',
+    initialSnapshot
+  );
+  return {
+    runId: generateRunId(cfg.id),
+    scenarioId: cfg.id,
+    scenarioConfig: cfg,
+    gameMode,
+    presidentArchetype: safeArchetype,
+    history: [...cfg.preMandateHistory, initialSnapshot],
+    trailingInflations: [...cfg.trailingMonthlyInflations],
+    unsterilizedLagQueueTrn: [],
+    activeRofexContracts: [],
+    activeAgreement: null,
+    pendingImfAudit: null,
+    imfWaiversUsed: 0,
+    latestImfNotice: null,
+    pendingAuction: null,
+    pendingRatingReport: null,
+    pendingStaffReport: null,
+    latestStaffReport: null,
+    resolvedAuctionMonths: [],
+    latestAuctionNotice: null,
+    currentShock: cfg.initialShock,
+    sectorMessages: { ...cfg.initialSectorMessages },
+    advisorTip: cfg.initialAdvisorTip,
+    policy: {
+      ...baseline,
+      cepoLayers: { ...baseline.cepoLayers },
+      statement: '',
+    },
+    turnStartPolicy: baseline,
+    turnLogs: [],
+    milestones: [startMilestone],
+    turnShocks: [],
+    lastSandboxNotice: null,
+    lastAnchorNotice: null,
+    lastDebtSwapNotice: null,
+    lastScenarioNotice: null,
+    lastExportDollarNotice: null,
+  };
+}
+
+function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
+  const resolvedScenarioConfig =
+    saved.scenarioConfig ?? resolveFallbackScenarioConfig(saved.scenarioId);
+  const normalizedActiveRepo = Math.max(
+    saved.policy.policyRateTna,
+    saved.policy.activeRepoRateTna ?? Math.min(230, saved.policy.policyRateTna + 15)
+  );
+  const baseline = clonePolicyBaseline({
+    ...saved.policy,
+    activeRepoRateTna: normalizedActiveRepo,
+  });
+  const rawCleanHistory = saved.history.map((snap) => sanitizeSnapshot(snap));
+  const lastIdx = rawCleanHistory.length - 1;
+  const latest = rawCleanHistory[lastIdx];
+  const restoredArchetype = normalizePresidentArchetype(
+    saved.presidentArchetype ?? latest.presidentArchetype,
+    DEFAULT_PRESIDENT_ARCHETYPE
+  );
+  const hydratedLatest = sanitizeSnapshot({
+    ...latest,
+    activeRepoRateTna: latest.activeRepoRateTna ?? normalizedActiveRepo,
+    nominalAnchor:
+      latest.nominalAnchor ?? createInitialNominalAnchorState('inflation-targeting', latest),
+    maturityWall:
+      latest.maturityWall ?? createInitialMaturityWall(latest.remuneratedLiabilitiesTrn),
+    victoryTargets: latest.victoryTargets ?? resolvedScenarioConfig.victoryTargets,
+    presidentArchetype: restoredArchetype,
+  });
+  const cleanHistory = [...rawCleanHistory.slice(0, -1), hydratedLatest];
+  const fallbackStartSnap =
+    cleanHistory.find((s) => s.month >= 1) ?? cleanHistory[cleanHistory.length - 1];
+  const restoredMilestones =
+    saved.milestones && saved.milestones.length > 0
+      ? saved.milestones
+      : [
+          createEventMilestone(
+            'mandate-start',
+            saved.gameMode === 'sandbox' ? 'Inicio de Laboratorio Sandbox' : 'Asunción del Directorio',
+            'Mandato retomado desde sesión guardada en la terminal.',
+            'political',
+            fallbackStartSnap
+          ),
+        ];
+
+  return {
+    runId: saved.runId ?? generateRunId(saved.scenarioId),
+    scenarioId: saved.scenarioId,
+    scenarioConfig: resolvedScenarioConfig,
+    gameMode: saved.gameMode ?? 'standard',
+    presidentArchetype: restoredArchetype,
+    history: cleanHistory,
+    trailingInflations: saved.trailingInflations,
+    unsterilizedLagQueueTrn: saved.unsterilizedLagQueueTrn,
+    activeRofexContracts: saved.activeRofexContracts,
+    activeAgreement: saved.activeAgreement,
+    pendingImfAudit: saved.pendingImfAudit ?? null,
+    imfWaiversUsed: saved.imfWaiversUsed ?? 0,
+    latestImfNotice: saved.latestImfNotice ?? null,
+    pendingAuction: saved.pendingAuction,
+    pendingRatingReport: saved.pendingRatingReport ?? null,
+    pendingStaffReport: null,
+    latestStaffReport: null,
+    resolvedAuctionMonths: saved.resolvedAuctionMonths,
+    latestAuctionNotice: saved.latestAuctionNotice,
+    currentShock: saved.currentShock,
+    sectorMessages: saved.sectorMessages,
+    advisorTip: saved.advisorTip,
+    policy: {
+      ...saved.policy,
+      activeRepoRateTna: normalizedActiveRepo,
+      cepoLayers: { ...baseline.cepoLayers },
+      exchangeRegime: baseline.exchangeRegime,
+    },
+    turnStartPolicy: baseline,
+    turnLogs: saved.turnLogs,
+    milestones: restoredMilestones,
+    turnShocks: saved.turnShocks ?? [],
+    lastSandboxNotice: null,
+    lastAnchorNotice: null,
+    lastDebtSwapNotice: null,
+    lastScenarioNotice: null,
+    lastExportDollarNotice: null,
+  };
+}
+
+function getAutostartConfig(): {
+  scenarioConfig: ScenarioConfig | null;
+  sandbox: boolean;
+  anchor: NominalAnchorRegime;
+  archetype: PresidentArchetypeId;
+  demoBlackSwan: BlackSwanEventId | null;
+  demoAuction: boolean;
+  demoOutcome: 'victory' | 'defeat' | null;
+  demoAtmosphere: 'red-alert' | 'stability' | null;
+  demoImfAudit: boolean;
+  demoElection: boolean;
+  demoRating: boolean;
+  demoLeak: CityLeakType | null;
+  demoStyle: ManagementStyleId | null;
+  demoStaffReport: 'approved' | 'watch' | 'waiver' | null;
+} {
+  if (typeof window === 'undefined') {
+    return {
+      scenarioConfig: null,
+      sandbox: false,
+      anchor: 'inflation-targeting',
+      archetype: DEFAULT_PRESIDENT_ARCHETYPE,
+      demoBlackSwan: null,
+      demoAuction: false,
+      demoOutcome: null,
+      demoAtmosphere: null,
+      demoImfAudit: false,
+      demoElection: false,
+      demoRating: false,
+      demoLeak: null,
+      demoStyle: null,
+      demoStaffReport: null,
+    };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const auto = params.get('autostart');
+  const sandbox = params.get('sandbox') === '1';
+  const rawAnchor = params.get('anchor');
+  const anchor: NominalAnchorRegime =
+    rawAnchor === 'monetary-aggregates' || rawAnchor === 'fx-bands'
+      ? rawAnchor
+      : 'inflation-targeting';
+  const archetype = normalizePresidentArchetype(
+    params.get('archetype'),
+    DEFAULT_PRESIDENT_ARCHETYPE
+  );
+  const rawBs = params.get('demoBlackSwan');
+  const demoBlackSwan: BlackSwanEventId | null =
+    rawBs === 'historic-drought' ||
+    rawBs === 'super-dollar-fed' ||
+    rawBs === 'brazil-devaluation' ||
+    rawBs === 'financial-tailwind'
+      ? rawBs
+      : null;
+  const demoAuction = params.get('demoAuction') === '1';
+  const rawOutcome = params.get('demoOutcome');
+  const demoOutcome: 'victory' | 'defeat' | null =
+    rawOutcome === '1' || rawOutcome === 'victory'
+      ? 'victory'
+      : rawOutcome === 'defeat'
+        ? 'defeat'
+        : null;
+  const rawAtmosphere = params.get('demoAtmosphere');
+  const demoAtmosphere: 'red-alert' | 'stability' | null =
+    rawAtmosphere === 'red-alert' || rawAtmosphere === 'stability' ? rawAtmosphere : null;
+  const demoImfAudit = params.get('demoImfAudit') === '1';
+  const demoElection = params.get('demoElection') === '1';
+  const demoRating = params.get('demoRating') === '1';
+  const rawLeak = params.get('demoLeak');
+  const demoLeak: CityLeakType | null =
+    rawLeak === 'fx-devaluation' ||
+    rawLeak === 'surprise-rate-cut' ||
+    rawLeak === 'encajes-corralito' ||
+    rawLeak === 'treasury-printing'
+      ? rawLeak
+      : null;
+  const rawStyle = params.get('demoStyle');
+  const demoStyle: ManagementStyleId | null =
+    rawStyle === 'surgeon' ||
+    rawStyle === 'orthodox-hawk' ||
+    rawStyle === 'fx-anchor-voluntarist'
+      ? rawStyle
+      : null;
+  const rawStaffReport = params.get('demoStaffReport');
+  const demoStaffReport: 'approved' | 'watch' | 'waiver' | null =
+    rawStaffReport === 'approved' || rawStaffReport === 'watch' || rawStaffReport === 'waiver'
+      ? rawStaffReport
+      : null;
+
+  let scenarioConfig: ScenarioConfig | null = null;
+  if (auto === 'estabilizacion-ordenada') {
+    scenarioConfig = generateScenarioByDifficulty('estabilizacion-ordenada');
+  } else if (auto === 'equilibrio-fragil') {
+    scenarioConfig = generateScenarioByDifficulty('equilibrio-fragil');
+  } else if (auto === 'colapso-sistemico') {
+    scenarioConfig = generateScenarioByDifficulty('colapso-sistemico');
+  } else if (auto === '1') {
+    scenarioConfig = generateScenarioByDifficulty('equilibrio-fragil');
+  } else if (auto === 'herencia-critica') {
+    scenarioConfig = generateScenarioByDifficulty('herencia-critica');
+  } else if (auto === '2' || auto === 'atraso-elecciones') {
+    scenarioConfig = SCENARIOS['atraso-elecciones'];
+  } else if (auto === '3' || auto === 'estabilizacion-fragil') {
+    scenarioConfig = SCENARIOS['estabilizacion-fragil'];
+  } else if (auto === '4' || auto === 'caja-conversion') {
+    scenarioConfig = SCENARIOS['caja-conversion'];
+  } else if (auto === '5' || auto === 'super-ciclo-commodities') {
+    scenarioConfig = SCENARIOS['super-ciclo-commodities'];
+  } else if (auto === '6' || auto === 'silla-caliente') {
+    scenarioConfig = SCENARIOS['silla-caliente'];
+  }
+
+  return {
+    scenarioConfig,
+    sandbox,
+    anchor,
+    archetype,
+    demoBlackSwan,
+    demoAuction,
+    demoOutcome,
+    demoAtmosphere,
+    demoImfAudit,
+    demoElection,
+    demoRating,
+    demoLeak,
+    demoStyle,
+    demoStaffReport,
+  };
+}
+
+async function fetchJsonWithTimeout(url: string, body: unknown, timeoutMs: number): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+      throw new Error(data?.error || `Error del servidor (${response.status})`);
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export default function App() {
+  const [savedSession, setSavedSession] = useState<SavedMandateSession | null>(() => loadMandateSession());
+  const [mandateHistory, setMandateHistory] = useState<MandateHistoryRecord[]>(() => loadMandateHistory());
+  const [session, setSession] = useState<ActiveSession | null>(() => {
+    const {
+      scenarioConfig,
+      sandbox,
+      anchor,
+      archetype,
+      demoBlackSwan,
+      demoAuction,
+      demoOutcome,
+      demoAtmosphere,
+      demoImfAudit,
+      demoElection,
+      demoRating,
+      demoLeak,
+      demoStyle,
+      demoStaffReport,
+    } = getAutostartConfig();
+    if (!scenarioConfig) return null;
+    const initial = createInitialSession(
+      scenarioConfig,
+      sandbox ? 'sandbox' : 'standard',
+      anchor,
+      archetype
+    );
+    if (demoAtmosphere === 'red-alert') {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const redSnap = sanitizeSnapshot({
+        ...baseSnap,
+        monthlyInflation: 17.8,
+        remInflation3m: 19.2,
+        annualInflation: 248.4,
+        netReservesUsdM: -3600,
+        fxGap: 88.5,
+        credibility: 24,
+      });
+      initial.history = [...initial.history.slice(0, -1), redSnap];
+      initial.policy = {
+        ...initial.policy,
+        treasuryAssistance: true,
+      };
+    } else if (demoAtmosphere === 'stability') {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const prevSnap = initial.history[initial.history.length - 2];
+      const targetReserves = Math.max(8500, (prevSnap?.netReservesUsdM ?? 6000) + 1250);
+      const stableSnap = sanitizeSnapshot({
+        ...baseSnap,
+        monthlyInflation: 2.1,
+        remInflation3m: 1.9,
+        annualInflation: 28.4,
+        netReservesUsdM: targetReserves,
+        fxGap: 4.5,
+        credibility: 82,
+      });
+      initial.history = [...initial.history.slice(0, -1), stableSnap];
+      initial.policy = {
+        ...initial.policy,
+        treasuryAssistance: false,
+      };
+    }
+    if (demoBlackSwan) {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const activeEvent = createBlackSwanEvent(demoBlackSwan, baseSnap.month);
+      const bsSnap = sanitizeSnapshot({
+        ...baseSnap,
+        globalContext: {
+          ...baseSnap.globalContext,
+          fedRatePct:
+            demoBlackSwan === 'super-dollar-fed'
+              ? Math.max(5.75, baseSnap.globalContext.fedRatePct)
+              : baseSnap.globalContext.fedRatePct,
+          activeBlackSwan: activeEvent,
+          blackSwansTriggeredCount: 1,
+          triggeredBlackSwanIds: [demoBlackSwan],
+          summary: `${activeEvent.title} (${activeEvent.remainingTurns}/${activeEvent.totalTurns} turnos): ${activeEvent.effectSummary}.`,
+        },
+      });
+      initial.history = [...initial.history.slice(0, -1), bsSnap];
+    }
+    if (demoElection) {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const electionSnap = sanitizeSnapshot({
+        ...baseSnap,
+        month: 22,
+        dateLabel: formatMandateDate(22),
+      });
+      initial.history = [...initial.history.slice(0, -1), electionSnap];
+    }
+    if (demoImfAudit) {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const agreement = createLiquidityAgreement(
+        'imf-facility',
+        1,
+        baseSnap.netReservesUsdM,
+        0,
+        archetype
+      );
+      const auditSnap = sanitizeSnapshot({
+        ...baseSnap,
+        month: 3,
+        dateLabel: formatMandateDate(3),
+        netReservesUsdM: baseSnap.netReservesUsdM + 2600,
+      });
+      initial.history = [...initial.history.slice(0, -1), auditSnap];
+      initial.activeAgreement = agreement;
+      initial.pendingImfAudit = {
+        month: 3,
+        dateLabel: formatMandateDate(3),
+        agreementId: agreement.id,
+        agreementName: agreement.name,
+        scheduledDisbursementUsdM: 1500,
+        waiverDisbursementUsdM: 1050,
+        waiversUsed: 0,
+        maxWaivers: MAX_IMF_WAIVERS,
+        reservesTargetUsdM: agreement.targetNetReservesUsdM ?? auditSnap.netReservesUsdM + 1200,
+        actualReservesUsdM: auditSnap.netReservesUsdM,
+        reservesMet: false,
+        zeroEmissionMet: true,
+        realRateTargetRequired: false,
+        realRateMet: true,
+        missedReasons: ['Meta de reservas netas incumplida en la auditoría del Mes 3.'],
+      };
+    }
+    if (demoAuction) {
+      const baseSnap = initial.history[initial.history.length - 1];
+      initial.pendingAuction = createTreasuryAuctionEvent({ ...baseSnap, month: 3, dateLabel: 'Mar 2027' });
+    }
+    if (demoOutcome === 'victory') {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const demoSteps = [
+        { month: 4, inf: 8.6, res: baseSnap.netReservesUsdM + 1400, gap: 68, act: 93.4, cred: 42 },
+        { month: 8, inf: 5.9, res: baseSnap.netReservesUsdM + 3100, gap: 39, act: 95.8, cred: 54 },
+        { month: 14, inf: 3.8, res: baseSnap.netReservesUsdM + 4800, gap: 19, act: 98.1, cred: 64 },
+        { month: 24, inf: 2.3, res: baseSnap.netReservesUsdM + 6400, gap: 9.5, act: 100.6, cred: 74 },
+        { month: 36, inf: 1.6, res: baseSnap.netReservesUsdM + 7900, gap: 4.2, act: 102.2, cred: 80 },
+        { month: TOTAL_MANDATE_MONTHS + 1, inf: 1.1, res: baseSnap.netReservesUsdM + 9200, gap: 1.8, act: 103.4, cred: 84 },
+      ];
+      const syntheticTrajectory = demoSteps.map((step, idx) =>
+        sanitizeSnapshot({
+          ...baseSnap,
+          month: step.month,
+          dateLabel: formatMandateDate(step.month),
+          monthlyInflation: step.inf,
+          remInflation3m: Number((step.inf + 0.1).toFixed(1)),
+          annualInflation: Number((step.inf * 12.5).toFixed(1)),
+          fxGap: step.gap,
+          financialFx: Math.round(baseSnap.officialFx * (1 + step.gap / 100)),
+          netReservesUsdM: step.res,
+          activityIndex: step.act,
+          credibility: step.cred,
+          exchangeRegime: idx >= 3 ? 'free-float' : 'crawling-peg',
+          cepoLayers:
+            idx >= 3
+              ? {
+                  importQuotas: false,
+                  financialDollarIntervention: false,
+                  retailSavingsRestriction: false,
+                }
+              : baseSnap.cepoLayers,
+          sectors: { economyMinistry: 64, banks: 74, exporters: 86 },
+        })
+      );
+      initial.history = [...initial.history, ...syntheticTrajectory];
+      initial.turnShocks = demoSteps.map((s) => ({
+        ...initial.currentShock,
+        id: `demo-shock-m${s.month}`,
+      }));
+      initial.milestones = [
+        ...initial.milestones,
+        createEventMilestone(
+          'reserves-above-zero',
+          'Superación de USD 0 en Reservas Netas',
+          'Las reservas netas líquidas pasaron a terreno positivo con acumulación genuina en el MULC.',
+          'positive',
+          syntheticTrajectory[1]
+        ),
+        createEventMilestone(
+          'cepo-lifted-m24',
+          'Levantamiento total del cepo (Unificación exitosa)',
+          'Se desactivaron las 3 capas cambiarias hacia Flotación Libre Unificada con reservas y tasa real positiva.',
+          'positive',
+          syntheticTrajectory[3]
+        ),
+        createEventMilestone(
+          'first-low-inflation-2',
+          'Primer mes con inflación < 2%',
+          'El IPC mensual perforó el 2% con expectativas REM completamente ancladas.',
+          'positive',
+          syntheticTrajectory[4]
+        ),
+      ];
+    } else if (demoOutcome === 'defeat') {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const defeatSteps = [
+        { month: 4, inf: 14.5, res: -2400, gap: 95, act: 91.2, cred: 26 },
+        { month: 9, inf: 21.8, res: -5600, gap: 132, act: 86.5, cred: 11 },
+        { month: 14, inf: 27.4, res: -8100, gap: 168, act: 81.0, cred: 0 },
+      ];
+      const defeatTrajectory = defeatSteps.map((step) =>
+        sanitizeSnapshot({
+          ...baseSnap,
+          month: step.month,
+          dateLabel: formatMandateDate(step.month),
+          monthlyInflation: step.inf,
+          remInflation3m: Number((step.inf + 2.5).toFixed(1)),
+          annualInflation: Number((step.inf * 15).toFixed(1)),
+          fxGap: step.gap,
+          financialFx: Math.round(baseSnap.officialFx * (1 + step.gap / 100)),
+          netReservesUsdM: step.res,
+          activityIndex: step.act,
+          credibility: step.cred,
+          sectors: { economyMinistry: 18, banks: 12, exporters: 24 },
+        })
+      );
+      initial.history = [...initial.history, ...defeatTrajectory];
+      initial.turnShocks = defeatSteps.map((s) => ({
+        ...initial.currentShock,
+        id: `demo-defeat-m${s.month}`,
+      }));
+    }
+    if (demoRating) {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const prevRating = baseSnap.creditRating ?? createInitialCreditRating(baseSnap);
+      const improvedSnap = sanitizeSnapshot({
+        ...baseSnap,
+        month: 6,
+        dateLabel: formatMandateDate(6),
+        netReservesUsdM: Math.max(4800, baseSnap.netReservesUsdM + 3800),
+        monthlyInflation: Math.min(2.1, baseSnap.monthlyInflation),
+        fxGap: Math.min(8.5, baseSnap.fxGap),
+        credibility: Math.max(76, baseSnap.credibility + 14),
+      });
+      const { nextRatingState, report } = evaluateSemestralCreditRating(prevRating, {
+        month: 6,
+        dateLabel: improvedSnap.dateLabel,
+        netReservesUsdM: improvedSnap.netReservesUsdM,
+        monthlyInflation: improvedSnap.monthlyInflation,
+        fxGap: improvedSnap.fxGap,
+        credibility: improvedSnap.credibility,
+        nominalAnchor: improvedSnap.nominalAnchor,
+        scenarioId: scenarioConfig.id,
+      });
+      const ratingSnap = sanitizeSnapshot({
+        ...improvedSnap,
+        creditRating: nextRatingState,
+      });
+      initial.history = [...initial.history.slice(0, -1), ratingSnap];
+      initial.pendingRatingReport = report;
+    }
+    if (demoLeak) {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const leakSnap = sanitizeSnapshot({
+        ...baseSnap,
+        activeCityLeak: createCityLeakEvent(demoLeak, baseSnap.month),
+      });
+      initial.history = [...initial.history.slice(0, -1), leakSnap];
+    }
+    if (demoStyle) {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const styledSnap = sanitizeSnapshot({
+        ...baseSnap,
+        managementStyle: MANAGEMENT_STYLE_CATALOG[demoStyle],
+      });
+      initial.history = [...initial.history.slice(0, -1), styledSnap];
+    }
+    if (demoStaffReport) {
+      const baseSnap = initial.history[initial.history.length - 1];
+      const agreement = createLiquidityAgreement(
+        'imf-facility',
+        1,
+        baseSnap.netReservesUsdM,
+        0,
+        archetype
+      );
+      const stampMap: Record<'approved' | 'watch' | 'waiver', StaffReportStamp> = {
+        approved: 'APROBADO',
+        watch: 'EN OBSERVACIÓN',
+        waiver: 'WAIVER REQUERIDO',
+      };
+      const quarterBaseReserves =
+        agreement.quarterStartReservesUsdM ?? baseSnap.netReservesUsdM;
+      const targetGain = agreement.quarterlyReserveGainTargetUsdM ?? 1500;
+      const demoReserves =
+        demoStaffReport === 'approved'
+          ? quarterBaseReserves + targetGain + 420
+          : demoStaffReport === 'watch'
+            ? quarterBaseReserves + Math.round(targetGain * 0.65)
+            : quarterBaseReserves - 450;
+      const baseRisk = baseSnap.capitalMarkets?.countryRiskBps ?? 1250;
+      const nextRisk =
+        demoStaffReport === 'approved'
+          ? Math.max(420, baseRisk - 165)
+          : demoStaffReport === 'watch'
+            ? baseRisk + 35
+            : baseRisk + 240;
+      const quarterEndSnap = sanitizeSnapshot({
+        ...baseSnap,
+        month: 3,
+        dateLabel: formatMandateDate(3),
+        netReservesUsdM: demoReserves,
+        monthlyInflation:
+          demoStaffReport === 'approved' ? 2.8 : demoStaffReport === 'watch' ? 6.4 : 11.2,
+        credibility:
+          demoStaffReport === 'approved' ? 76 : demoStaffReport === 'watch' ? 52 : 34,
+        capitalMarkets: baseSnap.capitalMarkets
+          ? { ...baseSnap.capitalMarkets, countryRiskBps: nextRisk }
+          : undefined,
+      });
+      const syntheticLogs: TurnLogEntry[] =
+        demoStaffReport === 'waiver'
+          ? [
+              {
+                month: 2,
+                dateLabel: formatMandateDate(2),
+                policy: { ...initial.policy, treasuryAssistance: true },
+                shockTitle: 'Tensión fiscal trimestral',
+                marketReactionHeadline: 'Asistencia extraordinaria al Tesoro presiona expectativas',
+                analystQuote: 'El mercado descuenta pedido de Waiver ante el staff del FMI.',
+                advisorTip: 'Recomponer disciplina fiscal en el próximo trimestre.',
+                credibilityDelta: -4,
+                inflationExpectationModifier: 0.6,
+                endogenousEmissionTrn: 0.4,
+                fiscalEmissionTrn: 1.85,
+                rofexLossEmissionTrn: 0,
+                agreementEvent: null,
+                monthlyInflationResult: 11.2,
+                netReservesResultUsdM: demoReserves,
+                itcrmResult: baseSnap.itcrm,
+              },
+            ]
+          : [];
+      const staffReport = buildQuarterlyStaffReport({
+        current: quarterEndSnap,
+        quarterStart: baseSnap,
+        quarterTurnLogs: syntheticLogs,
+        activeAgreement: agreement,
+        hadImfAuditBreach: demoStaffReport === 'waiver',
+        scheduledDisbursementUsdM: 1500,
+        overrideStamp: stampMap[demoStaffReport],
+      });
+      initial.history = [...initial.history, quarterEndSnap];
+      initial.activeAgreement = agreement;
+      initial.pendingStaffReport = staffReport;
+      initial.latestStaffReport = staffReport;
+    }
+    return initial;
+  });
+
+  const [isEvaluating, setIsEvaluating] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSwapModalOpen, setIsSwapModalOpen] = useState(false);
+  const [isSandboxReportOpen, setIsSandboxReportOpen] = useState(false);
+  const [isStressTestOpen, setIsStressTestOpen] = useState(false);
+  const [isBulletinOpen, setIsBulletinOpen] = useState(false);
+  const [isRatingInspectorOpen, setIsRatingInspectorOpen] = useState(false);
+  const [isStaffReportInspectorOpen, setIsStaffReportInspectorOpen] = useState(false);
+
+  const [finalReport, setFinalReport] = useState<FinalReportData | null>(null);
+  const [isLoadingReport, setIsLoadingReport] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const reportRequestedForKey = useRef<string | null>(null);
+  const lastArchivedSignature = useRef<string | null>(null);
+
+  // Persist active mandate automatically to localStorage
+  useEffect(() => {
+    if (!session) return;
+    saveMandateSession(session);
+    setSavedSession(loadMandateSession());
+  }, [session]);
+
+  const currentSnapshot = session ? session.history[session.history.length - 1] : null;
+  const currentAssessment = useMemo(
+    () =>
+      session && currentSnapshot
+        ? evaluateMandateStatus(currentSnapshot, session.turnLogs, session.gameMode, session.scenarioId)
+        : null,
+    [session, currentSnapshot]
+  );
+  const isMandateEnded = Boolean(currentAssessment && currentAssessment.outcome !== 'ongoing');
+
+  const durationMonths = useMemo(() => {
+    if (!session || !currentSnapshot) return 1;
+    if (session.turnLogs.length > 0) {
+      return Math.min(TOTAL_MANDATE_MONTHS, session.turnLogs.length);
+    }
+    const startMonth = session.scenarioConfig.initialState.month;
+    return Math.max(1, Math.min(TOTAL_MANDATE_MONTHS, currentSnapshot.month - startMonth + 1));
+  }, [session, currentSnapshot]);
+
+  const mandateTotalScore = useMemo(() => {
+    if (!session || !currentSnapshot || !currentAssessment) return 0;
+    return calculateMandateScore(
+      session.scenarioConfig.initialState,
+      currentSnapshot,
+      durationMonths,
+      currentAssessment
+    );
+  }, [session, currentSnapshot, currentAssessment, durationMonths]);
+
+  // Live Ghost Projection recalculated on every slider/policy change
+  const liveBaseProjection = useMemo(() => {
+    if (!session || !currentSnapshot) return null;
+    return calculateBaseTurn(currentSnapshot, session.policy, session.currentShock, {
+      trailingMonthlyInflations: session.trailingInflations,
+      unsterilizedLagQueueTrn: session.unsterilizedLagQueueTrn,
+      activeRofexContracts: session.activeRofexContracts,
+      activeAgreement: session.activeAgreement,
+      imfWaiversUsed: session.imfWaiversUsed,
+      recentHistory: session.history,
+      isPreview: true,
+    });
+  }, [session, currentSnapshot]);
+
+  const previousSnapshot =
+    session && session.history.length > 1 ? session.history[session.history.length - 2] : null;
+
+  // Dynamic Official Statement requirement recalculated live as sliders move
+  const communicationRequirement = useMemo(() => {
+    if (!session || !currentSnapshot || !liveBaseProjection) return null;
+    return evaluateCommunicationRequirement(
+      currentSnapshot,
+      previousSnapshot,
+      session.policy,
+      session.currentShock,
+      liveBaseProjection.nextBaseSnapshot
+    );
+  }, [session, currentSnapshot, previousSnapshot, liveBaseProjection]);
+
+  // Crisis Press Room journalist question when Official Statement is REQUIRED
+  const pressQuestion = useMemo(() => {
+    if (!session || !currentSnapshot || !liveBaseProjection || !communicationRequirement) return null;
+    return buildPressRoomQuestion(
+      currentSnapshot,
+      previousSnapshot,
+      liveBaseProjection.nextBaseSnapshot,
+      session.currentShock,
+      communicationRequirement
+    );
+  }, [session, currentSnapshot, previousSnapshot, liveBaseProjection, communicationRequirement]);
+
+  // Live "Termómetro de la City" street-level micro indicators updated as sliders move
+  const cityThermometer = useMemo(() => {
+    if (!session || !currentSnapshot || !liveBaseProjection) return null;
+    return calculateCityThermometer(
+      currentSnapshot,
+      session.policy,
+      liveBaseProjection.nextBaseSnapshot
+    );
+  }, [session, currentSnapshot, liveBaseProjection]);
+
+  // Counterfactual "Piloto Automático" parallel baseline simulation
+  const autopilotComparison = useMemo(() => {
+    if (!session) return null;
+    return simulateBaselineAutopilot(
+      session.scenarioId,
+      session.history,
+      session.turnShocks,
+      session.scenarioConfig
+    );
+  }, [session]);
+
+  const fetchFinalReport = async (active: ActiveSession, outcomeTitle: string, outcomeType: string) => {
+    const scenario = active.scenarioConfig;
+    const finalSnap = active.history[active.history.length - 1];
+    const assessment = evaluateMandateStatus(finalSnap, active.turnLogs, active.gameMode, active.scenarioId);
+    setIsLoadingReport(true);
+    setReportError(null);
+    try {
+      const data = (await fetchJsonWithTimeout(
+        '/api/final-report',
+        {
+          scenarioName: scenario.name,
+          outcomeTitle,
+          outcomeType,
+          initialState: scenario.initialState,
+          finalState: finalSnap,
+          turnsPlayed: active.turnLogs.length,
+          turnLogs: active.turnLogs,
+        },
+        API_TIMEOUT_MS
+      )) as FinalReportData;
+      setFinalReport(data);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'No se pudo generar la crónica con Gemini en este momento.';
+      setReportError(message);
+      setFinalReport(generateLocalFinalReport(assessment, active.turnLogs));
+    } finally {
+      setIsLoadingReport(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!session || !currentSnapshot || !currentAssessment || !isMandateEnded) return;
+    const key = `${session.runId}-${currentSnapshot.month}-${currentAssessment.outcome}`;
+    if (reportRequestedForKey.current === key) return;
+    reportRequestedForKey.current = key;
+    void fetchFinalReport(session, currentAssessment.title, currentAssessment.outcome);
+  }, [session, currentSnapshot, currentAssessment, isMandateEnded]);
+
+  // Archive finished mandate into local ranking (upserts by runId so Gemini archetype updates cleanly)
+  useEffect(() => {
+    if (!session || !currentSnapshot || !currentAssessment || currentAssessment.outcome === 'ongoing') {
+      return;
+    }
+    const resolvedArchetype = finalReport?.archetype ?? currentAssessment.historicalStyle;
+    const signature = `${session.runId}:${currentAssessment.outcome}:${resolvedArchetype}:${mandateTotalScore}`;
+    if (lastArchivedSignature.current === signature) return;
+    lastArchivedSignature.current = signature;
+
+    const scenario = session.scenarioConfig;
+    const record: MandateHistoryRecord = {
+      id: session.runId,
+      completedAtIso: new Date().toISOString(),
+      scenarioId: session.scenarioId,
+      scenarioName: scenario.name,
+      durationMonths,
+      outcome: currentAssessment.outcome,
+      finalInflation: currentSnapshot.monthlyInflation,
+      finalReservesUsdM: currentSnapshot.netReservesUsdM,
+      finalActivityIndex: currentSnapshot.activityIndex,
+      archetype: resolvedArchetype,
+      totalScore: mandateTotalScore,
+    };
+    const updated = upsertMandateHistoryRecord(record);
+    setMandateHistory(updated);
+  }, [
+    session,
+    currentSnapshot,
+    currentAssessment,
+    durationMonths,
+    mandateTotalScore,
+    finalReport?.archetype,
+  ]);
+
+  const handleSelectScenario = (
+    scenarioConfig: ScenarioConfig,
+    mode: GameMode = 'standard',
+    anchor: NominalAnchorRegime = 'inflation-targeting',
+    archetype: PresidentArchetypeId = DEFAULT_PRESIDENT_ARCHETYPE
+  ) => {
+    setErrorMessage(null);
+    setIsSwapModalOpen(false);
+    setIsSandboxReportOpen(false);
+    setIsStressTestOpen(false);
+    setIsBulletinOpen(false);
+    setIsRatingInspectorOpen(false);
+    setIsStaffReportInspectorOpen(false);
+    setFinalReport(null);
+    setReportError(null);
+    reportRequestedForKey.current = null;
+    setSession(createInitialSession(scenarioConfig, mode, anchor, archetype));
+  };
+
+  const handleContinueSaved = () => {
+    if (!savedSession) return;
+    setErrorMessage(null);
+    setIsSwapModalOpen(false);
+    setIsSandboxReportOpen(false);
+    setIsStressTestOpen(false);
+    setIsBulletinOpen(false);
+    setIsRatingInspectorOpen(false);
+    setIsStaffReportInspectorOpen(false);
+    setFinalReport(null);
+    setReportError(null);
+    reportRequestedForKey.current = null;
+    setSession(hydrateSessionFromSaved(savedSession));
+  };
+
+  const handleDiscardSaved = () => {
+    clearMandateSession();
+    setSavedSession(null);
+  };
+
+  const handleClearMandateHistory = () => {
+    clearMandateHistory();
+    setMandateHistory([]);
+  };
+
+  const handleRestartCurrentMandate = () => {
+    if (!session) return;
+    const currentAnchor =
+      session.history[session.history.length - 1]?.nominalAnchor?.regime ?? 'inflation-targeting';
+    clearMandateSession();
+    setSavedSession(null);
+    setErrorMessage(null);
+    setIsSwapModalOpen(false);
+    setIsSandboxReportOpen(false);
+    setIsStressTestOpen(false);
+    setIsBulletinOpen(false);
+    setIsRatingInspectorOpen(false);
+    setIsStaffReportInspectorOpen(false);
+    setFinalReport(null);
+    setReportError(null);
+    reportRequestedForKey.current = null;
+    setSession(
+      createInitialSession(
+        session.scenarioConfig,
+        session.gameMode,
+        currentAnchor,
+        session.presidentArchetype
+      )
+    );
+  };
+
+  const handleResetToMenu = () => {
+    setErrorMessage(null);
+    setIsSwapModalOpen(false);
+    setIsSandboxReportOpen(false);
+    setIsStressTestOpen(false);
+    setIsBulletinOpen(false);
+    setIsRatingInspectorOpen(false);
+    setIsStaffReportInspectorOpen(false);
+    setFinalReport(null);
+    setReportError(null);
+    reportRequestedForKey.current = null;
+    setSavedSession(loadMandateSession());
+    setMandateHistory(loadMandateHistory());
+    setSession(null);
+  };
+
+  if (
+    !session ||
+    !currentSnapshot ||
+    !currentAssessment ||
+    !liveBaseProjection ||
+    !communicationRequirement ||
+    !cityThermometer ||
+    !autopilotComparison
+  ) {
+    return (
+      <ScenarioSelector
+        savedSession={savedSession}
+        mandateHistory={mandateHistory}
+        onContinueSaved={handleContinueSaved}
+        onDiscardSaved={handleDiscardSaved}
+        onClearMandateHistory={handleClearMandateHistory}
+        onSelectScenario={handleSelectScenario}
+      />
+    );
+  }
+
+  const scenario = session.scenarioConfig;
+  const current = currentSnapshot;
+  const previous = previousSnapshot;
+
+  const handlePolicyChange = (patch: Partial<PolicyDecision>) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const nextCepo = patch.cepoLayers ? { ...patch.cepoLayers } : prev.policy.cepoLayers;
+      const nextPolicy: PolicyDecision = {
+        ...prev.policy,
+        ...patch,
+        cepoLayers: nextCepo,
+        exchangeRegime: patch.cepoLayers
+          ? deriveExchangeRegimeFromCepo(nextCepo)
+          : patch.exchangeRegime ?? prev.policy.exchangeRegime,
+      };
+      return {
+        ...prev,
+        policy: nextPolicy,
+      };
+    });
+  };
+
+  const handleToggleCepoLayer = (layerKey: keyof PolicyDecision['cepoLayers']) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const nextCepo = {
+        ...prev.policy.cepoLayers,
+        [layerKey]: !prev.policy.cepoLayers[layerKey],
+      };
+      return {
+        ...prev,
+        policy: {
+          ...prev.policy,
+          cepoLayers: nextCepo,
+          exchangeRegime: deriveExchangeRegimeFromCepo(nextCepo),
+        },
+      };
+    });
+  };
+
+  const hasModifiedControls = areControlsModified(session.policy, session.turnStartPolicy);
+
+  const handleResetTurnControls = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const restored = clonePolicyBaseline(prev.turnStartPolicy);
+      return {
+        ...prev,
+        policy: {
+          ...restored,
+          cepoLayers: { ...restored.cepoLayers },
+          statement: prev.policy.statement,
+        },
+      };
+    });
+  };
+
+  const handleSwitchNominalAnchor = (nextRegime: NominalAnchorRegime) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice, milestone } = applyNominalAnchorSwitch(latest, nextRegime);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        lastAnchorNotice: notice,
+        milestones: [...prev.milestones, milestone],
+      };
+    });
+  };
+
+  const handleExitCurrencyBoard = (mode: CurrencyBoardExitMode) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      if (!latest.currencyBoardActive) return prev;
+      const { updatedSnapshot, notice, milestone } = exitCurrencyBoard(latest, mode);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        lastScenarioNotice: notice,
+        advisorTip: notice,
+        milestones: [...prev.milestones, milestone],
+        policy: {
+          ...prev.policy,
+          crawlingPegRatePct: mode === 'fx-bands' ? 2.5 : 2.0,
+        },
+      };
+    });
+  };
+
+  const handleExecuteVoluntarySwap = (indexation: DebtSwapIndexation) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice, milestone } = executeVoluntaryDebtSwap(
+        latest,
+        indexation
+      );
+      return {
+        ...prev,
+        history: executed ? [...prev.history.slice(0, -1), updatedSnapshot] : prev.history,
+        milestones: executed && milestone ? [...prev.milestones, milestone] : prev.milestones,
+        lastDebtSwapNotice: notice,
+      };
+    });
+  };
+
+  const handleActivateExportDollar = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, updatedAgreement, activated, notice, milestone } =
+        activateExportDollarRegime(latest, prev.activeAgreement);
+      if (!activated) {
+        return {
+          ...prev,
+          lastExportDollarNotice: notice,
+        };
+      }
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        activeAgreement: updatedAgreement,
+        milestones: milestone ? [...prev.milestones, milestone] : prev.milestones,
+        lastExportDollarNotice: notice,
+      };
+    });
+  };
+
+  const handleResolveCityLeak = (choice: CityLeakChoice) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot } = resolveCityLeakChoice(latest, prev.policy, choice);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+      };
+    });
+  };
+
+  const handleSignLiquidityAgreement = (type: LiquidityAgreementType) => {
+    setSession((prev) => {
+      if (!prev || prev.activeAgreement) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const agreement = createLiquidityAgreement(
+        type,
+        latest.month,
+        latest.netReservesUsdM,
+        prev.imfWaiversUsed,
+        prev.presidentArchetype
+      );
+      const updatedLatest = sanitizeSnapshot({
+        ...latest,
+        netReservesUsdM: latest.netReservesUsdM + agreement.disbursementUsdM,
+      });
+      const updatedHistory = [...prev.history.slice(0, -1), updatedLatest];
+      const agreementMilestone = createEventMilestone(
+        `agreement-${type}-m${latest.month}-${Date.now()}`,
+        type === 'imf-facility' ? 'Acuerdo firmado con el FMI' : 'Firma de Línea Repo Bancaria',
+        `Desembolso inicial de +USD ${agreement.disbursementUsdM.toLocaleString('es-AR')}M acreditado en reservas.`,
+        'positive',
+        updatedLatest
+      );
+      return {
+        ...prev,
+        history: updatedHistory,
+        activeAgreement: agreement,
+        milestones: [...prev.milestones, agreementMilestone],
+        latestImfNotice:
+          type === 'imf-facility'
+            ? `Programa FMI firmado: +USD ${agreement.disbursementUsdM.toLocaleString('es-AR')}M acreditados. Primera auditoría trimestral en Mes ${agreement.targetMonth}.`
+            : null,
+        advisorTip:
+          type === 'imf-facility'
+            ? `Programa FMI vigente: +USD ${agreement.disbursementUsdM.toLocaleString('es-AR')}M acreditados. Cumplir la auditoría del Mes ${agreement.targetMonth} (+USD 800M netos y cero emisión) liberará +USD 1.500M y +5 pts de credibilidad.`
+            : `Acuerdo firmado (${agreement.name}): +USD ${agreement.disbursementUsdM.toLocaleString('es-AR')}M acreditados. Vigile el cumplimiento de la meta trimestral para evitar una sanción de -20 pts de credibilidad.`,
+      };
+    });
+    setIsSwapModalOpen(false);
+  };
+
+  const handleImfAuditDecision = (choice: ImfAuditChoice) => {
+    setSession((prev) => {
+      if (!prev || !prev.pendingImfAudit || !prev.activeAgreement) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const result = applyImfAuditDecision(
+        latest,
+        prev.activeAgreement,
+        prev.pendingImfAudit,
+        choice
+      );
+      const updatedHistory = [...prev.history.slice(0, -1), result.updatedSnapshot];
+      const imfMilestone = createEventMilestone(
+        `imf-${result.waiverGranted ? 'waiver' : 'suspend'}-m${latest.month}-${Date.now()}`,
+        result.waiverGranted ? 'Pedido de Waiver al FMI' : 'Suspensión del Acuerdo con el FMI',
+        result.summaryText,
+        result.waiverGranted ? 'political' : 'critical',
+        result.updatedSnapshot
+      );
+      return {
+        ...prev,
+        history: updatedHistory,
+        activeAgreement: result.nextAgreement,
+        pendingImfAudit: null,
+        imfWaiversUsed: result.waiverGranted ? prev.imfWaiversUsed + 1 : prev.imfWaiversUsed,
+        latestImfNotice: result.summaryText,
+        milestones: [...prev.milestones, imfMilestone],
+        sectorMessages: {
+          ...prev.sectorMessages,
+          ...result.sectorUpdate,
+        },
+      };
+    });
+  };
+
+  const handleInjectSandboxShock = (shockId: SandboxShockId) => {
+    setSession((prev) => {
+      if (!prev || prev.gameMode !== 'sandbox') return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const injected = applySandboxManualShock(latest, shockId, prev.unsterilizedLagQueueTrn);
+      const updatedHistory = [...prev.history.slice(0, -1), injected.updatedSnapshot];
+      return {
+        ...prev,
+        history: updatedHistory,
+        currentShock: injected.injectedShock,
+        unsterilizedLagQueueTrn: injected.updatedLagQueueTrn,
+        lastSandboxNotice: injected.notice,
+        milestones: [...prev.milestones, injected.milestone],
+      };
+    });
+  };
+
+  const handleTreasuryAuctionDecision = (choice: TreasuryAuctionChoice) => {
+    setSession((prev) => {
+      if (!prev || !prev.pendingAuction) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const result = applyTreasuryAuctionDecision(latest, prev.pendingAuction, choice);
+      const updatedHistory = [...prev.history.slice(0, -1), result.updatedSnapshot];
+      return {
+        ...prev,
+        history: updatedHistory,
+        pendingAuction: null,
+        resolvedAuctionMonths: [...prev.resolvedAuctionMonths, prev.pendingAuction.month],
+        latestAuctionNotice: result.summaryText,
+        sectorMessages: {
+          ...prev.sectorMessages,
+          ...result.sectorUpdate,
+        },
+      };
+    });
+  };
+
+  const hasBlockingModal =
+    Boolean(session.pendingImfAudit) ||
+    Boolean(session.pendingAuction) ||
+    Boolean(session.pendingRatingReport) ||
+    Boolean(session.pendingStaffReport);
+
+  const handleExecuteTurn = async () => {
+    if (isEvaluating || isMandateEnded || hasBlockingModal) return;
+    const trimmedStatement = session.policy.statement.trim();
+    if (
+      communicationRequirement.level === 'required' &&
+      trimmedStatement.length < communicationRequirement.minChars
+    ) {
+      setErrorMessage(
+        `Pronunciamiento obligatorio: ingresa al menos ${communicationRequirement.minChars} caracteres antes de ejecutar el mes.`
+      );
+      return;
+    }
+
+    setErrorMessage(null);
+    setIsEvaluating(true);
+
+    try {
+      const baseCalc = calculateBaseTurn(current, session.policy, session.currentShock, {
+        trailingMonthlyInflations: session.trailingInflations,
+        unsterilizedLagQueueTrn: session.unsterilizedLagQueueTrn,
+        activeRofexContracts: session.activeRofexContracts,
+        activeAgreement: session.activeAgreement,
+        imfWaiversUsed: session.imfWaiversUsed,
+        recentHistory: session.history,
+      });
+
+      let evaluation: MarketEvaluation;
+      if (trimmedStatement.length === 0) {
+        evaluation = generateSilentTurnEvaluation(
+          current,
+          session.policy,
+          baseCalc.nextBaseSnapshot,
+          communicationRequirement
+        );
+      } else {
+        try {
+          evaluation = (await fetchJsonWithTimeout(
+            '/api/evaluate-turn',
+            {
+              scenarioName: scenario.name,
+              currentState: current,
+              policy: session.policy,
+              currentShock: session.currentShock,
+              activeAgreement: session.activeAgreement,
+              activeRofexCount: session.activeRofexContracts.length,
+              baseProjection: {
+                monthlyInflation: baseCalc.nextBaseSnapshot.monthlyInflation,
+                netReservesUsdM: baseCalc.nextBaseSnapshot.netReservesUsdM,
+                fxGap: baseCalc.nextBaseSnapshot.fxGap,
+                itcrm: baseCalc.nextBaseSnapshot.itcrm,
+                policyRateTem: baseCalc.nextBaseSnapshot.policyRateTem,
+                realRateDiffPct: baseCalc.realRateDiffPct,
+                endogenousEmissionTrn: baseCalc.endogenousEmissionTrn,
+                fiscalEmissionTrn: baseCalc.fiscalEmissionTrn,
+                sterilizedLetrasTrn: baseCalc.sterilizedLetrasTrn,
+                unsterilizedPesosTrn: baseCalc.unsterilizedPesosTrn,
+                passThroughRatePct: baseCalc.passThroughRatePct,
+                rofexLossEmissionTrn: baseCalc.rofexLossEmissionTrn,
+                agreementEvent: baseCalc.agreementEvent,
+                cabinetChangeHeadline: baseCalc.cabinetChangeHeadline,
+                electionOutcome: baseCalc.electionOutcome,
+                electoralCycle: baseCalc.electoralCycle,
+                sectors: baseCalc.nextBaseSnapshot.sectors,
+              },
+            },
+            API_TIMEOUT_MS
+          )) as MarketEvaluation;
+        } catch (err: unknown) {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'No se pudo consultar Gemini; se aplicó evaluación local del mercado.';
+          setErrorMessage(message);
+          evaluation = generateLocalMarketEvaluation(current, session.policy, baseCalc.nextBaseSnapshot);
+        }
+      }
+
+      const { finalSnapshot: evaluatedSnapshot, finalTrailingInflations } = applyMarketEvaluation(
+        baseCalc,
+        evaluation,
+        session.trailingInflations
+      );
+      const finalSnapshot = sanitizeSnapshot({
+        ...evaluatedSnapshot,
+        managementStyle: evaluateManagementStyle([...session.history, evaluatedSnapshot]),
+      });
+
+      const newLogEntry: TurnLogEntry = {
+        month: current.month,
+        dateLabel: current.dateLabel,
+        policy: { ...session.policy },
+        shockTitle: session.currentShock.title,
+        marketReactionHeadline: evaluation.marketReactionHeadline,
+        analystQuote: evaluation.analystQuote,
+        advisorTip: evaluation.advisorTip,
+        usedLocalFallback: evaluation.usedLocalFallback,
+        fastSilentTurn: evaluation.fastSilentTurn,
+        credibilityDelta:
+          evaluation.credibilityDelta +
+          baseCalc.agreementCredibilityDelta +
+          baseCalc.leakInconsistencyPenaltyPts +
+          (baseCalc.electionOutcome?.credibilityDelta ?? 0) +
+          (baseCalc.semestralRatingReport?.credibilityDelta ?? 0),
+        inflationExpectationModifier: evaluation.inflationExpectationModifier,
+        endogenousEmissionTrn: baseCalc.endogenousEmissionTrn,
+        fiscalEmissionTrn: baseCalc.fiscalEmissionTrn,
+        rofexLossEmissionTrn: baseCalc.rofexLossEmissionTrn,
+        agreementEvent: baseCalc.agreementEvent,
+        cabinetEvent: baseCalc.cabinetChangeHeadline,
+        electionEvent: baseCalc.electionOutcome?.headline ?? null,
+        leakEvent: baseCalc.leakEvent,
+        exportDollarEvent: baseCalc.exportDollarEvent,
+        monthlyInflationResult: finalSnapshot.monthlyInflation,
+        netReservesResultUsdM: finalSnapshot.netReservesUsdM,
+        itcrmResult: finalSnapshot.itcrm,
+      };
+
+      const nextShock: EconomicShock = {
+        id: `shock-m${finalSnapshot.month}`,
+        ...evaluation.nextMonthShock,
+      };
+
+      const nextLogs = [newLogEntry, ...session.turnLogs];
+      const nextStatus = evaluateMandateStatus(finalSnapshot, nextLogs, session.gameMode, session.scenarioId);
+
+      setSession((prev) => {
+        if (!prev) return prev;
+        const shouldTriggerAuction =
+          nextStatus.outcome === 'ongoing' &&
+          finalSnapshot.month > 0 &&
+          (finalSnapshot.month <= TOTAL_MANDATE_MONTHS || prev.gameMode === 'sandbox') &&
+          finalSnapshot.month % 3 === 0 &&
+          !prev.resolvedAuctionMonths.includes(finalSnapshot.month);
+
+        const nextTurnBaseline = clonePolicyBaseline({
+          ...prev.policy,
+          rofexIntervention: 'none',
+        });
+
+        const newMilestones = detectTurnMilestones({
+          prev: current,
+          next: finalSnapshot,
+          existingMilestones: prev.milestones,
+          cabinetChangeHeadline: baseCalc.cabinetChangeHeadline,
+          electionOutcome: baseCalc.electionOutcome,
+          unifiedFloatBonusTriggered: baseCalc.unifiedFloatBonusTriggered,
+          currencyRunTriggered: baseCalc.currencyRunTriggered,
+          semestralRatingReport: baseCalc.semestralRatingReport,
+        });
+
+        const shouldTriggerQuarterlyStaffReport =
+          nextStatus.outcome === 'ongoing' &&
+          finalSnapshot.month > 0 &&
+          (finalSnapshot.month <= TOTAL_MANDATE_MONTHS || prev.gameMode === 'sandbox') &&
+          finalSnapshot.month % 3 === 0;
+
+        const quarterStartSnapshot =
+          prev.history.length >= 3
+            ? prev.history[prev.history.length - 3]
+            : prev.history[0] ?? current;
+
+        const generatedStaffReport = shouldTriggerQuarterlyStaffReport
+          ? buildQuarterlyStaffReport({
+              current: finalSnapshot,
+              quarterStart: quarterStartSnapshot,
+              quarterTurnLogs: nextLogs.slice(0, 3),
+              activeAgreement: baseCalc.nextActiveAgreement ?? prev.activeAgreement,
+              hadImfAuditBreach: Boolean(baseCalc.triggeredImfAudit),
+              scheduledDisbursementUsdM:
+                baseCalc.triggeredImfAudit?.scheduledDisbursementUsdM ??
+                prev.activeAgreement?.quarterlyDisbursementUsdM,
+            })
+          : null;
+
+        return {
+          ...prev,
+          history: [...prev.history, finalSnapshot],
+          trailingInflations: finalTrailingInflations,
+          unsterilizedLagQueueTrn: baseCalc.nextUnsterilizedLagQueueTrn,
+          activeRofexContracts: baseCalc.nextRofexContracts,
+          activeAgreement: baseCalc.nextActiveAgreement,
+          pendingImfAudit:
+            nextStatus.outcome === 'ongoing' ? baseCalc.triggeredImfAudit : null,
+          latestImfNotice:
+            baseCalc.agreementEvent && !baseCalc.triggeredImfAudit ? baseCalc.agreementEvent : null,
+          pendingAuction: shouldTriggerAuction ? createTreasuryAuctionEvent(finalSnapshot) : null,
+          pendingRatingReport:
+            nextStatus.outcome === 'ongoing' ? baseCalc.semestralRatingReport : null,
+          pendingStaffReport: generatedStaffReport,
+          latestStaffReport: generatedStaffReport ?? prev.latestStaffReport,
+          latestAuctionNotice: null,
+          currentShock: nextShock,
+          sectorMessages: evaluation.sectorReactions,
+          advisorTip: evaluation.advisorTip,
+          turnLogs: nextLogs,
+          milestones: [...prev.milestones, ...newMilestones],
+          turnShocks: [...prev.turnShocks, prev.currentShock],
+          lastSandboxNotice: null,
+          lastAnchorNotice: null,
+          lastDebtSwapNotice: null,
+          lastScenarioNotice: null,
+          lastExportDollarNotice: null,
+          policy: {
+            ...nextTurnBaseline,
+            cepoLayers: { ...nextTurnBaseline.cepoLayers },
+            statement: '',
+          },
+          turnStartPolicy: nextTurnBaseline,
+        };
+      });
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo procesar el turno en la terminal del Directorio.';
+      setErrorMessage(msg);
+    } finally {
+      setIsEvaluating(false);
+    }
+  };
+
+  const activeCreditRating = current.creditRating ?? createInitialCreditRating(current);
+  const activeRatingModalReport =
+    session.pendingRatingReport ?? (isRatingInspectorOpen ? activeCreditRating.lastReport : null);
+  const showRatingModal =
+    !isMandateEnded &&
+    !session.pendingImfAudit &&
+    !session.pendingAuction &&
+    (Boolean(session.pendingRatingReport) || isRatingInspectorOpen);
+
+  const activeStaffReport =
+    session.pendingStaffReport ?? (isStaffReportInspectorOpen ? session.latestStaffReport : null);
+  const showStaffReportModal =
+    !isMandateEnded &&
+    !session.pendingImfAudit &&
+    !session.pendingAuction &&
+    !showRatingModal &&
+    Boolean(activeStaffReport);
+
+  return (
+    <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col">
+      <TopKpiBar
+        scenarioName={scenario.name}
+        gameMode={session.gameMode}
+        current={current}
+        previous={previous}
+        history={session.history}
+        latestStaffReport={session.latestStaffReport}
+        onRestartMandate={handleRestartCurrentMandate}
+        onResetToMenu={handleResetToMenu}
+        onOpenSandboxReport={
+          session.gameMode === 'sandbox' ? () => setIsSandboxReportOpen(true) : undefined
+        }
+        onOpenBulletin={() => setIsBulletinOpen(true)}
+        onOpenRatingReport={() => setIsRatingInspectorOpen(true)}
+        onOpenStaffReport={() => setIsStaffReportInspectorOpen(true)}
+      />
+
+      <main className="no-print flex-1 p-4 grid grid-cols-1 lg:grid-cols-[324px_minmax(0,1fr)_372px] gap-4 items-start">
+        <PolicyControlsPanel
+          current={current}
+          policy={session.policy}
+          gameMode={session.gameMode}
+          liveOfficialDevalPct={liveBaseProjection.officialDevalPct}
+          activeRofexContracts={session.activeRofexContracts}
+          activeAgreement={session.activeAgreement}
+          disabled={isEvaluating || isMandateEnded || hasBlockingModal}
+          onChange={handlePolicyChange}
+          onToggleCepoLayer={handleToggleCepoLayer}
+          onOpenSwapModal={() => setIsSwapModalOpen(true)}
+          onSwitchNominalAnchor={handleSwitchNominalAnchor}
+          lastAnchorNotice={session.lastAnchorNotice}
+          onExitCurrencyBoard={handleExitCurrencyBoard}
+          lastScenarioNotice={session.lastScenarioNotice}
+          onInjectSandboxShock={handleInjectSandboxShock}
+          lastSandboxNotice={session.lastSandboxNotice}
+          onActivateExportDollar={handleActivateExportDollar}
+          lastExportDollarNotice={session.lastExportDollarNotice}
+        />
+
+        <MacroChartsPanel
+          history={session.history}
+          projectedNext={liveBaseProjection.nextBaseSnapshot}
+          cityThermometer={cityThermometer}
+          milestones={session.milestones}
+          hasModifiedControls={hasModifiedControls}
+          treasuryAssistance={session.policy.treasuryAssistance}
+          unsterilizedPesosTrn={liveBaseProjection.unsterilizedPesosTrn}
+          onExecuteVoluntarySwap={handleExecuteVoluntarySwap}
+          onOpenStressTest={() => setIsStressTestOpen(true)}
+          lastDebtSwapNotice={session.lastDebtSwapNotice}
+          disabled={isEvaluating || isMandateEnded || hasBlockingModal}
+        />
+
+        <PodiumPanel
+          currentShock={session.currentShock}
+          sectors={current.sectors}
+          minister={current.minister}
+          lastCabinetEvent={current.lastCabinetEvent}
+          lastElectionOutcome={current.lastElectionOutcome}
+          latestImfNotice={session.latestImfNotice}
+          sectorMessages={session.sectorMessages}
+          advisorTip={session.advisorTip}
+          latestAuctionNotice={session.latestAuctionNotice}
+          communicationRequirement={communicationRequirement}
+          pressQuestion={pressQuestion}
+          statement={session.policy.statement}
+          onStatementChange={(statement) => handlePolicyChange({ statement })}
+          onExecuteTurn={handleExecuteTurn}
+          onResetControls={handleResetTurnControls}
+          hasModifiedControls={hasModifiedControls}
+          isEvaluating={isEvaluating}
+          errorMessage={errorMessage}
+          latestTurn={session.turnLogs[0] ?? null}
+          disabled={isMandateEnded || hasBlockingModal}
+          activeCityLeak={current.activeCityLeak}
+          activeDenialCommitments={current.activeDenialCommitments}
+          lastLeakNotice={current.lastLeakNotice}
+          onResolveCityLeak={handleResolveCityLeak}
+        />
+      </main>
+
+      <LiveNewsTicker
+        current={current}
+        previous={previous}
+        policy={session.policy}
+        projected={liveBaseProjection.nextBaseSnapshot}
+        activeAgreement={session.activeAgreement}
+        paused={
+          isSwapModalOpen ||
+          hasBlockingModal ||
+          isMandateEnded ||
+          isSandboxReportOpen ||
+          isStressTestOpen ||
+          isBulletinOpen ||
+          isRatingInspectorOpen ||
+          isStaffReportInspectorOpen
+        }
+      />
+
+      {isSwapModalOpen && (
+        <LiquidityAgreementModal
+          currentMonth={current.month}
+          currentNetReservesUsdM={current.netReservesUsdM}
+          activeAgreement={session.activeAgreement}
+          imfWaiversUsed={session.imfWaiversUsed}
+          creditRating={activeCreditRating}
+          onSelectFacility={handleSignLiquidityAgreement}
+          onClose={() => setIsSwapModalOpen(false)}
+        />
+      )}
+
+      {isStressTestOpen && (
+        <BankStressTestModal
+          current={current}
+          onClose={() => setIsStressTestOpen(false)}
+        />
+      )}
+
+      {/* IMF Audit & Waiver Modal takes priority over Treasury Auction and Rating Modals so modals never overlap */}
+      {session.pendingImfAudit && !isMandateEnded && (
+        <ImfAuditModal
+          audit={session.pendingImfAudit}
+          onDecide={handleImfAuditDecision}
+        />
+      )}
+
+      {!session.pendingImfAudit && session.pendingAuction && !isMandateEnded && (
+        <TreasuryAuctionModal
+          auction={session.pendingAuction}
+          onDecide={handleTreasuryAuctionDecision}
+        />
+      )}
+
+      {showRatingModal && (
+        <SemestralRatingModal
+          report={activeRatingModalReport}
+          currentRating={activeCreditRating}
+          currentMonth={current.month}
+          isNewReview={Boolean(session.pendingRatingReport)}
+          onClose={() => {
+            if (session.pendingRatingReport) {
+              setSession((prev) => (prev ? { ...prev, pendingRatingReport: null } : prev));
+            }
+            setIsRatingInspectorOpen(false);
+          }}
+        />
+      )}
+
+      {showStaffReportModal && activeStaffReport && (
+        <QuarterlyStaffReportModal
+          report={activeStaffReport}
+          isNewReview={Boolean(session.pendingStaffReport)}
+          onClose={() => {
+            if (session.pendingStaffReport) {
+              setSession((prev) => (prev ? { ...prev, pendingStaffReport: null } : prev));
+            }
+            setIsStaffReportInspectorOpen(false);
+          }}
+        />
+      )}
+
+      {(isMandateEnded || isSandboxReportOpen) && (
+        <MandateOutcomeModal
+          assessment={currentAssessment}
+          scenarioName={scenario.name}
+          initialState={scenario.initialState}
+          finalState={current}
+          mandateHistory={session.history}
+          turnLogs={session.turnLogs}
+          turnsPlayed={durationMonths}
+          totalScore={mandateTotalScore}
+          autopilotComparison={autopilotComparison}
+          finalReport={finalReport}
+          isLoadingReport={isLoadingReport}
+          reportError={reportError}
+          isSandboxPreview={session.gameMode === 'sandbox' && isSandboxReportOpen && !isMandateEnded}
+          onClosePreview={() => setIsSandboxReportOpen(false)}
+          onOpenBulletin={() => setIsBulletinOpen(true)}
+          onRetryReport={() =>
+            void fetchFinalReport(session, currentAssessment.title, currentAssessment.outcome)
+          }
+          onRestartScenario={handleRestartCurrentMandate}
+          onChangeScenario={handleResetToMenu}
+        />
+      )}
+
+      {isBulletinOpen && (
+        <TechnicalBulletinModal
+          scenarioName={scenario.name}
+          gameMode={session.gameMode}
+          initialState={scenario.initialState}
+          currentState={current}
+          history={session.history}
+          milestones={session.milestones}
+          assessment={currentAssessment}
+          onClose={() => setIsBulletinOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,961 @@
+import {
+  AlertTriangle,
+  Award,
+  BarChart3,
+  Building2,
+  FileText,
+  FlaskConical,
+  Globe2,
+  Landmark,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+  TrendingUp,
+  Vote,
+} from 'lucide-react';
+import {
+  BASE_USD_ENCAJES_USD_M,
+  calculateEncajeRunMetrics,
+  createInitialCreditRating,
+  getElectoralCycleState,
+  getItcrmRegimeStatus,
+  PRESIDENT_ARCHETYPES,
+} from '../engine/macroEngine';
+import { TOTAL_MANDATE_MONTHS } from '../simulation/scenarios';
+import type { GameMode, MacroSnapshot } from '../simulation/types';
+import {
+  formatFx,
+  formatNumber,
+  formatSignedDelta,
+  formatSignedIntDelta,
+  formatUsdM,
+} from '../utils/formatters';
+import { KpiSparkline } from './KpiSparkline';
+import { MacroTooltip, type TooltipBreakdownData } from './MacroTooltip';
+import {
+  evaluateVisualAtmosphere,
+  type QuarterlyStaffReportData,
+} from '../utils/visualEnhancements';
+
+interface TopKpiBarProps {
+  scenarioName: string;
+  gameMode: GameMode;
+  current: MacroSnapshot;
+  previous: MacroSnapshot | null;
+  history: MacroSnapshot[];
+  latestStaffReport?: QuarterlyStaffReportData | null;
+  onRestartMandate: () => void;
+  onResetToMenu: () => void;
+  onOpenSandboxReport?: () => void;
+  onOpenBulletin?: () => void;
+  onOpenRatingReport?: () => void;
+  onOpenStaffReport?: () => void;
+}
+
+interface DeltaBadgeProps {
+  delta: number;
+  decimals?: number;
+  suffix?: string;
+  prefix?: string;
+  isInteger?: boolean;
+  lowerIsBetter?: boolean;
+}
+
+function DeltaIndicator({
+  delta,
+  decimals = 1,
+  suffix = '',
+  prefix = '',
+  isInteger = false,
+  lowerIsBetter = false,
+}: DeltaBadgeProps) {
+  const rounded = isInteger ? Math.round(delta) : Number(delta.toFixed(decimals));
+  if (rounded === 0) {
+    return (
+      <span className="font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
+        = 0{suffix}
+      </span>
+    );
+  }
+
+  const isGood = lowerIsBetter ? rounded < 0 : rounded > 0;
+  const arrow = rounded > 0 ? '▲' : '▼';
+  const colorClass = isGood ? 'text-emerald-400' : 'text-red-400';
+  const formatted = isInteger
+    ? formatSignedIntDelta(rounded, prefix, suffix)
+    : formatSignedDelta(rounded, decimals, suffix);
+
+  return (
+    <span className={`font-mono tabular-nums text-[11px] font-medium whitespace-nowrap ${colorClass}`}>
+      {arrow} {formatted}
+    </span>
+  );
+}
+
+function buildInflationBreakdown(current: MacroSnapshot): TooltipBreakdownData | undefined {
+  const bd = current.lastTurnBreakdown;
+  if (!bd || bd.inflationFactors.length === 0) return undefined;
+  return {
+    heading: '¿Por qué cambió? (último turno)',
+    totalFormatted: formatSignedDelta(bd.inflationDeltaPp, 1, ' pp'),
+    totalTone:
+      bd.inflationDeltaPp < 0 ? 'positive' : bd.inflationDeltaPp > 0 ? 'negative' : 'neutral',
+    items: bd.inflationFactors.map((f) => ({
+      label: f.label,
+      formattedValue: formatSignedDelta(f.value, 2, ' pp'),
+      tone: f.value < 0 ? 'positive' : f.value > 0 ? 'negative' : 'neutral',
+    })),
+  };
+}
+
+function buildReservesBreakdown(current: MacroSnapshot): TooltipBreakdownData {
+  const encajes = current.usdDepositEncajesUsdM ?? BASE_USD_ENCAJES_USD_M;
+  const swaps = current.activeSwapsUsdM ?? 1500;
+  const gross =
+    current.grossReservesUsdM ?? Math.max(0, Math.round(current.netReservesUsdM + encajes + swaps));
+  const bd = current.lastTurnBreakdown;
+
+  const balanceItems: TooltipBreakdownData['items'] = [
+    {
+      label: 'Reservas Brutas totales',
+      formattedValue: formatUsdM(gross),
+      tone: 'neutral',
+    },
+    {
+      label: 'Encajes depósitos privados USD',
+      formattedValue: `-${formatUsdM(encajes)}`,
+      tone: 'neutral',
+    },
+    {
+      label: 'Swaps / pasivos corto plazo',
+      formattedValue: `-${formatUsdM(swaps)}`,
+      tone: 'neutral',
+    },
+  ];
+
+  if (bd && bd.reservesFactors.length > 0) {
+    for (const f of bd.reservesFactors.slice(0, 3)) {
+      balanceItems.push({
+        label: `Flujo mes · ${f.label}`,
+        formattedValue: formatSignedIntDelta(f.value, 'USD ', 'M'),
+        tone: f.value > 0 ? 'positive' : f.value < 0 ? 'negative' : 'neutral',
+      });
+    }
+  }
+
+  return {
+    heading: 'Balance: Brutas vs. Netas Líquidas',
+    totalFormatted: formatUsdM(current.netReservesUsdM),
+    totalTone:
+      current.netReservesUsdM > 0 ? 'positive' : current.netReservesUsdM < 0 ? 'negative' : 'neutral',
+    items: balanceItems,
+  };
+}
+
+export function TopKpiBar({
+  scenarioName,
+  gameMode,
+  current,
+  previous,
+  history,
+  latestStaffReport,
+  onRestartMandate,
+  onResetToMenu,
+  onOpenSandboxReport,
+  onOpenBulletin,
+  onOpenRatingReport,
+  onOpenStaffReport,
+}: TopKpiBarProps) {
+  const prev = previous ?? current;
+  const isSandbox = gameMode === 'sandbox';
+  const trailing6 = history.slice(-6);
+  const inflationSeries = trailing6.map((s) => s.monthlyInflation);
+  const fxGapSeries = trailing6.map((s) => s.fxGap);
+  const itcrmSeries = trailing6.map((s) => s.itcrm);
+  const reservesSeries = trailing6.map((s) => s.netReservesUsdM);
+  const activitySeries = trailing6.map((s) => s.activityIndex);
+  const credibilitySeries = trailing6.map((s) => s.credibility);
+  const displayMonth = isSandbox ? current.month : Math.min(current.month, TOTAL_MANDATE_MONTHS);
+  const itcrmStatus = getItcrmRegimeStatus(current.itcrm);
+  const globalCtx = current.globalContext;
+  const nextGlobalReviewMonth = isSandbox
+    ? Math.ceil((current.month + 0.01) / 3) * 3
+    : Math.min(TOTAL_MANDATE_MONTHS, Math.ceil((current.month + 0.01) / 3) * 3);
+  const inflationBreakdown = buildInflationBreakdown(current);
+  const reservesBreakdown = buildReservesBreakdown(current);
+  const encajeMetrics = calculateEncajeRunMetrics(current.netReservesUsdM);
+  const electoralCycle = getElectoralCycleState(current.month);
+  const creditRating = current.creditRating ?? createInitialCreditRating(current);
+  const creditRatingTone =
+    creditRating.grade === 'D' || creditRating.grade === 'CCC' || creditRating.outlook === 'Negativa'
+      ? 'text-red-300 border-red-500/45 bg-red-950/35 hover:bg-red-950/55'
+      : creditRating.grade === 'B+' || creditRating.grade === 'BB-' || creditRating.grade === 'BB+'
+        ? 'text-emerald-300 border-emerald-500/45 bg-emerald-950/30 hover:bg-emerald-950/50'
+        : 'text-amber-300 border-amber-500/45 bg-amber-950/30 hover:bg-amber-950/50';
+  const grossReservesUsdM =
+    current.grossReservesUsdM ??
+    Math.max(
+      0,
+      Math.round(
+        current.netReservesUsdM +
+          (current.usdDepositEncajesUsdM ?? BASE_USD_ENCAJES_USD_M) +
+          (current.activeSwapsUsdM ?? 1500)
+      )
+    );
+
+  const commoditiesTone =
+    globalCtx.commoditiesIndex > 115
+      ? { label: 'Viento a favor', cls: 'text-emerald-400' }
+      : globalCtx.commoditiesIndex < 85
+        ? { label: 'Oferta débil', cls: 'text-red-400' }
+        : { label: 'Neutral', cls: 'text-slate-300' };
+
+  const archetypeSpec = current.presidentArchetype
+    ? PRESIDENT_ARCHETYPES[current.presidentArchetype]
+    : null;
+  const archetypeBadgeClass =
+    archetypeSpec?.badgeTone === 'cyan'
+      ? 'bg-sky-950/60 border-sky-500/45 text-sky-200'
+      : archetypeSpec?.badgeTone === 'amber'
+        ? 'bg-amber-950/55 border-amber-500/45 text-amber-200'
+        : 'bg-emerald-950/55 border-emerald-500/45 text-emerald-200';
+  const managementStyle = current.managementStyle ?? null;
+  const managementStyleClass =
+    managementStyle?.tone === 'emerald'
+      ? 'bg-emerald-950/65 border-emerald-400/55 text-emerald-200'
+      : managementStyle?.tone === 'sky'
+        ? 'bg-sky-950/65 border-sky-400/55 text-sky-200'
+        : 'bg-amber-950/65 border-amber-400/55 text-amber-200';
+  const activeBlackSwan = globalCtx.activeBlackSwan ?? null;
+  const atmosphere = evaluateVisualAtmosphere(current, previous);
+  const isRedAlert = atmosphere.mode === 'red-alert';
+  const isStability = atmosphere.mode === 'stability';
+
+  return (
+    <header
+      data-testid="top-kpi-header"
+      data-atmosphere={atmosphere.mode}
+      className={`border-b no-print transition-colors duration-300 ${
+        isRedAlert
+          ? 'bg-[#120D13] border-red-600/70'
+          : isStability
+            ? 'bg-[#0C1414] border-emerald-500/45'
+            : 'bg-[#0E131D] border-[#222B3B]'
+      }`}
+    >
+      {/* Top 3-zone bar */}
+      <div
+        className={`px-4 lg:px-5 py-2.5 border-b flex items-center justify-between gap-4 transition-colors duration-300 ${
+          isRedAlert
+            ? 'border-red-500/40 bg-red-950/20'
+            : isStability
+              ? 'border-emerald-500/30 bg-emerald-950/20'
+              : 'border-[#1A2230]'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Landmark
+            className={`w-4 h-4 shrink-0 ${
+              isRedAlert
+                ? 'text-red-400'
+                : isStability
+                  ? 'text-emerald-400'
+                  : 'text-amber-400'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="font-display text-sm font-semibold tracking-tight text-slate-100 whitespace-nowrap">
+            BCRA Simulator
+          </span>
+          <span className="hidden sm:inline text-slate-600" aria-hidden="true">/</span>
+          <span className="hidden sm:inline text-xs text-slate-400 truncate">
+            {scenarioName}
+          </span>
+          {archetypeSpec && (
+            <MacroTooltip tooltipKey="presidentArchetype" preferredPlacement="bottom" showIcon={false}>
+              <span
+                data-testid="president-archetype-badge"
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 ${archetypeBadgeClass}`}
+              >
+                <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{archetypeSpec.shortLabel}</span>
+              </span>
+            </MacroTooltip>
+          )}
+          {managementStyle && (
+            <MacroTooltip tooltipKey="managementStyle" preferredPlacement="bottom" showIcon={false}>
+              <span
+                data-testid="management-style-badge"
+                data-style-id={managementStyle.id}
+                title={`${managementStyle.label} · ${managementStyle.criteriaSummary} ${managementStyle.effectSummary}`}
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 ${managementStyleClass}`}
+              >
+                <Award className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{managementStyle.shortLabel}</span>
+              </span>
+            </MacroTooltip>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-200 whitespace-nowrap shrink-0">
+          {isSandbox ? (
+            <span
+              data-testid="sandbox-header-indicator"
+              className="inline-flex items-center gap-1.5 text-sky-300 font-semibold"
+            >
+              <FlaskConical className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+              <span>Sandbox · Mes {displayMonth} (Sin límite)</span>
+            </span>
+          ) : (
+            <span
+              className={`font-semibold ${
+                isRedAlert
+                  ? 'text-red-400'
+                  : isStability
+                    ? 'text-emerald-400'
+                    : 'text-amber-400'
+              }`}
+            >
+              Mes {displayMonth} de {TOTAL_MANDATE_MONTHS}
+            </span>
+          )}
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span>{current.dateLabel}</span>
+          {isStability && (
+            <>
+              <span className="hidden md:inline text-emerald-700" aria-hidden="true">·</span>
+              <span
+                data-testid="stability-mode-indicator"
+                className="hidden md:inline text-[11px] font-semibold text-emerald-400"
+              >
+                Estabilidad macro
+              </span>
+            </>
+          )}
+          {isRedAlert && (
+            <>
+              <span className="hidden md:inline text-red-700" aria-hidden="true">·</span>
+              <span
+                data-testid="red-alert-mode-indicator"
+                className="hidden md:inline text-[11px] font-semibold text-red-400"
+              >
+                Alerta Roja
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenBulletin && (
+            <button
+              type="button"
+              onClick={onOpenBulletin}
+              data-testid="open-technical-bulletin-btn"
+              title="Exportar Boletín Técnico Oficial del BCRA"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium text-amber-200 hover:text-amber-50 bg-amber-950/40 hover:bg-amber-900/55 border border-amber-500/45 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span className="hidden lg:inline">Exportar Boletín Técnico</span>
+              <span className="lg:hidden">Boletín</span>
+            </button>
+          )}
+          {isSandbox && onOpenSandboxReport && (
+            <button
+              type="button"
+              onClick={onOpenSandboxReport}
+              data-testid="sandbox-open-report-btn"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium text-sky-200 hover:text-sky-50 bg-sky-950/50 hover:bg-sky-900/60 border border-sky-600/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline">Comparar Piloto Automático</span>
+            </button>
+          )}
+          <MacroTooltip tooltipKey="restartMandate" preferredPlacement="bottom" showIcon={false}>
+            <button
+              type="button"
+              onClick={onRestartMandate}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-slate-50 bg-[#171E2C] hover:bg-[#1F293B] border border-[#283347] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">Reiniciar mandato</span>
+            </button>
+          </MacroTooltip>
+          <button
+            type="button"
+            onClick={onResetToMenu}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-slate-50 bg-[#171E2C] hover:bg-[#1F293B] border border-[#283347] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Cambiar escenario</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Global Context Sub-Bar (US Fed Rate & Commodities Index, updated every 3 months) */}
+      <div
+        aria-label="Panel de Contexto Global"
+        data-testid="global-context-bar"
+        className="px-4 lg:px-5 py-1.5 bg-[#0A0E16] border-b border-[#1A2230] flex flex-wrap items-center justify-between gap-x-5 gap-y-1 text-[11px]"
+      >
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-400 shrink-0">
+            <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Contexto Global</span>
+          </span>
+
+          <div className="flex items-center gap-2 font-mono tabular-nums">
+            <MacroTooltip tooltipKey="globalFedRate" preferredPlacement="bottom">
+              <span className="text-slate-400 font-sans text-[11px]">Tasa Fed (EE.UU.):</span>
+            </MacroTooltip>
+            <span
+              data-testid="global-fed-value"
+              className={`font-semibold ${
+                globalCtx.fedRatePct >= 5.0
+                  ? 'text-red-400'
+                  : globalCtx.fedRatePct <= 3.0
+                    ? 'text-emerald-400'
+                    : 'text-amber-300'
+              }`}
+            >
+              {formatNumber(globalCtx.fedRatePct, 2)}%
+            </span>
+            {globalCtx.fedRateDelta !== 0 && (
+              <DeltaIndicator delta={globalCtx.fedRateDelta} decimals={2} suffix=" pp" lowerIsBetter />
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 font-mono tabular-nums">
+            <MacroTooltip tooltipKey="globalCommodities" preferredPlacement="bottom">
+              <span className="text-slate-400 font-sans text-[11px]">Commodities (Agro/Energía):</span>
+            </MacroTooltip>
+            <span
+              data-testid="global-commodities-value"
+              className={`font-semibold ${commoditiesTone.cls}`}
+            >
+              {globalCtx.commoditiesIndex} pts
+            </span>
+            <span className={`font-sans text-[10px] ${commoditiesTone.cls}`}>
+              ({commoditiesTone.label})
+            </span>
+            {globalCtx.commoditiesDelta !== 0 && (
+              <DeltaIndicator delta={globalCtx.commoditiesDelta} isInteger />
+            )}
+          </div>
+          <div className="flex items-center gap-2 font-mono tabular-nums">
+            <MacroTooltip tooltipKey="electoralClimate" preferredPlacement="bottom">
+              <span className="inline-flex items-center gap-1 text-slate-400 font-sans text-[11px]">
+                <Vote className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>Calendario Electoral:</span>
+              </span>
+            </MacroTooltip>
+            <span
+              data-testid="electoral-calendar-status"
+              className={`font-semibold ${
+                electoralCycle.isPreElectoral ? 'text-amber-300' : 'text-slate-300'
+              }`}
+            >
+              {electoralCycle.label}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 font-mono tabular-nums">
+            <MacroTooltip tooltipKey="creditRating" preferredPlacement="bottom">
+              <span className="inline-flex items-center gap-1 text-slate-400 font-sans text-[11px]">
+                <Building2 className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>Calificación:</span>
+              </span>
+            </MacroTooltip>
+            <button
+              type="button"
+              onClick={onOpenRatingReport}
+              data-testid="credit-rating-badge"
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono tabular-nums font-semibold transition-colors cursor-pointer whitespace-nowrap ${creditRatingTone}`}
+            >
+              <span>{creditRating.grade}</span>
+              <span className="font-sans text-[10px] font-normal opacity-90">
+                ({creditRating.outlook})
+              </span>
+              <span className="text-[10px] opacity-80 hidden sm:inline">
+                · Repo {formatNumber(creditRating.repoAnnualRatePct, 1)}%
+              </span>
+            </button>
+          </div>
+          {latestStaffReport && onOpenStaffReport && (
+            <div className="flex items-center gap-1.5 font-mono tabular-nums">
+              <MacroTooltip tooltipKey="quarterlyStaffReport" preferredPlacement="bottom" showIcon={false}>
+                <button
+                  type="button"
+                  onClick={onOpenStaffReport}
+                  data-testid="open-staff-report-badge"
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    latestStaffReport.stamp === 'APROBADO'
+                      ? 'text-emerald-300 border-emerald-500/45 bg-emerald-950/35 hover:bg-emerald-950/55'
+                      : latestStaffReport.stamp === 'EN OBSERVACIÓN'
+                        ? 'text-amber-300 border-amber-500/45 bg-amber-950/35 hover:bg-amber-950/55'
+                        : 'text-red-300 border-red-500/50 bg-red-950/40 hover:bg-red-950/60'
+                  }`}
+                >
+                  <FileText className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>Staff Q{latestStaffReport.quarterNumber}</span>
+                  <span className="opacity-70" aria-hidden="true">·</span>
+                  <span>{latestStaffReport.stamp}</span>
+                </button>
+              </MacroTooltip>
+            </div>
+          )}
+          {activeBlackSwan && (
+            <MacroTooltip tooltipKey="blackSwanEvent" preferredPlacement="bottom" showIcon={false}>
+              <div
+                data-testid="black-swan-indicator"
+                role="status"
+                className={`inline-flex items-center gap-2 px-2.5 py-0.5 rounded border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                  activeBlackSwan.tone === 'positive'
+                    ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-200'
+                    : 'bg-red-950/75 border-red-500/65 text-red-200'
+                }`}
+              >
+                {activeBlackSwan.tone === 'positive' ? (
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
+                )}
+                <span className="font-semibold">
+                  {activeBlackSwan.shortLabel}
+                </span>
+                <span className="opacity-60" aria-hidden="true">·</span>
+                <span
+                  data-testid="black-swan-countdown"
+                  className={`font-semibold ${
+                    activeBlackSwan.tone === 'positive' ? 'text-emerald-300' : 'text-amber-300'
+                  }`}
+                >
+                  {activeBlackSwan.remainingTurns === 1
+                    ? `Último turno (1/${activeBlackSwan.totalTurns})`
+                    : `Restan ${activeBlackSwan.remainingTurns}/${activeBlackSwan.totalTurns} turnos`}
+                </span>
+                <span className="hidden xl:inline opacity-60" aria-hidden="true">·</span>
+                <span className="hidden xl:inline font-sans text-[10.5px] opacity-90">
+                  {activeBlackSwan.effectSummary}
+                </span>
+              </div>
+            </MacroTooltip>
+          )}
+        </div>
+
+        <div className="hidden 2xl:flex items-center gap-2 text-[11px] text-slate-400 min-w-0">
+          <span className="truncate">{globalCtx.summary}</span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="font-mono text-[10px] text-slate-500 whitespace-nowrap shrink-0">
+            Revisión trimestral: Mes {nextGlobalReviewMonth}
+          </span>
+        </div>
+      </div>
+
+      {/* High-density 7-column Bloomberg KPI Strip (including ITCRM) */}
+      <div
+        aria-label="Indicadores macroeconómicos clave"
+        className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-[#1E2636]"
+      >
+        {/* 1. Inflación Mensual & REM / Interanual */}
+        <div className="px-3.5 py-2">
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+            <MacroTooltip
+              tooltipKey="inflation"
+              breakdown={inflationBreakdown}
+              preferredPlacement="bottom"
+            >
+              <span className="truncate">Inflación M/M</span>
+            </MacroTooltip>
+            <DeltaIndicator
+              delta={current.monthlyInflation - prev.monthlyInflation}
+              decimals={1}
+              suffix=" pp"
+              lowerIsBetter
+            />
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-1">
+            <span
+              className={`font-mono tabular-nums text-base font-semibold ${
+                current.monthlyInflation >= 20
+                  ? 'text-red-400'
+                  : current.monthlyInflation >= 6
+                    ? 'text-amber-400'
+                    : current.monthlyInflation < 1.5
+                      ? 'text-emerald-400'
+                      : 'text-slate-50'
+              }`}
+            >
+              {formatNumber(current.monthlyInflation, 1)}%
+            </span>
+            <span className="font-mono tabular-nums text-[10px] text-slate-400 whitespace-nowrap">
+              {formatNumber(current.annualInflation, 1)}% i.a.
+            </span>
+          </div>
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <div className="text-[10px] font-mono tabular-nums text-slate-400">
+              REM 3M: <span className="text-sky-400">{formatNumber(current.remInflation3m, 1)}%</span>
+            </div>
+            <KpiSparkline
+              values={inflationSeries}
+              lowerIsBetter
+              ariaLabel="Tendencia de inflación mensual últimos 6 meses"
+              testId="kpi-sparkline-inflation"
+            />
+          </div>
+        </div>
+
+        {/* 2. Dólar Oficial & Financiero */}
+        <div className="px-3.5 py-2">
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+            <MacroTooltip tooltipKey="fxGap" preferredPlacement="bottom">
+              <span className="truncate">Oficial / Fin.</span>
+            </MacroTooltip>
+            <DeltaIndicator
+              delta={current.fxGap - prev.fxGap}
+              decimals={1}
+              suffix=" pp"
+              lowerIsBetter
+            />
+          </div>
+          <div className="mt-1 flex items-baseline gap-1">
+            <span
+              data-testid="kpi-fx-pair"
+              className="font-mono tabular-nums text-sm font-semibold text-slate-100 whitespace-nowrap"
+            >
+              ${formatFx(current.officialFx)}
+              <span className="text-slate-500 mx-0.5">/</span>
+              <span className="text-sky-400">${formatFx(current.financialFx)}</span>
+            </span>
+          </div>
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <div className="text-[10px] font-mono tabular-nums text-slate-400">
+              Brecha:{' '}
+              <span
+                className={
+                  current.fxGap >= 60
+                    ? 'text-red-400 font-medium'
+                    : current.fxGap >= 25
+                      ? 'text-amber-400 font-medium'
+                      : 'text-emerald-400 font-medium'
+                }
+              >
+                {formatNumber(current.fxGap, 1)}%
+              </span>
+            </div>
+            <KpiSparkline
+              values={fxGapSeries}
+              lowerIsBetter
+              ariaLabel="Tendencia de brecha cambiaria últimos 6 meses"
+              testId="kpi-sparkline-fxGap"
+            />
+          </div>
+        </div>
+
+        {/* 3. ITCRM (Base 100) */}
+        <div className="px-3.5 py-2">
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+            <MacroTooltip tooltipKey="itcrm" preferredPlacement="bottom">
+              <span className="truncate">ITCRM (Base 100)</span>
+            </MacroTooltip>
+            <DeltaIndicator delta={current.itcrm - prev.itcrm} decimals={1} />
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-1">
+            <span
+              className={`font-mono tabular-nums text-base font-semibold ${
+                current.itcrm < 80
+                  ? 'text-red-400'
+                  : current.itcrm > 120
+                    ? 'text-emerald-400'
+                    : 'text-slate-100'
+              }`}
+            >
+              {formatNumber(current.itcrm, 1)}
+            </span>
+            <span
+              className={`text-[10px] font-medium whitespace-nowrap ${
+                current.itcrm < 80
+                  ? 'text-red-400'
+                  : current.itcrm > 120
+                    ? 'text-emerald-400'
+                    : 'text-slate-400'
+              }`}
+            >
+              {itcrmStatus.shortLabel}
+            </span>
+          </div>
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <div className="text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
+              &lt;80 · &gt;120
+            </div>
+            <KpiSparkline
+              values={itcrmSeries}
+              ariaLabel="Tendencia del ITCRM últimos 6 meses"
+              testId="kpi-sparkline-itcrm"
+            />
+          </div>
+        </div>
+
+        {/* 4. Reservas Internacionales: Brutas vs. Netas Líquidas */}
+        <div
+          className={`px-3.5 py-2 ${
+            encajeMetrics.isUsingEncajes ? 'bg-red-950/25' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+            <MacroTooltip
+              tooltipKey="netReserves"
+              breakdown={reservesBreakdown}
+              preferredPlacement="bottom"
+            >
+              <span className="truncate">Reservas Netas</span>
+            </MacroTooltip>
+            <DeltaIndicator
+              delta={current.netReservesUsdM - prev.netReservesUsdM}
+              isInteger
+              suffix="M"
+            />
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-1">
+            <span
+              data-testid="kpi-net-reserves"
+              className={`font-mono tabular-nums text-base font-semibold whitespace-nowrap ${
+                encajeMetrics.isUsingEncajes
+                  ? 'text-red-400'
+                  : current.netReservesUsdM < 0
+                    ? 'text-amber-400'
+                    : 'text-emerald-400'
+              }`}
+            >
+              {formatUsdM(current.netReservesUsdM)}
+            </span>
+          </div>
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <div
+              data-testid="kpi-gross-reserves"
+              className="text-[10px] font-mono tabular-nums text-slate-400 whitespace-nowrap"
+            >
+              Brutas: <span className="text-slate-200">{formatUsdM(grossReservesUsdM)}</span>
+            </div>
+            <KpiSparkline
+              values={reservesSeries}
+              ariaLabel="Tendencia de reservas netas últimos 6 meses"
+              testId="kpi-sparkline-reserves"
+            />
+          </div>
+        </div>
+
+        {/* 5. Base Monetaria + Pasivos Remunerados */}
+        <div className="px-3.5 py-2">
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+            <MacroTooltip tooltipKey="monetaryStock" preferredPlacement="bottom">
+              <span className="truncate">Base + Pasivos</span>
+            </MacroTooltip>
+            <DeltaIndicator
+              delta={current.totalMonetaryStockTrn - prev.totalMonetaryStockTrn}
+              decimals={2}
+              suffix=" B"
+              lowerIsBetter
+            />
+          </div>
+          <div className="mt-1">
+            <span className="font-mono tabular-nums text-base font-semibold text-slate-100 whitespace-nowrap">
+              ${formatNumber(current.totalMonetaryStockTrn, 2)} B
+            </span>
+          </div>
+          <div className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5 whitespace-nowrap">
+            BM ${formatNumber(current.monetaryBaseTrn, 1)} · PR ${formatNumber(current.remuneratedLiabilitiesTrn, 1)}
+          </div>
+        </div>
+
+        {/* 6. Índice de Actividad Económica */}
+        <div className="px-3.5 py-2">
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+            <MacroTooltip tooltipKey="activityIndex" preferredPlacement="bottom">
+              <span className="truncate">Actividad</span>
+            </MacroTooltip>
+            <DeltaIndicator
+              delta={current.activityIndex - prev.activityIndex}
+              decimals={1}
+              suffix=" pts"
+            />
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-1">
+            <span
+              className={`font-mono tabular-nums text-base font-semibold ${
+                current.activityIndex < 90
+                  ? 'text-red-400'
+                  : current.activityIndex < 95
+                    ? 'text-amber-400'
+                    : 'text-slate-50'
+              }`}
+            >
+              {formatNumber(current.activityIndex, 1)}
+            </span>
+            <span className="font-mono tabular-nums text-[10px] text-slate-500">Base 100</span>
+          </div>
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <div className="text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
+              Meta &gt;95
+            </div>
+            <KpiSparkline
+              values={activitySeries}
+              ariaLabel="Tendencia de actividad económica últimos 6 meses"
+              testId="kpi-sparkline-activity"
+            />
+          </div>
+        </div>
+
+        {/* 7. Credibilidad del BCRA */}
+        <div className="px-3.5 py-2">
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+            <MacroTooltip tooltipKey="credibility" preferredPlacement="bottom">
+              <span className="truncate">Credibilidad</span>
+            </MacroTooltip>
+            <DeltaIndicator
+              delta={current.credibility - prev.credibility}
+              isInteger
+              suffix=" pts"
+            />
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-1">
+            <span
+              className={`font-mono tabular-nums text-base font-semibold ${
+                current.credibility <= 20
+                  ? 'text-red-400'
+                  : current.credibility < 45
+                    ? 'text-amber-400'
+                    : 'text-emerald-400'
+              }`}
+            >
+              {current.credibility}%
+            </span>
+            <span className="font-mono tabular-nums text-[10px] text-slate-400">
+              Pol. {current.sectors.economyMinistry}%
+            </span>
+          </div>
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="h-1 w-full bg-[#1C2434] rounded-xs overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    current.credibility <= 20
+                      ? 'bg-red-500'
+                      : current.credibility < 45
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${current.credibility}%` }}
+                />
+              </div>
+              <div className="text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                Tend. 6M
+              </div>
+            </div>
+            <KpiSparkline
+              values={credibilitySeries}
+              ariaLabel="Tendencia de credibilidad del BCRA últimos 6 meses"
+              testId="kpi-sparkline-credibility"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Pre-Electoral Climate Banner (Months 19-24 Legislative & Months 43-48 Presidential) */}
+      {electoralCycle.isPreElectoral && (
+        <div
+          role="status"
+          data-testid="pre-electoral-banner"
+          className="px-4 lg:px-5 py-2 bg-amber-950/45 border-t border-amber-500/60 flex flex-wrap items-center justify-between gap-x-5 gap-y-1 text-xs"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Vote className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <MacroTooltip tooltipKey="electoralClimate" preferredPlacement="bottom">
+              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-300 whitespace-nowrap">
+                {electoralCycle.isElectionMonth
+                  ? `Mes Electoral · ${electoralCycle.electionType === 'legislative' ? 'Legislativas' : 'Presidenciales'}`
+                  : `Ventana Preelectoral · ${electoralCycle.electionType === 'legislative' ? 'Legislativas Mes 24' : 'Presidenciales Mes 48'}`}
+              </span>
+            </MacroTooltip>
+            <span className="text-amber-100/90 text-[11px] truncate">
+              {electoralCycle.isElectionMonth
+                ? 'Se definen las urnas al cierre de este turno (±10 pts Credibilidad según desempeño macro).'
+                : `Faltan ${electoralCycle.monthsUntilElection} ${electoralCycle.monthsUntilElection === 1 ? 'mes' : 'meses'} para las urnas.`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[11px] shrink-0">
+            <span className="text-amber-200">
+              Dolarización carteras:{' '}
+              <strong className="text-amber-300">+{electoralCycle.dollarizationPressurePct}% brecha</strong>
+            </span>
+            <span className="text-amber-200">
+              Renovación pesos: <strong className="text-red-300">-12 pp</strong>
+            </span>
+            <span className="text-amber-200">
+              Presión política actividad: <strong className="text-red-300">2×</strong>
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Pulsing Red Alert Top Bar when Private USD Encajes are Breached OR Monthly Inflation > 15% */}
+      {isRedAlert && (
+        <div
+          role="alert"
+          data-testid={encajeMetrics.isUsingEncajes ? 'encaje-usage-alert' : 'red-alert-top-bar'}
+          className="px-4 lg:px-5 py-2 bg-red-950/75 border-t border-red-500/80 red-alert-bar-pulse flex flex-wrap items-center justify-between gap-x-5 gap-y-1 text-xs"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle
+              className="w-4 h-4 text-red-400 shrink-0 encaje-alert-blink"
+              aria-hidden="true"
+            />
+            <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-red-300 encaje-alert-blink whitespace-nowrap">
+              {atmosphere.alertHeadline}
+            </span>
+            <span className="text-red-100/90 text-[11px] truncate">
+              {atmosphere.isEncajesBreached
+                ? `Netas en ${formatUsdM(current.netReservesUsdM)} (límite crítico: -USD 8.000M · margen ${formatUsdM(encajeMetrics.remainingBufferUsdM)})`
+                : `IPC mensual en ${formatNumber(current.monthlyInflation, 1)}% (${formatNumber(current.annualInflation, 1)}% i.a.) · Riesgo de espiralización de precios`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[11px] shrink-0">
+            {atmosphere.isEncajesBreached && (
+              <>
+                <span className="text-red-200">
+                  Fuga dep. USD:{' '}
+                  <strong data-testid="encaje-flight-risk" className="text-red-300">
+                    {formatNumber(encajeMetrics.depositFlightRiskPct, 1)}%
+                  </strong>
+                </span>
+                <span className="text-red-200">
+                  Bancos: <strong className="text-red-300">-8 pts/mes</strong>
+                </span>
+                <span className="text-amber-200">
+                  Pánico CCL:{' '}
+                  <strong className="text-amber-300">
+                    +{formatNumber(encajeMetrics.panicFxGapPressurePp, 1)} pp
+                  </strong>
+                </span>
+              </>
+            )}
+            {atmosphere.isHighInflationAlert && (
+              <>
+                <span className="text-red-200">
+                  IPC M/M:{' '}
+                  <strong className="text-red-300">
+                    {formatNumber(current.monthlyInflation, 1)}%
+                  </strong>
+                </span>
+                <span className="text-amber-200">
+                  REM 3M:{' '}
+                  <strong className="text-amber-300">
+                    {formatNumber(current.remInflation3m, 1)}%
+                  </strong>
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}

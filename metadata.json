@@ -1,0 +1,6 @@
+{
+  "name": "BCRA Simulator: Presidente del Banco Central",
+  "description": "Simulador macroeconómico y monetario estilo terminal financiera para gestionar la política monetaria, cambiaria y las expectativas del Banco Central.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

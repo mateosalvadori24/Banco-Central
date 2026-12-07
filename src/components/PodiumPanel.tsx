@@ -1,0 +1,855 @@
+import { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Briefcase,
+  ChevronUp,
+  Lightbulb,
+  Loader2,
+  Mic,
+  Newspaper,
+  Plus,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Vote,
+} from 'lucide-react';
+import type {
+  CityLeakChoice,
+  CityLeakDenialCommitment,
+  CityLeakEvent,
+  CommunicationRequirement,
+  EconomicShock,
+  EconomyMinisterState,
+  ElectionOutcome,
+  PressRoomQuestion,
+  SectorMessages,
+  SectorRelations,
+  TurnLogEntry,
+} from '../simulation/types';
+import { formatNumber, formatUsdM } from '../utils/formatters';
+import { MacroTooltip } from './MacroTooltip';
+
+interface PodiumPanelProps {
+  currentShock: EconomicShock;
+  sectors: SectorRelations;
+  minister?: EconomyMinisterState;
+  lastCabinetEvent?: string | null;
+  lastElectionOutcome?: ElectionOutcome | null;
+  latestImfNotice?: string | null;
+  sectorMessages: SectorMessages;
+  advisorTip: string;
+  latestAuctionNotice?: string | null;
+  communicationRequirement: CommunicationRequirement;
+  pressQuestion: PressRoomQuestion | null;
+  statement: string;
+  onStatementChange: (value: string) => void;
+  onExecuteTurn: () => void;
+  onResetControls: () => void;
+  hasModifiedControls: boolean;
+  isEvaluating: boolean;
+  errorMessage: string | null;
+  latestTurn: TurnLogEntry | null;
+  disabled: boolean;
+  activeCityLeak?: CityLeakEvent | null;
+  activeDenialCommitments?: CityLeakDenialCommitment[];
+  lastLeakNotice?: string | null;
+  onResolveCityLeak?: (choice: CityLeakChoice) => void;
+}
+
+const STATEMENT_TEMPLATES = [
+  {
+    label: 'Ratificar rumbo antiinflacionario',
+    text: 'El Directorio ratifica el sesgo antiinflacionario, sosteniendo tasas reales positivas y control de liquidez hasta consolidar la baja del IPC y del REM.',
+  },
+  {
+    label: 'Garantizar liquidez y calma cambiaria',
+    text: 'El Banco Central garantiza el funcionamiento ordenado del sistema financiero y utilizará encajes, reservas y futuros para preservar la calma cambiaria.',
+  },
+  {
+    label: 'Pedir prudencia fiscal al Tesoro',
+    text: 'Reafirmamos la independencia monetaria y el compromiso de emisión cero, instando al Tesoro a sostener la prudencia fiscal para fortalecer las reservas.',
+  },
+];
+
+function getSeverityMeta(severity: EconomicShock['severity']): { label: string; colorClass: string } {
+  switch (severity) {
+    case 'critical':
+      return { label: 'Impacto crítico', colorClass: 'text-red-400' };
+    case 'negative':
+      return { label: 'Presión adversa', colorClass: 'text-amber-400' };
+    case 'positive':
+      return { label: 'Viento de cola', colorClass: 'text-emerald-400' };
+    default:
+      return { label: 'Escenario neutral', colorClass: 'text-slate-400' };
+  }
+}
+
+interface SectorRowProps {
+  name: string;
+  value: number;
+  message: string;
+  crisisWarning: string;
+}
+
+function SectorRow({ name, value, message, crisisWarning }: SectorRowProps) {
+  const barColor =
+    value <= 15 ? 'bg-red-500' : value <= 40 ? 'bg-amber-500' : 'bg-emerald-500';
+  const valueColor =
+    value <= 15 ? 'text-red-400' : value <= 40 ? 'text-amber-400' : 'text-emerald-400';
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="font-medium text-slate-200 truncate">{name}</span>
+        <span className={`font-mono tabular-nums font-semibold shrink-0 ${valueColor}`}>
+          {value}%
+          {value <= 0 ? ' · CRISIS' : value <= 20 ? ' · ALERTA' : ''}
+        </span>
+      </div>
+      <div className="h-1.5 w-full bg-[#1C2434] rounded-xs overflow-hidden">
+        <div
+          className={`h-full transition-all duration-300 ${barColor}`}
+          style={{ width: `${value}%` }}
+        />
+      </div>
+      <p className="text-[11px] text-slate-400 leading-snug">
+        {value <= 0 ? (
+          <span className="text-red-300 font-medium">{crisisWarning}</span>
+        ) : (
+          message
+        )}
+      </p>
+    </div>
+  );
+}
+
+export function PodiumPanel({
+  currentShock,
+  sectors,
+  minister,
+  lastCabinetEvent,
+  lastElectionOutcome,
+  latestImfNotice,
+  sectorMessages,
+  advisorTip,
+  latestAuctionNotice,
+  communicationRequirement,
+  pressQuestion,
+  statement,
+  onStatementChange,
+  onExecuteTurn,
+  onResetControls,
+  hasModifiedControls,
+  isEvaluating,
+  errorMessage,
+  latestTurn,
+  disabled,
+  activeCityLeak,
+  activeDenialCommitments = [],
+  lastLeakNotice,
+  onResolveCityLeak,
+}: PodiumPanelProps) {
+  const [optionalExpanded, setOptionalExpanded] = useState(false);
+
+  // Collapse back down automatically after a turn clears the statement in optional mode
+  useEffect(() => {
+    if (communicationRequirement.level === 'optional' && statement.length === 0) {
+      setOptionalExpanded(false);
+    }
+  }, [communicationRequirement.level, latestTurn?.month, statement.length]);
+
+  const severity = getSeverityMeta(currentShock.severity);
+  const trimmedLen = statement.trim().length;
+  const charsLeft = 300 - statement.length;
+  const isComposerVisible =
+    communicationRequirement.level !== 'optional' || optionalExpanded || statement.length > 0;
+  const isBlockedByRequiredStatement =
+    communicationRequirement.level === 'required' && trimmedLen < communicationRequirement.minChars;
+
+  const badgeStyle =
+    communicationRequirement.level === 'required'
+      ? 'bg-red-500/15 border-red-500/50 text-red-300'
+      : communicationRequirement.level === 'recommended'
+        ? 'bg-amber-500/15 border-amber-500/50 text-amber-300'
+        : 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300';
+
+  return (
+    <aside
+      aria-label="El Atril: Presiones Sectoriales, Forward Guidance y Cables"
+      className="bg-[#111621] border border-[#222B3B] rounded-lg flex flex-col"
+    >
+      <div className="px-4 py-2.5 border-b border-[#1E2636] flex items-center justify-between">
+        <h2 className="font-display text-sm font-semibold text-slate-100">
+          El Atril · Presiones y Discurso
+        </h2>
+        <span className="text-[11px] font-mono text-slate-400">Audiencias y Mercado</span>
+      </div>
+
+      <div className="p-3.5 space-y-3.5 flex-1 flex flex-col">
+        {/* 0. Off-the-Record Press Leak ("Filtración en la City") */}
+        {activeCityLeak && activeCityLeak.status === 'pending' && onResolveCityLeak && (
+          <section
+            aria-label="Filtración en la City (Off the Record)"
+            data-testid="city-leak-card"
+            data-leak-type={activeCityLeak.type}
+            className="p-3 rounded-md bg-amber-950/40 border border-amber-500/65 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Newspaper className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                <MacroTooltip tooltipKey="cityLeak" preferredPlacement="left">
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wide text-amber-300 whitespace-nowrap">
+                    Filtración en la City
+                  </span>
+                </MacroTooltip>
+              </div>
+              <span className="text-[10px] font-mono text-red-300 font-semibold whitespace-nowrap shrink-0">
+                Off the Record
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="text-xs font-semibold text-slate-100 leading-snug">
+                {activeCityLeak.headline}
+              </h3>
+              <p className="text-[11px] text-amber-100/95 italic leading-snug">
+                “{activeCityLeak.rumorQuote}”
+              </p>
+            </div>
+
+            <div className="px-2 py-1.5 rounded bg-[#141016]/90 border border-amber-500/25 text-[10px] space-y-0.5">
+              <div className="text-red-300 font-mono">
+                <span className="text-slate-400 font-sans">Si guardás silencio: </span>
+                {activeCityLeak.silenceCostSummary}
+              </div>
+              <div className="text-sky-300 leading-snug">
+                <span className="text-slate-400">Si desmentís (2 turnos): </span>
+                {activeCityLeak.denialRuleSummary} (-15 Cred. si te contradecís)
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+              <button
+                type="button"
+                disabled={disabled || isEvaluating}
+                data-testid="city-leak-deny-btn"
+                onClick={() => onResolveCityLeak('deny')}
+                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Desmentir oficialmente</span>
+              </button>
+              <button
+                type="button"
+                disabled={disabled || isEvaluating}
+                data-testid="city-leak-silence-btn"
+                onClick={() => onResolveCityLeak('silence')}
+                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-[#171E2C] hover:bg-[#222D42] border border-amber-500/50 text-amber-200 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Guardar silencio</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Active 2-Turn Denial Commitments Tracker */}
+        {activeDenialCommitments.length > 0 && (
+          <section
+            aria-label="Compromisos vigentes por desmentidas oficiales"
+            data-testid="denial-commitments-strip"
+            className="p-2.5 rounded-md bg-sky-950/35 border border-sky-500/45 space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+              <span className="inline-flex items-center gap-1 text-sky-300 font-semibold uppercase tracking-wider">
+                <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>Compromiso ante la City</span>
+              </span>
+              <span className="text-red-300 shrink-0">-15 Cred. por inconsistencia</span>
+            </div>
+            {activeDenialCommitments.map((c) => (
+              <div
+                key={c.id}
+                className="text-[11px] text-sky-100/95 leading-snug flex items-start justify-between gap-2"
+              >
+                <span>{c.ruleSummary}</span>
+                <span className="font-mono text-[10px] text-sky-300 whitespace-nowrap shrink-0">
+                  {c.remainingTurns} {c.remainingTurns === 1 ? 'turno' : 'turnos'}
+                </span>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {/* Latest Press Leak Resolution / Inconsistency Notice */}
+        {lastLeakNotice && (!activeCityLeak || activeCityLeak.status !== 'pending') && (
+          <section
+            aria-label="Resolución de filtración de prensa"
+            data-testid="city-leak-notice"
+            className={`p-2.5 rounded-md border text-[11px] leading-snug ${
+              lastLeakNotice.includes('INCONSISTENCIA')
+                ? 'bg-red-950/50 border-red-500/65 text-red-100'
+                : 'bg-[#0E131D] border-amber-500/40 text-amber-100'
+            }`}
+          >
+            {lastLeakNotice}
+          </section>
+        )}
+
+        {/* 1. Triángulo de Presión y Audiencias (Presiones Sectoriales) */}
+        <section aria-label="Presiones Sectoriales" className="space-y-2.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <MacroTooltip tooltipKey="sectorPressures" preferredPlacement="left">
+              <h3 className="font-display text-xs font-semibold text-slate-200">
+                Presiones Sectoriales
+              </h3>
+            </MacroTooltip>
+            <span className="font-mono text-slate-500">Relación 0–100%</span>
+          </div>
+
+          <div className="p-2.5 bg-[#0E131D] border border-[#222B3B] rounded-md space-y-2.5">
+            {/* Dynamic Economy Minister Card (tied to sectors.economyMinistry 0-100%) */}
+            <div data-testid="economy-minister-card" className="space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
+                    <Briefcase className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                    <MacroTooltip tooltipKey="economyMinister" preferredPlacement="left">
+                      <span>Ministro de Economía</span>
+                    </MacroTooltip>
+                  </div>
+                  <div
+                    data-testid="economy-minister-name"
+                    className="text-xs font-semibold text-slate-100 truncate mt-0.5"
+                  >
+                    {minister?.name ?? 'Titular de Hacienda'}
+                  </div>
+                </div>
+                <span
+                  className={`font-mono tabular-nums text-[11px] font-semibold shrink-0 ${
+                    sectors.economyMinistry <= 15
+                      ? 'text-red-400'
+                      : sectors.economyMinistry <= 40
+                        ? 'text-amber-400'
+                        : 'text-emerald-400'
+                  }`}
+                >
+                  {sectors.economyMinistry}%
+                  {sectors.economyMinistry <= 0
+                    ? ' · CRISIS'
+                    : sectors.economyMinistry < 15
+                      ? ' · RUPTURA'
+                      : ''}
+                </span>
+              </div>
+
+              {minister && (
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                  <span
+                    data-testid="economy-minister-profile"
+                    className={`px-1.5 py-0.5 rounded-xs border ${
+                      minister.profile === 'orthodox-fiscal'
+                        ? 'bg-sky-950/60 border-sky-500/40 text-sky-300'
+                        : minister.profile === 'pro-consumption'
+                          ? 'bg-amber-950/55 border-amber-500/40 text-amber-300'
+                          : 'bg-slate-800/80 border-slate-600/60 text-slate-200'
+                    }`}
+                  >
+                    {minister.profileLabel}
+                  </span>
+                  <span className="text-slate-500 tabular-nums shrink-0">
+                    {minister.lowAlignmentStreak >= 1
+                      ? '⚠ Riesgo de recambio'
+                      : minister.profile === 'pragmatic-emergency'
+                        ? `Gestión: ${minister.monthsInOffice}/6 m`
+                        : `En funciones: ${minister.monthsInOffice} m`}
+                  </span>
+                </div>
+              )}
+
+              <div className="h-1.5 w-full bg-[#1C2434] rounded-xs overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    sectors.economyMinistry <= 15
+                      ? 'bg-red-500'
+                      : sectors.economyMinistry <= 40
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${sectors.economyMinistry}%` }}
+                />
+              </div>
+
+              {minister && (
+                <p className="text-[10px] text-slate-400 leading-snug">
+                  <span className="text-slate-300 font-medium">Agenda: </span>
+                  {minister.mandateSummary}
+                </p>
+              )}
+
+              <p className="text-[11px] text-slate-400 leading-snug">
+                {sectors.economyMinistry <= 0 ? (
+                  <span className="text-red-300 font-medium">
+                    Ruptura política: el Ejecutivo impulsa reformar la Carta Orgánica y exige tu renuncia.
+                  </span>
+                ) : (
+                  sectorMessages.economyMinistry
+                )}
+              </p>
+            </div>
+            <div className="border-t border-[#1A2230]" />
+            <SectorRow
+              name="Asociación de Bancos (ADEBA/ABA)"
+              value={sectors.banks}
+              message={sectorMessages.banks}
+              crisisWarning="Pánico bancario activo: retiros acelerados de depósitos y corrida hacia el dólar financiero."
+            />
+            <div className="border-t border-[#1A2230]" />
+            <SectorRow
+              name="Sector Exportador (Agro y Energía)"
+              value={sectors.exporters}
+              message={sectorMessages.exporters}
+              crisisWarning="Cese de liquidación: el complejo exportador retiene divisas y seca la oferta oficial."
+            />
+          </div>
+        </section>
+
+        {/* Cabinet Reshuffle High-Impact Notice */}
+        {lastCabinetEvent && (
+          <section
+            aria-label="Cambio de Gabinete"
+            data-testid="cabinet-change-notice"
+            className="p-2.5 bg-red-950/45 border border-red-500/50 rounded-md text-[11px] text-red-100 leading-snug"
+          >
+            {lastCabinetEvent}
+          </section>
+        )}
+
+        {/* Election Result Banner (Month 24 Legislative / Month 48 Presidential) */}
+        {lastElectionOutcome && (
+          <section
+            aria-label="Resultado Electoral"
+            data-testid="election-outcome-notice"
+            className={`p-2.5 rounded-md border text-[11px] leading-snug flex items-start gap-2 ${
+              lastElectionOutcome.won
+                ? 'bg-emerald-950/40 border-emerald-500/45 text-emerald-100'
+                : 'bg-red-950/40 border-red-500/45 text-red-100'
+            }`}
+          >
+            <Vote
+              className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                lastElectionOutcome.won ? 'text-emerald-400' : 'text-red-400'
+              }`}
+              aria-hidden="true"
+            />
+            <div>
+              <div className="font-semibold">{lastElectionOutcome.headline}</div>
+              <div className="mt-0.5 opacity-90">{lastElectionOutcome.summary}</div>
+            </div>
+          </section>
+        )}
+
+        {/* IMF Audit / Waiver Resolution Notice */}
+        {latestImfNotice && (
+          <section
+            aria-label="Resultado de Misión del FMI"
+            data-testid="imf-audit-notice"
+            className="p-2.5 bg-[#0E131D] border border-amber-500/45 rounded-md text-[11px] text-amber-100 leading-snug"
+          >
+            {latestImfNotice}
+          </section>
+        )}
+
+        {/* 2. Equipo Técnico Advisor Tip */}
+        {advisorTip && (
+          <section
+            aria-label="Alerta del equipo técnico"
+            className="p-2.5 bg-amber-500/10 border border-amber-500/35 rounded-md flex items-start gap-2"
+          >
+            <Lightbulb className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="text-[11px] text-amber-100/95 leading-snug">
+              <span className="font-semibold text-amber-300">Equipo Técnico: </span>
+              {advisorTip}
+            </div>
+          </section>
+        )}
+
+        {/* Quarterly Treasury Auction Resolution Notice */}
+        {latestAuctionNotice && (
+          <section
+            aria-label="Resultado de licitación trimestral del Tesoro"
+            className="p-2.5 bg-[#0E131D] border border-sky-500/35 rounded-md text-[11px] text-sky-200 leading-snug"
+          >
+            {latestAuctionNotice}
+          </section>
+        )}
+
+        {/* 3. Current Month External Shock Wire */}
+        <section aria-label="Cable del mes en curso" className="pt-2.5 border-t border-[#1E2636]">
+          <div className="flex items-center gap-2 text-[11px] text-slate-400 mb-1.5">
+            <span className="font-mono text-amber-400">Cable del mes</span>
+            <span aria-hidden="true">·</span>
+            <span>{currentShock.category}</span>
+            <span aria-hidden="true">·</span>
+            <span className={`font-medium ${severity.colorClass}`}>{severity.label}</span>
+          </div>
+
+          <div className="p-2.5 bg-[#171E2C] border border-[#253045] rounded-md">
+            <h3 className="text-xs font-semibold text-slate-100 leading-snug">
+              {currentShock.title}
+            </h3>
+            <p className="mt-1 text-[11px] text-slate-300 leading-snug">
+              {currentShock.description}
+            </p>
+
+            <div className="mt-2 pt-2 border-t border-[#232D40] grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Presión IPC</span>
+                <span
+                  className={
+                    currentShock.inflationPressure > 0
+                      ? 'text-red-400'
+                      : currentShock.inflationPressure < 0
+                        ? 'text-emerald-400'
+                        : 'text-slate-300'
+                  }
+                >
+                  {currentShock.inflationPressure > 0 ? '+' : ''}
+                  {formatNumber(currentShock.inflationPressure, 1)} pp
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Reservas</span>
+                <span
+                  className={
+                    currentShock.reservesImpactUsdM < 0
+                      ? 'text-red-400'
+                      : currentShock.reservesImpactUsdM > 0
+                        ? 'text-emerald-400'
+                        : 'text-slate-300'
+                  }
+                >
+                  {currentShock.reservesImpactUsdM > 0 ? '+' : ''}
+                  {formatUsdM(currentShock.reservesImpactUsdM)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Latest Market Reaction & Settlement Events */}
+        {latestTurn && (
+          <section
+            aria-label="Reacción del mercado al último comunicado"
+            className="pt-2.5 border-t border-[#1E2636]"
+          >
+            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+              <span>Última reacción ({latestTurn.dateLabel})</span>
+              <span className="font-mono tabular-nums">
+                Cred:{' '}
+                <strong
+                  className={
+                    latestTurn.credibilityDelta > 0
+                      ? 'text-emerald-400'
+                      : latestTurn.credibilityDelta < 0
+                        ? 'text-red-400'
+                        : 'text-slate-300'
+                  }
+                >
+                  {latestTurn.credibilityDelta > 0
+                    ? `+${latestTurn.credibilityDelta}`
+                    : latestTurn.credibilityDelta}{' '}
+                  pts
+                </strong>
+              </span>
+            </div>
+
+            <div className="p-2.5 bg-[#0E131D] border border-[#222B3B] rounded-md space-y-1.5">
+              <p className="text-xs font-semibold text-amber-300 leading-snug">
+                {latestTurn.marketReactionHeadline}
+              </p>
+              <p className="text-[11px] text-slate-300 italic leading-snug">
+                {latestTurn.analystQuote}
+              </p>
+              {(latestTurn.rofexLossEmissionTrn > 0 ||
+                latestTurn.agreementEvent ||
+                latestTurn.exportDollarEvent ||
+                latestTurn.leakEvent ||
+                latestTurn.usedLocalFallback ||
+                latestTurn.fastSilentTurn) && (
+                <div className="pt-1.5 border-t border-[#1A2230] space-y-1 text-[11px]">
+                  {latestTurn.exportDollarEvent && (
+                    <div className="text-emerald-300 font-mono text-[10px]">
+                      {latestTurn.exportDollarEvent}
+                    </div>
+                  )}
+                  {latestTurn.leakEvent && (
+                    <div
+                      className={
+                        latestTurn.leakEvent.includes('INCONSISTENCIA')
+                          ? 'text-red-300 font-medium'
+                          : 'text-amber-200'
+                      }
+                    >
+                      {latestTurn.leakEvent}
+                    </div>
+                  )}
+                  {latestTurn.rofexLossEmissionTrn > 0 && (
+                    <div className="text-red-300 font-mono">
+                      Liquidación ROFEX: emisión súbita +${formatNumber(latestTurn.rofexLossEmissionTrn, 2)} B
+                    </div>
+                  )}
+                  {latestTurn.agreementEvent && (
+                    <div
+                      className={
+                        latestTurn.agreementEvent.includes('Incumplimiento')
+                          ? 'text-red-300'
+                          : 'text-emerald-300'
+                      }
+                    >
+                      {latestTurn.agreementEvent}
+                    </div>
+                  )}
+                  {latestTurn.fastSilentTurn && (
+                    <div className="text-slate-400 font-mono text-[10px]">
+                      Turno procesado sin comunicado oficial (cálculo rápido local)
+                    </div>
+                  )}
+                  {latestTurn.usedLocalFallback && !latestTurn.fastSilentTurn && (
+                    <div className="text-slate-400 font-mono text-[10px]">
+                      Evaluación resuelta en modo contingencia local ante demora de API
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 5. Dynamic Official Statement Composer */}
+        <section className="pt-2.5 border-t border-[#1E2636] flex-1 flex flex-col justify-end">
+          {/* Header + Dynamic Status Badge */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <MacroTooltip tooltipKey="boardStatement" preferredPlacement="left">
+              <label htmlFor="board-statement" className="text-xs font-medium text-slate-200 cursor-pointer">
+                Comunicado Oficial
+              </label>
+            </MacroTooltip>
+            <span
+              data-testid="comm-status-badge"
+              data-comm-level={communicationRequirement.level}
+              className={`inline-flex items-center px-2 py-0.5 rounded-xs border text-[10px] font-mono font-semibold whitespace-nowrap ${badgeStyle}`}
+            >
+              {communicationRequirement.badgeLabel}
+            </span>
+          </div>
+
+          {!isComposerVisible ? (
+            /* Collapsed Optional Mode */
+            <div className="space-y-2">
+              <p className="text-[11px] text-slate-400 leading-snug">
+                {communicationRequirement.primaryReason} Puedes ejecutar el mes directamente sin penalización.
+              </p>
+              <button
+                type="button"
+                disabled={disabled || isEvaluating}
+                onClick={() => setOptionalExpanded(true)}
+                data-testid="expand-optional-statement"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-dashed border-[#2C3950] hover:border-emerald-500/50 bg-[#0E131D] hover:bg-[#141B29] text-[11px] font-medium text-slate-300 hover:text-emerald-300 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Redactar comunicado opcional (para anclar expectativas)</span>
+              </button>
+            </div>
+          ) : (
+            /* Expanded Composer (Recommended, Required, or Manually Opened Optional) */
+            <div>
+              {/* Reason Callout for Recommended / Required */}
+              {communicationRequirement.level !== 'optional' ? (
+                <div
+                  data-testid="comm-reason-box"
+                  className={`mb-2 px-2.5 py-1.5 rounded border text-[11px] leading-snug ${
+                    communicationRequirement.level === 'required'
+                      ? 'bg-red-950/35 border-red-800/60 text-red-200'
+                      : 'bg-amber-950/35 border-amber-700/50 text-amber-200'
+                  }`}
+                >
+                  <div>
+                    <span className="font-semibold">Motivo: </span>
+                    {communicationRequirement.primaryReason}
+                  </div>
+                  {communicationRequirement.level === 'recommended' && (
+                    <div className="text-[10px] text-amber-300/85 mt-0.5">
+                      Avanzar en silencio penaliza -4 pts de credibilidad por incertidumbre en la City.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Comunicado opcional para anclar expectativas</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onStatementChange('');
+                      setOptionalExpanded(false);
+                    }}
+                    className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Ocultar</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Sala de Prensa: Direct Journalist Crisis Question when statement is REQUIRED */}
+              {communicationRequirement.level === 'required' && pressQuestion && (
+                <div
+                  data-testid="press-room-question"
+                  data-metric-key={pressQuestion.metricKey}
+                  className="mb-2.5 p-2.5 rounded-md bg-[#160F17] border border-red-500/45 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold uppercase tracking-wider">
+                      <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Sala de Prensa</span>
+                    </span>
+                    <span className="text-amber-300 font-medium truncate">
+                      {pressQuestion.topicLabel}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-300">
+                    <span className="font-semibold text-slate-100">{pressQuestion.journalist}</span>
+                    <span className="text-slate-500"> · {pressQuestion.outlet}</span>
+                  </div>
+                  <p className="text-xs text-slate-100 italic leading-snug">
+                    “{pressQuestion.question}”
+                  </p>
+                </div>
+              )}
+
+              <textarea
+                id="board-statement"
+                rows={3}
+                maxLength={300}
+                disabled={disabled || isEvaluating}
+                value={statement}
+                onChange={(e) => onStatementChange(e.target.value.slice(0, 300))}
+                placeholder={
+                  communicationRequirement.level === 'required'
+                    ? 'Responde directamente a la Sala de Prensa (mín. 20 caracteres) detallando tu plan de contención.'
+                    : 'Redacta el mensaje al mercado o selecciona una plantilla rápida debajo.'
+                }
+                className="w-full rounded-md bg-[#0B0E14] border border-[#283347] focus:border-amber-400 focus:outline-none px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 leading-relaxed resize-none"
+              />
+
+              <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums">
+                {isBlockedByRequiredStatement ? (
+                  <span className="text-red-400">
+                    Faltan {communicationRequirement.minChars - trimmedLen} caracteres (mín.{' '}
+                    {communicationRequirement.minChars})
+                  </span>
+                ) : (
+                  <span className="text-slate-500">
+                    {trimmedLen > 0 ? 'Se evaluará coherencia discursiva con Gemini' : 'Sin discurso (turno rápido)'}
+                  </span>
+                )}
+                <span className={charsLeft < 30 ? 'text-amber-400' : 'text-slate-400'}>
+                  {statement.length} / 300
+                </span>
+              </div>
+
+              {/* Quick-Reply Templates */}
+              <div className="mt-2 space-y-1">
+                <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wide">
+                  Respuestas rápidas (editables):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {STATEMENT_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      disabled={disabled || isEvaluating}
+                      onClick={() => onStatementChange(tpl.text)}
+                      className="px-2 py-1 rounded bg-[#171E2C] hover:bg-[#1F2A3E] border border-[#283347] hover:border-amber-500/50 text-[11px] text-slate-200 hover:text-amber-300 transition-colors cursor-pointer text-left"
+                    >
+                      {tpl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="mt-2.5 p-2.5 rounded-md bg-red-950/50 border border-red-800/70 text-xs text-red-200 flex items-start gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          <div className="mt-3 flex items-stretch gap-2">
+            <MacroTooltip
+              tooltipKey="resetControls"
+              preferredPlacement="top"
+              showIcon={false}
+              className="shrink-0"
+            >
+              <button
+                type="button"
+                disabled={disabled || isEvaluating || !hasModifiedControls}
+                onClick={onResetControls}
+                data-testid="reset-controls-btn"
+                aria-label="Restaurar controles del turno"
+                className="h-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-md border border-[#2A3549] bg-[#171E2C] hover:bg-[#1F293B] hover:border-slate-500 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 font-medium text-xs transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Restaurar</span>
+              </button>
+            </MacroTooltip>
+
+            <MacroTooltip
+              tooltipKey="executeTurn"
+              preferredPlacement="top"
+              showIcon={false}
+              className="flex-1 min-w-0"
+            >
+              <button
+                type="button"
+                disabled={disabled || isEvaluating || isBlockedByRequiredStatement}
+                onClick={onExecuteTurn}
+                data-testid="execute-turn-btn"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer whitespace-nowrap"
+              >
+                {isEvaluating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                    <span>Evaluando mercados...</span>
+                  </>
+                ) : isBlockedByRequiredStatement ? (
+                  <>
+                    <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Comunicado (mín. 20)</span>
+                  </>
+                ) : trimmedLen === 0 ? (
+                  <>
+                    <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Ejecutar Mes</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Ejecutar y Publicar</span>
+                  </>
+                )}
+              </button>
+            </MacroTooltip>
+          </div>
+        </section>
+      </div>
+    </aside>
+  );
+}
