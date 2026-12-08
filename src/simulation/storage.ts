@@ -1,17 +1,20 @@
 import {
   deriveExchangeRegimeFromCepo,
   normalizeCepoLayers,
+  normalizeExportBlendScheme,
+  normalizePgnmLimitPct,
+  normalizeProductiveCreditQuotaPct,
   normalizeSterilizationStrategy,
+  normalizeTerm90DayBonusPct,
   safeClamp,
   safeFinite,
   sanitizeSnapshot,
 } from '../engine/macroEngine';
-import { SCENARIOS } from './scenarios';
+import { getScenarioConfigById, SCENARIOS, SHORT_CHALLENGE_CATALOG } from './scenarios';
 import type {
   EconomicShock,
   GameMode,
   ImfAuditEvent,
-  LegacyScenarioId,
   LiquidityAgreement,
   MacroSnapshot,
   MandateHistoryRecord,
@@ -29,6 +32,7 @@ import type {
 
 const VALID_SCENARIO_IDS = new Set<string>([
   ...Object.keys(SCENARIOS),
+  ...Object.keys(SHORT_CHALLENGE_CATALOG),
   'estabilizacion-ordenada',
   'equilibrio-fragil',
   'herencia-critica',
@@ -36,10 +40,7 @@ const VALID_SCENARIO_IDS = new Set<string>([
 ]);
 
 function getLegacyScenarioFallback(id: ScenarioId): ScenarioConfig {
-  if (id in SCENARIOS) {
-    return SCENARIOS[id as LegacyScenarioId];
-  }
-  return SCENARIOS['herencia-critica'];
+  return getScenarioConfigById(id);
 }
 
 export const STORAGE_KEY = 'bcra_simulator_save_v1';
@@ -52,6 +53,7 @@ export interface SavedMandateSession {
   runId?: string;
   scenarioId: ScenarioId;
   scenarioConfig?: ScenarioConfig;
+  competitiveSeed?: string | null;
   gameMode?: GameMode;
   presidentArchetype?: PresidentArchetypeId;
   history: MacroSnapshot[];
@@ -136,16 +138,62 @@ export function loadMandateSession(
       parsed.policy.cepoLayers,
       parsed.policy.exchangeRegime ?? latestSnap.exchangeRegime
     );
+    const normalizedPolicyRate = Math.round(
+      safeClamp(parsed.policy.policyRateTna, 10, 500, latestSnap.policyRateTna)
+    );
     const normalizedPolicy: PolicyDecision = {
       ...parsed.policy,
+      policyRateTna: normalizedPolicyRate,
       activeRepoRateTna: Math.round(
         safeClamp(
-          parsed.policy.activeRepoRateTna ?? Math.min(230, parsed.policy.policyRateTna + 15),
-          parsed.policy.policyRateTna,
-          230,
-          Math.min(230, parsed.policy.policyRateTna + 15)
+          parsed.policy.activeRepoRateTna ?? Math.min(500, normalizedPolicyRate + 15),
+          normalizedPolicyRate,
+          500,
+          Math.min(500, normalizedPolicyRate + 15)
         )
       ),
+      rateCorridorMode:
+        parsed.policy.rateCorridorMode === 'real-rate-target' ? 'real-rate-target' : 'manual-tna',
+      targetRealSpreadPp:
+        parsed.policy.targetRealSpreadPp !== undefined
+          ? Number(safeClamp(parsed.policy.targetRealSpreadPp, -5, 10, 2.0).toFixed(1))
+          : undefined,
+      minPlazoFijoRateTna:
+        parsed.policy.minPlazoFijoRateTna !== undefined
+          ? Math.round(safeClamp(parsed.policy.minPlazoFijoRateTna, 10, 500, normalizedPolicyRate))
+          : normalizedPolicyRate,
+      term90DayBonusPct: normalizeTerm90DayBonusPct(parsed.policy.term90DayBonusPct),
+      encajePesoSightPct:
+        parsed.policy.encajePesoSightPct !== undefined
+          ? Math.round(safeClamp(parsed.policy.encajePesoSightPct, 10, 70, latestSnap.encajePesoSightPct ?? 30))
+          : undefined,
+      encajePesoTermPct:
+        parsed.policy.encajePesoTermPct !== undefined
+          ? Math.round(safeClamp(parsed.policy.encajePesoTermPct, 5, 50, latestSnap.encajePesoTermPct ?? 18))
+          : undefined,
+      encajeUsdPct:
+        parsed.policy.encajeUsdPct !== undefined
+          ? Math.round(safeClamp(parsed.policy.encajeUsdPct, 10, 60, latestSnap.encajeUsdPct ?? 25))
+          : undefined,
+      termEncajeBondIntegrationPct:
+        parsed.policy.termEncajeBondIntegrationPct !== undefined
+          ? Math.round(safeClamp(parsed.policy.termEncajeBondIntegrationPct, 0, 40, latestSnap.termEncajeBondIntegrationPct ?? 0))
+          : undefined,
+      productiveCreditQuotaPct:
+        parsed.policy.productiveCreditQuotaPct !== undefined
+          ? normalizeProductiveCreditQuotaPct(parsed.policy.productiveCreditQuotaPct)
+          : undefined,
+      pgnmLimitPct: normalizePgnmLimitPct(parsed.policy.pgnmLimitPct),
+      exportBlendScheme: normalizeExportBlendScheme(parsed.policy.exportBlendScheme),
+      conditionalBuyEnabled: Boolean(parsed.policy.conditionalBuyEnabled),
+      conditionalBuyQuotaUsdM: Math.round(
+        safeClamp(parsed.policy.conditionalBuyQuotaUsdM ?? 500, 0, 2000, 500)
+      ),
+      fxCircuitBreakerEnabled: Boolean(parsed.policy.fxCircuitBreakerEnabled),
+      cepoStockDebtRestriction:
+        parsed.policy.cepoStockDebtRestriction !== undefined
+          ? Boolean(parsed.policy.cepoStockDebtRestriction)
+          : latestSnap.cepoStockDebtRestriction,
       cepoLayers: normalizedPolicyCepo,
       exchangeRegime: deriveExchangeRegimeFromCepo(normalizedPolicyCepo),
       sterilizationStrategy: normalizeSterilizationStrategy(parsed.policy.sterilizationStrategy),
@@ -157,7 +205,12 @@ export function loadMandateSession(
       runId: typeof parsed.runId === 'string' ? parsed.runId : undefined,
       scenarioId: parsed.scenarioId,
       scenarioConfig: parsed.scenarioConfig,
+      competitiveSeed:
+        typeof parsed.competitiveSeed === 'string' && parsed.competitiveSeed.trim()
+          ? parsed.competitiveSeed.trim()
+          : null,
       gameMode: parsed.gameMode === 'sandbox' ? 'sandbox' : 'standard',
+      presidentArchetype: parsed.presidentArchetype,
       history: sanitizedHistory,
       trailingInflations: Array.isArray(parsed.trailingInflations)
         ? parsed.trailingInflations.filter((v) => Number.isFinite(v))
@@ -229,6 +282,10 @@ function sanitizeHistoryRecord(raw: Partial<MandateHistoryRecord>): MandateHisto
       typeof raw.scenarioName === 'string' && raw.scenarioName.trim()
         ? raw.scenarioName
         : getLegacyScenarioFallback(raw.scenarioId).name,
+    competitiveSeed:
+      typeof raw.competitiveSeed === 'string' && raw.competitiveSeed.trim()
+        ? raw.competitiveSeed.trim()
+        : null,
     durationMonths: Math.round(safeClamp(Number(raw.durationMonths), 1, 48, 1)),
     outcome: raw.outcome,
     finalInflation: Number(safeClamp(Number(raw.finalInflation), 0.1, 60, 2.5).toFixed(1)),

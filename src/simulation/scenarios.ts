@@ -4,6 +4,8 @@ import type {
   LiquidityAgreementType,
   MacroSnapshot,
   ScenarioConfig,
+  ScenarioId,
+  ShortChallengeId,
 } from './types';
 
 export const TOTAL_MANDATE_MONTHS = 48;
@@ -896,3 +898,424 @@ export const SCENARIO_LIST: ScenarioConfig[] = [
   SCENARIOS['super-ciclo-commodities'],
   SCENARIOS['silla-caliente'],
 ];
+
+const shortUnifyTrailing = [6.8, 7.0, 7.1, 7.2, 7.4, 7.3, 7.4, 7.6, 7.5, 7.4, 7.5, 7.5];
+const shortUnifyBase: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1),
+  monthlyInflation: 7.5,
+  remInflation3m: 8.4,
+  annualInflation: computeAnnualInflation(shortUnifyTrailing),
+  officialFx: 920.0,
+  financialFx: 1674.4,
+  fxGap: 82.0,
+  itcrm: 84.5,
+  netReservesUsdM: -4200,
+  usdDepositEncajesUsdM: 8000,
+  activeSwapsUsdM: 2500,
+  grossReservesUsdM: 6300,
+  usdDepositFlightRiskPct: 33.1,
+  monetaryBaseTrn: 13.8,
+  remuneratedLiabilitiesTrn: 21.0,
+  totalMonetaryStockTrn: 34.8,
+  activityIndex: 94.2,
+  credibility: 32,
+  policyRateTna: 98,
+  policyRateTem: tnaToTem(98),
+  reserveRequirementPct: 26,
+  exchangeRegime: 'strict-controls',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: true,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 4.75,
+    commoditiesIndex: 99,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0,
+    commoditiesDelta: 0,
+    summary: 'Contexto externo neutro; la plaza espera plan creíble de salida del cepo en 12 meses.',
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 1.4,
+  politicalTension: 52,
+  sectors: {
+    economyMinistry: 48,
+    banks: 46,
+    exporters: 38,
+  },
+  minister: {
+    name: 'Dr. Horacio Mendizábal',
+    profile: 'pragmatic-emergency',
+    profileLabel: 'Pragmático / Emergencia',
+    mandateSummary: 'Respalda el ordenamiento monetario si lográs resultados visibles dentro del año.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'short-unify-no-reserves',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 12,
+  victoryTargets: {
+    maxMonthlyInflationPct: 3.5,
+    minNetReservesUsdM: 500,
+    minActivityIndex: 92,
+    summaryText:
+      'Unificación (0 capas cepo), Reservas Netas ≥ +USD 500M, IPC < 3,5% y Actividad > 92 pts en 12 turnos.',
+  },
+};
+
+const shortDroughtTrailing = [3.6, 3.8, 4.0, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.7, 4.8];
+const shortDroughtBase: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1),
+  monthlyInflation: 4.8,
+  remInflation3m: 5.6,
+  annualInflation: computeAnnualInflation(shortDroughtTrailing),
+  officialFx: 1040.0,
+  financialFx: 1331.2,
+  fxGap: 28.0,
+  itcrm: 92.0,
+  netReservesUsdM: 1800,
+  usdDepositEncajesUsdM: 8000,
+  activeSwapsUsdM: 1500,
+  grossReservesUsdM: 11300,
+  usdDepositFlightRiskPct: 0,
+  monetaryBaseTrn: 15.2,
+  remuneratedLiabilitiesTrn: 16.5,
+  totalMonetaryStockTrn: 31.7,
+  activityIndex: 96.0,
+  credibility: 48,
+  policyRateTna: 62,
+  policyRateTem: tnaToTem(62),
+  reserveRequirementPct: 24,
+  exchangeRegime: 'crawling-peg',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: false,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 5.75,
+    commoditiesIndex: 76,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0.5,
+    commoditiesDelta: -14,
+    summary: 'Shock Externo Dual: Fed al 5,75% y Sequía Histórica desploman commodities a 76 pts.',
+    activeBlackSwan: {
+      id: 'historic-drought',
+      title: 'Sequía Histórica',
+      shortLabel: 'Sequía Histórica',
+      description:
+        'Déficit hídrico extremo en la zona núcleo recorta las exportaciones agrícolas del semestre.',
+      effectSummary: '-40% ingreso comercial de USD del agro',
+      tone: 'negative',
+      startedMonth: 1,
+      totalTurns: 4,
+      remainingTurns: 4,
+      justTriggered: false,
+    },
+    blackSwansTriggeredCount: 1,
+    triggeredBlackSwanIds: ['historic-drought'],
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 1.0,
+  politicalTension: 46,
+  sectors: {
+    economyMinistry: 54,
+    banks: 56,
+    exporters: 44,
+  },
+  minister: {
+    name: 'Dra. Valeria Santoro',
+    profile: 'orthodox-fiscal',
+    profileLabel: 'Ortodoxo Fiscalista',
+    mandateSummary: 'Acompaña disciplina fiscal pero alerta por la caída de exportaciones.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'short-drought-high-fed',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 12,
+  victoryTargets: {
+    maxMonthlyInflationPct: 3.2,
+    minNetReservesUsdM: 1500,
+    minActivityIndex: 93,
+    summaryText:
+      'Sostener Reservas Netas ≥ USD 1.500M ante sequía y Fed al 5,75%, IPC < 3,2% y Actividad > 93 pts.',
+  },
+};
+
+const shortPreElectionTrailing = [5.1, 5.3, 5.6, 5.8, 6.0, 6.1, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8];
+const shortPreElectionBase: MacroSnapshot = {
+  month: 13,
+  dateLabel: formatMandateDate(13),
+  monthlyInflation: 6.8,
+  remInflation3m: 7.5,
+  annualInflation: computeAnnualInflation(shortPreElectionTrailing),
+  officialFx: 1150.0,
+  financialFx: 1587.0,
+  fxGap: 38.0,
+  itcrm: 81.5,
+  netReservesUsdM: 400,
+  usdDepositEncajesUsdM: 8000,
+  activeSwapsUsdM: 1500,
+  grossReservesUsdM: 9900,
+  usdDepositFlightRiskPct: 0,
+  monetaryBaseTrn: 16.0,
+  remuneratedLiabilitiesTrn: 20.5,
+  totalMonetaryStockTrn: 36.5,
+  activityIndex: 93.5,
+  credibility: 38,
+  policyRateTna: 78,
+  policyRateTem: tnaToTem(78),
+  reserveRequirementPct: 24,
+  exchangeRegime: 'crawling-peg',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: false,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 4.5,
+    commoditiesIndex: 98,
+    lastUpdatedMonth: 13,
+    fedRateDelta: 0,
+    commoditiesDelta: 0,
+    summary: 'Año electoral en puerta: la dolarización de carteras se intensifica rumbo al Mes 24.',
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 1.5,
+  politicalTension: 58,
+  sectors: {
+    economyMinistry: 42,
+    banks: 50,
+    exporters: 44,
+  },
+  minister: {
+    name: 'Lic. Santiago Ferraro',
+    profile: 'pro-consumption',
+    profileLabel: 'Desarrollista Pro-Consumo',
+    mandateSummary: 'Exige llegar a las Legislativas del Mes 24 con actividad > 97,5 pts y brecha acotada.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'short-preelection-plan',
+  mandateStartMonth: 13,
+  mandateLengthMonths: 12,
+  victoryTargets: {
+    maxMonthlyInflationPct: 2.8,
+    minNetReservesUsdM: 1000,
+    minActivityIndex: 97.5,
+    minCredibility: 55,
+    summaryText:
+      'Llegar tras Legislativas (Mes 24) con IPC < 2,8%, Actividad > 97,5 pts, Reservas ≥ USD 1.000M y Credibilidad ≥ 55%.',
+  },
+};
+
+export const SHORT_CHALLENGE_CATALOG: Record<ShortChallengeId, ScenarioConfig> = {
+  'short-unify-no-reserves': {
+    id: 'short-unify-no-reserves',
+    name: 'Salida del Cepo sin Reservas',
+    difficultyLabel: 'Desafío 12 Turnos · Extremo',
+    mandateLengthMonths: 12,
+    shortChallengeSummary: '12 Meses · Unificar 0/3 Capas + Reservas ≥ +USD 500M',
+    summary:
+      'Desafío táctico de 1 año: heredás cepo en 3 capas, -USD 4.200M de reservas netas, brecha del 82% e inflación en 7,5%. Tenés solo 12 turnos para sanear el balance y unificar el dólar.',
+    keyChallenge:
+      'Acumular divisas y usar BOPREAL/LELINK/tasa real antes de levantar las 3 capas del cepo sin provocar una corrida cambiaria.',
+    victorySummary:
+      'Mes 12: Mercado Unificado (0 capas), Reservas ≥ +USD 500M, IPC < 3,5% y Actividad > 92 pts.',
+    initialState: shortUnifyBase,
+    initialPolicy: {
+      policyRateTna: 98,
+      reserveRequirementPct: 26,
+      exchangeRegime: 'strict-controls',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: true,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 3.5,
+      fxInterventionUsdM: 0,
+      sterilizationPct: 65,
+      sterilizationStrategy: 'fix-rate',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-short-unify',
+      title: 'Demanda reprimida de importadores y vencimientos de deuda comercial atrasada',
+      description:
+        'Las empresas exigen certidumbre para el pago de importaciones mientras las reservas líquidas siguen en rojo.',
+      category: 'Financiero',
+      severity: 'critical',
+      inflationPressure: 0.4,
+      reservesImpactUsdM: -320,
+      fxGapPressure: 3.2,
+      activityImpact: -0.4,
+      treasuryNeedDeltaBn: 0.2,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'Pide evitar una devaluación desordenada que espiralice el IPC antes de fin de año.',
+      banks: 'Exigen tasa real positiva para renovar Letras mientras dure el apretón monetario.',
+      exporters: 'Condicionan la liquidación plena de la cosecha a un cronograma creíble de salida del cepo.',
+    },
+    initialAdvisorTip:
+      'Desafío 12 Turnos: saneá stock comercial con BOPREAL y acumulá reservas durante la Cosecha Gruesa (Abr–Jun) antes de abrir todas las capas del cepo.',
+    trailingMonthlyInflations: shortUnifyTrailing,
+    preMandateHistory: makeTrailingBaseline(shortUnifyBase, [
+      { month: -2, infDelta: -0.6, remDelta: -0.7, tnaDelta: -10, resDelta: 1100, gapDelta: -14, itcrmDelta: 4.5, actDelta: 1.8, credDelta: 7 },
+      { month: -1, infDelta: -0.4, remDelta: -0.4, tnaDelta: -6, resDelta: 700, gapDelta: -8, itcrmDelta: 2.5, actDelta: 1.0, credDelta: 4 },
+      { month: 0, infDelta: -0.2, remDelta: -0.2, tnaDelta: -2, resDelta: 320, gapDelta: -4, itcrmDelta: 1.2, actDelta: 0.5, credDelta: 2 },
+    ]),
+    victoryTargets: shortUnifyBase.victoryTargets,
+  },
+  'short-drought-high-fed': {
+    id: 'short-drought-high-fed',
+    name: 'Shock Externo de Sequía y Fed Alta',
+    difficultyLabel: 'Desafío 12 Turnos · Externo',
+    mandateLengthMonths: 12,
+    shortChallengeSummary: '12 Meses · Reservas ≥ USD 1.500M + IPC < 3,2%',
+    summary:
+      'Tormenta perfecta internacional de 12 meses: la Fed mantiene la tasa en 5,75%, los commodities caen a 76 pts y una Sequía Histórica recorta el 40% de los dólares del agro.',
+    keyChallenge:
+      'Defender las reservas durante la sequía y el Invierno Energético calibrando Bandas FX, tasa real y acuerdos de liquidez sin hundir la actividad.',
+    victorySummary:
+      'Mes 12: Reservas Netas ≥ USD 1.500M, IPC < 3,2% y Actividad > 93 pts.',
+    initialState: shortDroughtBase,
+    initialPolicy: {
+      policyRateTna: 62,
+      reserveRequirementPct: 24,
+      exchangeRegime: 'crawling-peg',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: false,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 2.5,
+      fxInterventionUsdM: 0,
+      sterilizationPct: 60,
+      sterilizationStrategy: 'fix-rate',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-short-drought',
+      title: 'Recorte de estimaciones de cosecha gruesa y salida de fondos de mercados emergentes',
+      description:
+        'La tasa de la Fed en 5,75% y el déficit hídrico reducen simultáneamente la oferta comercial y financiera de divisas.',
+      category: 'Externo',
+      severity: 'negative',
+      inflationPressure: 0.3,
+      reservesImpactUsdM: -350,
+      fxGapPressure: 3.5,
+      activityImpact: -0.4,
+      treasuryNeedDeltaBn: 0.15,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'Exige sostener la solvencia externa sin activar emisión fiscal al Tesoro.',
+      banks: 'Demandan rendimiento competitivo frente al súper dólar global.',
+      exporters: 'Reportan fuertes mermas de rinde por sequía y reclaman tipo de cambio competitivo.',
+    },
+    initialAdvisorTip:
+      'Con Fed al 5,75% y sequía activa, cada dólar cuenta: usá Swap/Repo o FMI estratégicamente y evitá atrasar el ITCRM antes del Invierno Energético.',
+    trailingMonthlyInflations: shortDroughtTrailing,
+    preMandateHistory: makeTrailingBaseline(shortDroughtBase, [
+      { month: -2, infDelta: -0.7, remDelta: -0.8, tnaDelta: -8, resDelta: 1200, gapDelta: -9, itcrmDelta: 3.6, actDelta: 2.0, credDelta: 6 },
+      { month: -1, infDelta: -0.4, remDelta: -0.5, tnaDelta: -5, resDelta: 750, gapDelta: -5, itcrmDelta: 2.0, actDelta: 1.2, credDelta: 3 },
+      { month: 0, infDelta: -0.2, remDelta: -0.2, tnaDelta: -2, resDelta: 350, gapDelta: -2, itcrmDelta: 0.9, actDelta: 0.5, credDelta: 1 },
+    ]),
+    victoryTargets: shortDroughtBase.victoryTargets,
+  },
+  'short-preelection-plan': {
+    id: 'short-preelection-plan',
+    name: 'Plan de Estabilización Pre-Electoral',
+    difficultyLabel: 'Desafío 12 Turnos · Político',
+    mandateLengthMonths: 12,
+    shortChallengeSummary: 'Meses 13–24 · IPC < 2,8% + Actividad > 97,5 pts',
+    summary:
+      'Asumís en el Mes 13 a un año exacto de las Elecciones Legislativas (Mes 24): inflación en 6,8%, brecha del 38% y un Ministro Pro-Consumo que exige reactivación.',
+    keyChallenge:
+      'Desinflar por debajo del 2,8% antes de las urnas sin quebrar la actividad (>97,5 pts) ni perder el ancla ante la dolarización preelectoral.',
+    victorySummary:
+      'Mes 24: IPC < 2,8%, Actividad > 97,5 pts, Reservas ≥ USD 1.000M y Credibilidad ≥ 55%.',
+    initialState: shortPreElectionBase,
+    initialPolicy: {
+      policyRateTna: 78,
+      reserveRequirementPct: 24,
+      exchangeRegime: 'crawling-peg',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: false,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 2.8,
+      fxInterventionUsdM: 0,
+      sterilizationPct: 60,
+      sterilizationStrategy: 'fix-rate',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-short-preelection',
+      title: 'Cobertura cambiaria temprana y reclamo salarial rumbo al año legislativo',
+      description:
+        'A doce meses de las legislativas, empresas y ahorristas anticipan cobertura mientras el Ministerio presiona por crédito productivo.',
+      category: 'Político',
+      severity: 'negative',
+      inflationPressure: 0.4,
+      reservesImpactUsdM: -220,
+      fxGapPressure: 3.0,
+      activityImpact: 0.1,
+      treasuryNeedDeltaBn: 0.25,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'Pide usar el Cupo de Crédito Productivo PyME para llegar a las elecciones con actividad sólida.',
+      banks: 'Exigen consistencia de tasas para evitar desarme de plazos fijos en la ventana preelectoral.',
+      exporters: 'Evalúan el ritmo del crawling peg frente a la inflación antes de acelerar liquidaciones.',
+    },
+    initialAdvisorTip:
+      'Tenés 12 meses hasta el cierre de las Legislativas (Mes 24). Consolidá 4+ turnos de consistencia para anclar expectativas y combiná tasa real positiva con Cupo PyME.',
+    trailingMonthlyInflations: shortPreElectionTrailing,
+    preMandateHistory: makeTrailingBaseline(shortPreElectionBase, [
+      { month: 10, stepsBack: 3, infDelta: -0.9, remDelta: -1.0, tnaDelta: -8, resDelta: 900, gapDelta: -10, itcrmDelta: 3.4, actDelta: 1.9, credDelta: 8 },
+      { month: 11, stepsBack: 2, infDelta: -0.5, remDelta: -0.6, tnaDelta: -5, resDelta: 550, gapDelta: -6, itcrmDelta: 2.0, actDelta: 1.1, credDelta: 5 },
+      { month: 12, stepsBack: 1, infDelta: -0.2, remDelta: -0.3, tnaDelta: -2, resDelta: 250, gapDelta: -3, itcrmDelta: 0.9, actDelta: 0.5, credDelta: 2 },
+    ]),
+    victoryTargets: shortPreElectionBase.victoryTargets,
+  },
+};
+
+export const SHORT_CHALLENGE_LIST: ScenarioConfig[] = [
+  SHORT_CHALLENGE_CATALOG['short-unify-no-reserves'],
+  SHORT_CHALLENGE_CATALOG['short-drought-high-fed'],
+  SHORT_CHALLENGE_CATALOG['short-preelection-plan'],
+];
+
+export function isShortChallengeId(id: string | undefined | null): id is ShortChallengeId {
+  return (
+    id === 'short-unify-no-reserves' ||
+    id === 'short-drought-high-fed' ||
+    id === 'short-preelection-plan'
+  );
+}
+
+export function getScenarioConfigById(id: ScenarioId): ScenarioConfig {
+  if (isShortChallengeId(id)) {
+    return SHORT_CHALLENGE_CATALOG[id];
+  }
+  if (id in SCENARIOS) {
+    return SCENARIOS[id as LegacyScenarioId];
+  }
+  return SCENARIOS['herencia-critica'];
+}

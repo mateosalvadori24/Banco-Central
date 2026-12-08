@@ -24,9 +24,11 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  computeBcraRealSolvency,
   createInitialMaturityWall,
   evaluateMaturityWall,
   MATURITY_WALL_THRESHOLD_PCT,
+  SWAP_TRANCHE_CATALOG,
 } from '../engine/macroEngine';
 import type {
   CityThermometerMetrics,
@@ -34,6 +36,7 @@ import type {
   MacroSnapshot,
   Milestone,
   MilestoneCategory,
+  RofexContract,
 } from '../simulation/types';
 import {
   formatFx,
@@ -62,11 +65,13 @@ interface MacroChartsPanelProps {
   projectedNext: MacroSnapshot;
   cityThermometer: CityThermometerMetrics;
   milestones: Milestone[];
+  activeRofexContracts?: RofexContract[];
   hasModifiedControls?: boolean;
   treasuryAssistance?: boolean;
   unsterilizedPesosTrn?: number;
   onExecuteVoluntarySwap?: (indexation: DebtSwapIndexation) => void;
   onOpenStressTest?: () => void;
+  onOpenSwapModal?: () => void;
   lastDebtSwapNotice?: string | null;
   disabled?: boolean;
 }
@@ -250,11 +255,13 @@ export function MacroChartsPanel({
   projectedNext,
   cityThermometer,
   milestones,
+  activeRofexContracts = [],
   hasModifiedControls = false,
   treasuryAssistance = false,
   unsterilizedPesosTrn = 0,
   onExecuteVoluntarySwap,
   onOpenStressTest,
+  onOpenSwapModal,
   lastDebtSwapNotice,
   disabled = false,
 }: MacroChartsPanelProps) {
@@ -636,6 +643,115 @@ export function MacroChartsPanel({
                 </div>
               </div>
             </div>
+
+            {/* BCRA Real Patrimonial Solvency Card */}
+            {(() => {
+              const realSolvency = computeBcraRealSolvency(latestSnapshot, activeRofexContracts);
+              const activeTranches = latestSnapshot.activeSwapTranches ?? [];
+              const monthlySwapInterest = activeTranches.reduce((sum, id) => {
+                const found = SWAP_TRANCHE_CATALOG.find((s) => s.id === id);
+                return sum + (found ? found.monthlyInterestUsdM : 0);
+              }, 0);
+
+              return (
+                <div
+                  data-testid="balance-real-solvency-card"
+                  className="p-3 rounded-md bg-[#0E131D] border border-[#222B3B] space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Landmark className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                      <MacroTooltip tooltipKey="realSolvency" preferredPlacement="bottom">
+                        <span className="text-xs font-semibold text-slate-100">
+                          Solvencia Patrimonial Real del BCRA (Balance en USD)
+                        </span>
+                      </MacroTooltip>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono tabular-nums text-xs">
+                      <span
+                        data-testid="balance-solvency-ratio"
+                        className={`font-bold ${
+                          realSolvency.tone === 'positive'
+                            ? 'text-emerald-400'
+                            : realSolvency.tone === 'warning'
+                              ? 'text-amber-300'
+                              : 'text-red-400'
+                        }`}
+                      >
+                        {formatNumber(realSolvency.solvencyRatioPct, 1)}% · {realSolvency.gradeLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums text-[10.5px]">
+                    <div className="p-2 rounded bg-[#131A27] border border-[#1E2738]">
+                      <div className="text-[10px] text-slate-400 font-sans">Reservas Netas / Brutas</div>
+                      <div className="mt-0.5 font-semibold text-slate-100">
+                        {formatUsdM(realSolvency.netReservesUsdM)} / {formatUsdM(realSolvency.grossReservesUsdM)}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded bg-[#131A27] border border-[#1E2738]">
+                      <div className="text-[10px] text-slate-400 font-sans">Letras Intransf. (25% val.)</div>
+                      <div className="mt-0.5 font-semibold text-amber-300">
+                        {formatUsdM(realSolvency.letrasRecoverableUsdM)}
+                        <span className="text-[9.5px] text-slate-500 ml-1">
+                          ({formatUsdM(realSolvency.letrasIntransferiblesUsdM)} nom.)
+                        </span>
+                      </div>
+                    </div>
+                    <div className="p-2 rounded bg-[#131A27] border border-[#1E2738]">
+                      <div className="text-[10px] text-slate-400 font-sans">Base + Pasivos Rem. (USD)</div>
+                      <div className="mt-0.5 font-semibold text-red-300">
+                        -{formatUsdM(realSolvency.monetaryLiabilitiesUsdM)}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded bg-[#131A27] border border-[#1E2738]">
+                      <div className="text-[10px] text-slate-400 font-sans">BOPREAL + ROFEX + Swaps</div>
+                      <div className="mt-0.5 font-semibold text-red-300">
+                        -{formatUsdM(
+                          realSolvency.boprealLiabilityUsdM +
+                            realSolvency.futuresExposureUsdM +
+                            realSolvency.activeSwapsUsdM
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#1B2332] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-slate-400">
+                        Patrimonio Neto Real:{' '}
+                        <strong
+                          className={
+                            realSolvency.realNetWorthUsdM >= 0 ? 'text-emerald-400' : 'text-red-300'
+                          }
+                        >
+                          {formatUsdM(realSolvency.realNetWorthUsdM)}
+                        </strong>
+                      </span>
+                      <span className="text-slate-500">·</span>
+                      <span className="text-slate-400">
+                        Tramos Swap/Repo:{' '}
+                        <strong className="text-sky-300">
+                          {activeTranches.length} activos ({formatUsdM(realSolvency.activeSwapsUsdM)})
+                        </strong>
+                        {monthlySwapInterest > 0 ? ` · -USD ${monthlySwapInterest}M/mes` : ''}
+                      </span>
+                    </div>
+                    {onOpenSwapModal && (
+                      <button
+                        type="button"
+                        onClick={onOpenSwapModal}
+                        data-testid="balance-manage-swaps-btn"
+                        className="px-2.5 py-1 rounded border border-[#2B374D] bg-[#131A27] hover:bg-[#1B2537] text-[10.5px] font-sans font-medium text-sky-300 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Gestionar Tramos Swap / Repo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* 12-Month Maturity Heatmap (% of Monetary Base) */}
             {(() => {

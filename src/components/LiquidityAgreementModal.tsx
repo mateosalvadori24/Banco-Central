@@ -1,10 +1,11 @@
 import { Globe2, ShieldAlert, X } from 'lucide-react';
-import { MAX_IMF_WAIVERS } from '../engine/macroEngine';
+import { MAX_IMF_WAIVERS, SWAP_TRANCHE_CATALOG } from '../engine/macroEngine';
 import { LIQUIDITY_FACILITY_OFFERS } from '../simulation/scenarios';
 import type {
   CreditRatingState,
   LiquidityAgreement,
   LiquidityAgreementType,
+  SwapTrancheId,
 } from '../simulation/types';
 import { formatNumber, formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
@@ -12,20 +13,30 @@ import { MacroTooltip } from './MacroTooltip';
 interface LiquidityAgreementModalProps {
   currentMonth: number;
   currentNetReservesUsdM: number;
+  currentCredibility?: number;
+  activeSwapTranches?: SwapTrancheId[];
+  activeSwapsUsdM?: number;
+  lastSwapTrancheNotice?: string | null;
   activeAgreement: LiquidityAgreement | null;
   imfWaiversUsed: number;
   creditRating?: CreditRatingState;
   onSelectFacility: (type: LiquidityAgreementType) => void;
+  onToggleSwapTranche?: (trancheId: SwapTrancheId, action: 'activate' | 'repay') => void;
   onClose: () => void;
 }
 
 export function LiquidityAgreementModal({
   currentMonth,
   currentNetReservesUsdM,
+  currentCredibility = 50,
+  activeSwapTranches = [],
+  activeSwapsUsdM = 1500,
+  lastSwapTrancheNotice,
   activeAgreement,
   imfWaiversUsed,
   creditRating,
   onSelectFacility,
+  onToggleSwapTranche,
   onClose,
 }: LiquidityAgreementModalProps) {
   return (
@@ -147,6 +158,86 @@ export function LiquidityAgreementModal({
                 </article>
               );
             })}
+          </div>
+        )}
+
+        {/* Gestión de Tramos de Swap / Líneas Repo Internacionales */}
+        {onToggleSwapTranche && (
+          <div
+            data-testid="swap-tranches-panel"
+            className="mt-5 pt-4 border-t border-[#1E2636] space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <MacroTooltip tooltipKey="swapTranches" preferredPlacement="top">
+                  <span className="text-xs font-semibold text-slate-100">
+                    Gestión de Tramos de Swap / Líneas Repo (Reservas Brutas)
+                  </span>
+                </MacroTooltip>
+              </div>
+              <span className="text-[11px] font-mono tabular-nums text-sky-300">
+                Swaps en Brutas: {formatUsdM(activeSwapsUsdM)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {SWAP_TRANCHE_CATALOG.map((spec) => {
+                const active = activeSwapTranches.includes(spec.id);
+                const credOk = currentCredibility >= spec.credibilityMin;
+                return (
+                  <div
+                    key={spec.id}
+                    data-testid={`swap-tranche-${spec.id}`}
+                    className={`p-3 rounded-md border flex flex-col justify-between space-y-2 ${
+                      active
+                        ? 'bg-emerald-950/25 border-emerald-500/55'
+                        : 'bg-[#0E131D] border-[#222B3B]'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-[10px] font-mono text-slate-400">{spec.counterparty}</div>
+                      <div className="text-xs font-semibold text-slate-100 mt-0.5">{spec.name}</div>
+                      <div className="mt-1.5 flex items-baseline justify-between font-mono tabular-nums text-[11px]">
+                        <span className="text-emerald-400 font-semibold">
+                          +{formatUsdM(spec.notionalUsdM)}
+                        </span>
+                        <span className="text-amber-300">
+                          -{spec.monthlyInterestUsdM}M/mes ({formatNumber(spec.annualRatePct, 1)}%)
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[10px] text-slate-400 leading-snug">{spec.summary}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!active && !credOk}
+                      data-testid={`swap-tranche-btn-${spec.id}`}
+                      onClick={() => onToggleSwapTranche(spec.id, active ? 'repay' : 'activate')}
+                      className={`w-full py-1.5 px-2.5 rounded text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        active
+                          ? 'bg-red-950/60 hover:bg-red-900/70 border border-red-500/60 text-red-200'
+                          : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                      }`}
+                    >
+                      {active
+                        ? 'Cancelar / Devolver Tramo'
+                        : credOk
+                          ? `Activar (+${formatUsdM(spec.notionalUsdM)})`
+                          : `Req. Cred. ${spec.credibilityMin}%`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {lastSwapTrancheNotice && (
+              <p
+                data-testid="swap-tranche-notice"
+                className="text-[11px] text-emerald-300 font-mono leading-snug"
+              >
+                {lastSwapTrancheNotice}
+              </p>
+            )}
           </div>
         )}
 

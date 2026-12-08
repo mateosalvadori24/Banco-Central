@@ -3,6 +3,7 @@ import {
   Award,
   BarChart3,
   Building2,
+  CalendarDays,
   FileText,
   FlaskConical,
   Globe2,
@@ -10,19 +11,22 @@ import {
   RefreshCw,
   RotateCcw,
   Shield,
+  Sparkles,
   TrendingUp,
   Vote,
 } from 'lucide-react';
 import {
   BASE_USD_ENCAJES_USD_M,
   calculateEncajeRunMetrics,
+  computeBcraRealSolvency,
   createInitialCreditRating,
+  getArgentineSeasonalCycle,
   getElectoralCycleState,
   getItcrmRegimeStatus,
   PRESIDENT_ARCHETYPES,
 } from '../engine/macroEngine';
 import { TOTAL_MANDATE_MONTHS } from '../simulation/scenarios';
-import type { GameMode, MacroSnapshot } from '../simulation/types';
+import type { GameMode, MacroSnapshot, RofexContract } from '../simulation/types';
 import {
   formatFx,
   formatNumber,
@@ -39,10 +43,12 @@ import {
 
 interface TopKpiBarProps {
   scenarioName: string;
+  competitiveSeed?: string | null;
   gameMode: GameMode;
   current: MacroSnapshot;
   previous: MacroSnapshot | null;
   history: MacroSnapshot[];
+  activeRofexContracts?: RofexContract[];
   latestStaffReport?: QuarterlyStaffReportData | null;
   onRestartMandate: () => void;
   onResetToMenu: () => void;
@@ -154,10 +160,12 @@ function buildReservesBreakdown(current: MacroSnapshot): TooltipBreakdownData {
 
 export function TopKpiBar({
   scenarioName,
+  competitiveSeed,
   gameMode,
   current,
   previous,
   history,
+  activeRofexContracts = [],
   latestStaffReport,
   onRestartMandate,
   onResetToMenu,
@@ -167,6 +175,38 @@ export function TopKpiBar({
   onOpenStaffReport,
 }: TopKpiBarProps) {
   const prev = previous ?? current;
+  const realSolvency = computeBcraRealSolvency(current, activeRofexContracts);
+  const realSolvencyBreakdown: TooltipBreakdownData = {
+    heading: 'Solvencia Patrimonial Real (USD)',
+    totalFormatted: `${formatNumber(realSolvency.solvencyRatioPct, 1)}% (${realSolvency.gradeLabel})`,
+    totalTone: realSolvency.tone === 'critical' ? 'negative' : realSolvency.tone === 'warning' ? 'neutral' : 'positive',
+    items: [
+      {
+        label: 'Patrimonio Neto Real',
+        formattedValue: formatUsdM(realSolvency.realNetWorthUsdM),
+        tone: realSolvency.realNetWorthUsdM >= 0 ? 'positive' : 'negative',
+      },
+      {
+        label: 'Letras Intransf. (25% recup.)',
+        formattedValue: `+${formatUsdM(realSolvency.letrasRecoverableUsdM)}`,
+        tone: 'neutral',
+      },
+      {
+        label: 'Base + Pasivos Rem. (USD eq.)',
+        formattedValue: `-${formatUsdM(realSolvency.monetaryLiabilitiesUsdM)}`,
+        tone: 'neutral',
+      },
+      {
+        label: 'BOPREAL + Swaps + ROFEX',
+        formattedValue: `-${formatUsdM(
+          realSolvency.boprealLiabilityUsdM +
+            realSolvency.activeSwapsUsdM +
+            realSolvency.futuresExposureUsdM
+        )}`,
+        tone: 'neutral',
+      },
+    ],
+  };
   const isSandbox = gameMode === 'sandbox';
   const trailing6 = history.slice(-6);
   const inflationSeries = trailing6.map((s) => s.monthlyInflation);
@@ -176,15 +216,27 @@ export function TopKpiBar({
   const activitySeries = trailing6.map((s) => s.activityIndex);
   const credibilitySeries = trailing6.map((s) => s.credibility);
   const displayMonth = isSandbox ? current.month : Math.min(current.month, TOTAL_MANDATE_MONTHS);
+  const mandateLength = current.mandateLengthMonths;
+  const startM = current.mandateStartMonth ?? 1;
+  const currentTurnNumber = mandateLength
+    ? Math.min(mandateLength, Math.max(1, current.month - startM + 1))
+    : displayMonth;
+  const effectiveEndMonth = mandateLength ? startM + mandateLength - 1 : TOTAL_MANDATE_MONTHS;
   const itcrmStatus = getItcrmRegimeStatus(current.itcrm);
   const globalCtx = current.globalContext;
   const nextGlobalReviewMonth = isSandbox
     ? Math.ceil((current.month + 0.01) / 3) * 3
-    : Math.min(TOTAL_MANDATE_MONTHS, Math.ceil((current.month + 0.01) / 3) * 3);
+    : Math.min(effectiveEndMonth, Math.ceil((current.month + 0.01) / 3) * 3);
   const inflationBreakdown = buildInflationBreakdown(current);
   const reservesBreakdown = buildReservesBreakdown(current);
   const encajeMetrics = calculateEncajeRunMetrics(current.netReservesUsdM);
   const electoralCycle = getElectoralCycleState(current.month);
+  const seasonalCycle = getArgentineSeasonalCycle(current.month);
+  const marketMemory = current.marketMemory ?? null;
+  const dominantTrait =
+    current.presidentTraits?.traits.find(
+      (t) => t.id === current.presidentTraits?.dominantTraitId && t.level > 0
+    ) ?? null;
   const creditRating = current.creditRating ?? createInitialCreditRating(current);
   const creditRatingTone =
     creditRating.grade === 'D' || creditRating.grade === 'CCC' || creditRating.outlook === 'Negativa'
@@ -271,6 +323,14 @@ export function TopKpiBar({
           <span className="hidden sm:inline text-xs text-slate-400 truncate">
             {scenarioName}
           </span>
+          {competitiveSeed && (
+            <span
+              data-testid="top-bar-seed-badge"
+              className="inline-flex items-center px-1.5 py-0.5 rounded border border-amber-500/45 bg-amber-950/35 text-[10.5px] font-mono font-semibold text-amber-300 whitespace-nowrap shrink-0"
+            >
+              Seed: {competitiveSeed}
+            </span>
+          )}
           {archetypeSpec && (
             <MacroTooltip tooltipKey="presidentArchetype" preferredPlacement="bottom" showIcon={false}>
               <span
@@ -295,6 +355,20 @@ export function TopKpiBar({
               </span>
             </MacroTooltip>
           )}
+          {dominantTrait && (
+            <MacroTooltip tooltipKey="presidentTraits" preferredPlacement="bottom" showIcon={false}>
+              <span
+                data-testid="president-trait-badge"
+                title={`${dominantTrait.name} Nv.${dominantTrait.level === 2 ? 'II' : 'I'} · ${dominantTrait.bonusSummary}`}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 bg-amber-950/50 border-amber-400/50 text-amber-200"
+              >
+                <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>
+                  {dominantTrait.name} Nv.{dominantTrait.level === 2 ? 'II' : 'I'}
+                </span>
+              </span>
+            </MacroTooltip>
+          )}
         </div>
 
         <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-200 whitespace-nowrap shrink-0">
@@ -308,6 +382,7 @@ export function TopKpiBar({
             </span>
           ) : (
             <span
+              data-testid="mandate-month-counter"
               className={`font-semibold ${
                 isRedAlert
                   ? 'text-red-400'
@@ -316,7 +391,9 @@ export function TopKpiBar({
                     : 'text-amber-400'
               }`}
             >
-              Mes {displayMonth} de {TOTAL_MANDATE_MONTHS}
+              {mandateLength
+                ? `Turno ${currentTurnNumber} de ${mandateLength} (Mes ${current.month})`
+                : `Mes ${displayMonth} de ${TOTAL_MANDATE_MONTHS}`}
             </span>
           )}
           <span className="text-slate-600" aria-hidden="true">·</span>
@@ -442,6 +519,53 @@ export function TopKpiBar({
             )}
           </div>
           <div className="flex items-center gap-2 font-mono tabular-nums">
+            <MacroTooltip tooltipKey="seasonalCycle" preferredPlacement="bottom">
+              <span className="inline-flex items-center gap-1 text-slate-400 font-sans text-[11px]">
+                <CalendarDays className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>Estacionalidad:</span>
+              </span>
+            </MacroTooltip>
+            <span
+              data-testid="seasonal-cycle-status"
+              title={seasonalCycle.summary}
+              className={`font-semibold ${
+                seasonalCycle.tone === 'positive'
+                  ? 'text-emerald-400'
+                  : seasonalCycle.tone === 'negative'
+                    ? 'text-amber-300'
+                    : 'text-slate-300'
+              }`}
+            >
+              {seasonalCycle.label}
+            </span>
+          </div>
+          {marketMemory && (
+            <div className="flex items-center gap-2 font-mono tabular-nums">
+              <MacroTooltip tooltipKey="marketMemory" preferredPlacement="bottom">
+                <span className="text-slate-400 font-sans text-[11px]">Memoria Mercado:</span>
+              </MacroTooltip>
+              <span
+                data-testid="market-memory-badge"
+                title={marketMemory.summary}
+                className={`font-semibold ${
+                  marketMemory.anchoringDiscountFactor > 0
+                    ? 'text-emerald-400'
+                    : marketMemory.distrustScore >= 1
+                      ? 'text-red-400'
+                      : marketMemory.consistencyStreak > 0
+                        ? 'text-sky-300'
+                        : 'text-slate-300'
+                }`}
+              >
+                {marketMemory.anchoringDiscountFactor > 0
+                  ? `Ancladas (-${Math.round(marketMemory.anchoringDiscountFactor * 100)}% inercia)`
+                  : marketMemory.distrustScore >= 1
+                    ? `Prima Desconfianza (+${formatNumber(marketMemory.distrustPremiumTna, 1)}% TNA)`
+                    : `Consistencia ${marketMemory.consistencyStreak}/4`}
+              </span>
+            </div>
+          )}
+          <div className="flex items-center gap-2 font-mono tabular-nums">
             <MacroTooltip tooltipKey="electoralClimate" preferredPlacement="bottom">
               <span className="inline-flex items-center gap-1 text-slate-400 font-sans text-[11px]">
                 <Vote className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
@@ -550,10 +674,10 @@ export function TopKpiBar({
         </div>
       </div>
 
-      {/* High-density 7-column Bloomberg KPI Strip (including ITCRM) */}
+      {/* High-density 8-column Bloomberg KPI Strip */}
       <div
         aria-label="Indicadores macroeconómicos clave"
-        className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-[#1E2636]"
+        className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-[#1E2636]"
       >
         {/* 1. Inflación Mensual & REM / Interanual */}
         <div className="px-3.5 py-2">
@@ -855,6 +979,50 @@ export function TopKpiBar({
               ariaLabel="Tendencia de credibilidad del BCRA últimos 6 meses"
               testId="kpi-sparkline-credibility"
             />
+          </div>
+        </div>
+
+        {/* 8. Solvencia Patrimonial Real del BCRA */}
+        <div className="px-3.5 py-2" data-testid="kpi-real-solvency">
+          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+            <MacroTooltip
+              tooltipKey="realSolvency"
+              breakdown={realSolvencyBreakdown}
+              preferredPlacement="bottom"
+            >
+              <span className="truncate">Solvencia Real</span>
+            </MacroTooltip>
+            <span
+              className={`font-mono tabular-nums text-[10px] font-semibold whitespace-nowrap ${
+                realSolvency.tone === 'positive'
+                  ? 'text-emerald-400'
+                  : realSolvency.tone === 'warning'
+                    ? 'text-amber-300'
+                    : 'text-red-400'
+              }`}
+            >
+              {realSolvency.gradeLabel}
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-1">
+            <span
+              data-testid="kpi-real-solvency-ratio"
+              className={`font-mono tabular-nums text-base font-semibold ${
+                realSolvency.tone === 'positive'
+                  ? 'text-emerald-400'
+                  : realSolvency.tone === 'warning'
+                    ? 'text-amber-300'
+                    : 'text-red-400'
+              }`}
+            >
+              {formatNumber(realSolvency.solvencyRatioPct, 1)}%
+            </span>
+          </div>
+          <div className="mt-1 text-[10px] font-mono tabular-nums text-slate-400 whitespace-nowrap truncate">
+            PN Real:{' '}
+            <span className={realSolvency.realNetWorthUsdM >= 0 ? 'text-emerald-300' : 'text-slate-200'}>
+              {formatUsdM(realSolvency.realNetWorthUsdM)}
+            </span>
           </div>
         </div>
       </div>

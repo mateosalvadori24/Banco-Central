@@ -57,7 +57,25 @@ export type MacroTooltipKey =
   | 'cityLeak'
   | 'managementStyle'
   | 'maturityHeatmap'
-  | 'quarterlyStaffReport';
+  | 'quarterlyStaffReport'
+  | 'term90DayBonus'
+  | 'conditionalFxBuy'
+  | 'exportBlend'
+  | 'pgnmLimit'
+  | 'lelinkAuction'
+  | 'omaOperations'
+  | 'differentiatedEncajes'
+  | 'productiveCreditQuota'
+  | 'fxCircuitBreaker'
+  | 'cepoStockDebt'
+  | 'boprealBond'
+  | 'swapTranches'
+  | 'realSolvency'
+  | 'marketMemory'
+  | 'seasonalCycle'
+  | 'legislativeDefense'
+  | 'presidentTraits'
+  | 'shortChallenges';
 
 export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
   policyRate: {
@@ -528,4 +546,167 @@ export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
     risks:
       'Los desvíos en reservas o la asistencia monetaria al Tesoro derivan en observaciones o pedidos de Waiver, presionando el Riesgo País y condicionando futuros giros de liquidez.',
   },
+  term90DayBonus: {
+    title: 'Premio por Plazo a 90 Días (Letras vs. Pases 1D)',
+    definition:
+      'Sobretasa voluntaria (0% a +15% TNA sobre Pases Pasivos) para incentivar a los bancos a migrar pasivos remunerados desde Pases a 1 día hacia Letras a 90 días.',
+    positiveEffects:
+      'Descomprime orgánicamente el primer bloque (M+1) del Mapa de Calor de Vencimientos hacia M+3/M+4 sin esperar al canje trimestral y mejora el trato con Bancos.',
+    risks:
+      'Encarece marginalmente la tasa efectiva promedio sobre la porción migrada de pasivos remunerados, sumando algo más de emisión endógena por intereses.',
+  },
+  conditionalFxBuy: {
+    title: 'Compras Programadas Condicionadas de Divisas',
+    definition:
+      'Regla precomprometida de acumulación de reservas en Bandas FX: fija un cupo automático (USD 100M–2.000M/mes) que solo se dispara si se cumplen simultáneamente brecha < 15% y dólar oficial en el tercio inferior de la banda.',
+    positiveEffects:
+      'Permite acumular reservas netas de forma predecible y sin convalidar saltos cambiarios cuando el mercado ofrece dólares cerca del piso de la banda.',
+    risks:
+      'Emite pesos contra las compras ejecutadas, por lo que requiere mantener un buen porcentaje de esterilización si el cupo es elevado.',
+  },
+  exportBlend: {
+    title: 'Esquema Dólar Blend (Oficial / CCL)',
+    definition:
+      'Régimen cambiario exportador que distribuye la liquidación de divisas entre el mercado oficial (MULC) y el mercado financiero (CCL): 100% Oficial, 80/20, 70/30 o 50/50.',
+    positiveEffects:
+      'El 80/20 y el 70/30 aceleran las liquidaciones agro-energéticas (+USD 240M a +USD 380M de reservas netas), mejoran la relación con Exportadores y comprimen la brecha vía oferta directa de CCL.',
+    risks:
+      'Un esquema 50/50 comprime fuertemente la brecha (-8,5 pp), pero desvía demasiados dólares fuera del MULC provocando un drenaje neto de reservas (-USD 180M/mes).',
+  },
+  pgnmLimit: {
+    title: 'Límite PGNM Bancos (Posición Global Neta en Moneda Extranjera)',
+    definition:
+      'Regulación prudencial que fija el tope máximo de activos netos en dólares que los bancos pueden mantener en cartera como porcentaje de su patrimonio (0%, 10%, 20% o 30%).',
+    positiveEffects:
+      'Bajar el tope obliga a los bancos a liquidar divisas excedentes en el MULC durante ese turno (+USD 350M por cada 10% de recorte), sumando reservas netas y enfriando la brecha.',
+    risks:
+      'Recortar el límite genera tensión con las entidades financieras (-4 pts en Bancos por cada 10% reducido) y emite pesos por la compra de esas divisas.',
+  },
+  lelinkAuction: {
+    title: 'Subasta Intrames de Notas Dólar-Linked (LELINK)',
+    definition:
+      'Colocación extraordinaria de deuda en pesos ajustada al tipo de cambio oficial fuera de la ventana de canje trimestral, destinada a absorber liquidez excedente de la Base Monetaria.',
+    positiveEffects:
+      'Retira pesos de circulación al instante, comprime la brecha cambiaria y modera expectativas de devaluación (REM) sin gastar un solo dólar de reservas físicas.',
+    risks:
+      'Aumenta el stock de deuda indexada al dólar oficial: si luego convalidás una devaluación fuerte, el costo cuasifiscal en pesos crecerá al ritmo del tipo de cambio.',
+  },
+  omaOperations: {
+    title: 'Operaciones de Mercado Abierto (OMA · Bonos en Pesos)',
+    definition:
+      'Intervención intrames del BCRA comprando o vendiendo títulos públicos en pesos en el mercado secundario para regular la liquidez bancaria y la curva soberana.',
+    positiveEffects:
+      'Comprar bonos inyecta liquidez, comprime el Riesgo País (EMBI), sostiene la paridad de bonos y mejora la relación con Economía y Bancos. Vender bonos absorbe pesos y enfría la brecha.',
+    risks:
+      'Comprar bonos en exceso expande la Base Monetaria y presiona brecha/REM; vender bonos en un mercado ilíquido eleva levemente el Riesgo País.',
+  },
+  differentiatedEncajes: {
+    title: 'Encajes Diferenciados (Vista, Plazo Fijo e Integración)',
+    definition:
+      'Desglosa el requerimiento de liquidez bancaria en depósitos a la vista en pesos, plazos fijos en pesos (con integración opcional en Títulos Públicos del Tesoro) y depósitos en dólares.',
+    positiveEffects:
+      'Subir el encaje vista seca pesos líquidos de inmediato; permitir integración en Títulos Públicos en plazos fijos reduce el stock de pasivos remunerados propios del BCRA; reforzar encajes en dólares protege la cobertura bancaria.',
+    risks:
+      'Encajes excesivos contraen el crédito al sector privado y tensan la relación con Bancos; integrar demasiado con bonos del Tesoro expone a las entidades a riesgo soberano.',
+  },
+  productiveCreditQuota: {
+    title: 'Cupo de Crédito Productivo / PyME',
+    definition:
+      'Deducción condicionada de encajes bancarios (0% a 15%) destinada exclusivamente a entidades que presten a PyMEs e inversión productiva a tasa regulada.',
+    positiveEffects:
+      'Amortigua hasta un 45% la caída de Actividad cuando la tasa de política monetaria es muy contractiva y mejora la sintonía con el Ministerio de Economía.',
+    risks:
+      'Libera una fracción controlada de liquidez bancaria hacia la economía real, reduciendo levemente la potencia desinflacionaria pura del apretón monetario.',
+  },
+  fxCircuitBreaker: {
+    title: 'Circuit Breaker Cambiario (Volatilidad ±2,5%)',
+    definition:
+      'Interruptor automático intrames que detecta saltos bruscos de volatilidad cambiaria y ejecuta micro-intervenciones relámpago en futuros (ROFEX) o spot acotado sin defender un precio fijo.',
+    positiveEffects:
+      'Recorta picos de pánico cambiario (~40% del salto excedente), modera el traslado a precios (pass-through) y estabiliza expectativas del REM con bajo consumo de reservas (≤ USD 250M).',
+    risks:
+      'Tiene un costo acotado en reservas o exposición en futuros cuando se dispara ante shocks externos severos y puede generar leve roce con Exportadores si frena precios de liquidación.',
+  },
+  cepoStockDebt: {
+    title: 'Cepo de Stock: Deuda Comercial y Dividendos Atrapados',
+    definition:
+      'Restricción sobre el stock acumulado de deuda de importadores (SIRA impagas) y giro de utilidades acumuladas antes de tu mandato. Es independiente del flujo mensual corriente.',
+    positiveEffects:
+      'Mantener la restricción de stock mientras se sanea con BOPREAL evita que decenas de miles de millones de dólares acumulados golpeen el MULC de un solo día.',
+    risks:
+      'Liberar el stock acumulado cuando la deuda comercial supera USD 8B sin licitar BOPREAL previamente desata una salida abrupta de reservas y ensancha la brecha cambiaria.',
+  },
+  boprealBond: {
+    title: 'Emisión de Bono BOPREAL (Saneamiento de Stock)',
+    definition:
+      'Bono en dólares emitido por el BCRA a cambio de pesos líquidos de importadores para cancelar el stock de deuda comercial atrasada sin gastar reservas internacionales hoy.',
+    positiveEffects:
+      'Absorbe pesos de la Base Monetaria al instante, reduce el stock de deuda comercial acumulada, comprime la brecha cambiaria y allana el camino para levantar el cepo de stock sin corrida.',
+    risks:
+      'Agrega pasivo exigible en moneda extranjera en el balance futuro del BCRA (reflejado en el indicador de Solvencia Patrimonial Real).',
+  },
+  swapTranches: {
+    title: 'Gestión de Tramos de Swap y Líneas Repo Internacionales',
+    definition:
+      'Activación o cancelación discrecional de tramos de liquidez internacional (Swap PBOC, Línea Repo BIS y Puente CAF) para reforzar las Reservas Brutas ante tensiones cambiarias.',
+    positiveEffects:
+      'Fortalece de inmediato el colchón de Reservas Brutas y reduce la probabilidad de corrida sobre depósitos privados en dólares.',
+    risks:
+      'No suma Reservas Netas propias, devenga intereses mensuales en dólares y aumenta los pasivos externos computados en la Solvencia Patrimonial Real del BCRA.',
+  },
+  realSolvency: {
+    title: 'Solvencia Patrimonial Real del BCRA (%)',
+    definition:
+      'Ratio entre Activos Reales recuperables (Reservas Netas positivas + valuación de mercado de Letras Intransferibles) y Pasivos Totales (Base + Pasivos Remunerados en USD + Exposición ROFEX + BOPREAL + Swaps).',
+    positiveEffects:
+      'Superar el 45%–75% mejora la calificación crediticia semestral, refuerza la credibilidad de mediano plazo y ancla las expectativas cambiarias de fondo.',
+    risks:
+      'Perforar el 22% (Insolvencia Técnica) por acumulación de pasivos remunerados, BOPREAL, pérdidas ROFEX o reservas negativas deteriora la nota crediticia y erosiona la credibilidad.',
+  },
+  marketMemory: {
+    title: 'Memoria de Mercado (Consistencia Acumulada)',
+    definition:
+      'Registra la coherencia de tu política monetaria a lo largo del tiempo: 4 o más turnos consecutivos con tasa real positiva y cumplimiento del ancla nominal anclan expectativas.',
+    positiveEffects:
+      'Al consolidar 4+ turnos consistentes se reduce gradualmente la inercia inflacionaria y el traslado cambiario (pass-through) hasta un 30%.',
+    risks:
+      'Cambiar frecuentemente de ancla nominal, incumplir metas o emitir para el Tesoro genera una Prima de Desconfianza que encarece las licitaciones de Letras y presiona la brecha.',
+  },
+  seasonalCycle: {
+    title: 'Ciclo Estacional del Calendario Argentino',
+    definition:
+      'Refleja la estacionalidad real del balance cambiario: Cosecha Gruesa (abril a junio) con fuerte liquidación agroexportadora e Invierno Energético (julio a septiembre) con mayor importación de gas y menor oferta.',
+    positiveEffects:
+      'Durante abril–junio el flujo agroexportador aporta reservas naturales y comprime la brecha, creando la ventana ideal para acumular colchón.',
+    risks:
+      'Entre julio y septiembre la demanda energética drena reservas netas y presiona la brecha si no acumulaste liquidez durante la cosecha gruesa.',
+  },
+  legislativeDefense: {
+    title: 'Agenda Legislativa y Defensa de la Carta Orgánica',
+    definition:
+      'Proyectos impulsados en el Congreso que buscan modificar límites de adelantos transitorios al Tesoro, imponer topes a tasas de interés o limitar la autarquía del Directorio.',
+    positiveEffects:
+      'Negociar con cámaras empresariales/bancos o emitir un pronunciamiento técnico sólido bloquea reformas dañinas y fortalece la credibilidad institucional.',
+    risks:
+      'Dejar vencer el proyecto sin respuesta o ceder en exceso debilita la autonomía monetaria, eleva la tasa exigida en licitaciones o desancla expectativas.',
+  },
+  presidentTraits: {
+    title: 'Árbol de Rasgos Dinámico del Presidente',
+    definition:
+      'Rasgos acumulativos (Nivel I y Nivel II) que desbloquea tu gestión según tus decisiones sostenidas: Halcón Monetario, Desarrollista Pragmático o Arquitecto Cambiario.',
+    positiveEffects:
+      'Cada nivel desbloqueado otorga bonificaciones pasivas permanentes en credibilidad, amortiguación de actividad o compresión de brecha y acumulación de reservas.',
+    risks:
+      'Cada especialización conlleva un trade-off estructural (por ejemplo, mayor exigencia de tasa, leve sesgo inflacionario o sensibilidad cambiaria).',
+  },
+  shortChallenges: {
+    title: 'Desafíos Rápidos (12 Turnos) y Semilla Competitiva',
+    definition:
+      'Escenarios tácticos acotados a un año de gestión para resolver crisis puntuales (salida del cepo sin reservas, sequía externa o plan preelectoral) con soporte completo de Seed compartible.',
+    positiveEffects:
+      'Permiten partidas intensas de 10–15 minutos comparando puntajes exactos con amigos bajo las mismas condiciones iniciales y shocks aleatorios.',
+    risks:
+      'El margen temporal de 12 meses no admite demoras: cada error de ancla o pérdida de reservas tiene alto peso en la evaluación final.',
+  },
 };
+

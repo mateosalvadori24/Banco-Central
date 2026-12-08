@@ -216,7 +216,10 @@ export function TechnicalBulletinModal({
           <div className="text-left sm:text-right font-mono tabular-nums text-[11px] text-slate-700 space-y-0.5 shrink-0">
             <div className="font-semibold text-slate-950">
               Emisión: {curr.dateLabel} (Mes {curr.month}
-              {gameMode === 'sandbox' ? ' · Sandbox' : ` / ${TOTAL_MANDATE_MONTHS}`})
+              {gameMode === 'sandbox'
+                ? ' · Sandbox'
+                : ` / ${curr.mandateLengthMonths ? (curr.mandateStartMonth ?? 1) + curr.mandateLengthMonths - 1 : TOTAL_MANDATE_MONTHS}`}
+              )
             </div>
             <div>
               Calificación Soberana:{' '}

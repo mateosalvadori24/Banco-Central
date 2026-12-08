@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {
   SCENARIOS,
   SCENARIO_LIST,
+  SHORT_CHALLENGE_CATALOG,
+  SHORT_CHALLENGE_LIST,
+  getScenarioConfigById,
+  isShortChallengeId,
   tnaToTem,
   computeAnnualInflation,
   createLiquidityAgreement,
@@ -59,6 +63,29 @@ import {
   advanceBlackSwanEvent,
   MIN_INITIAL_CREDIBILITY,
   isInMandateGracePeriod,
+  computeTnaForRealSpread,
+  resolveEffectivePassiveRateTna,
+  updateFxBandConfig,
+  hashSeedToUint32,
+  createSeededTurnRng,
+  generateDeterministicCompetitiveShock,
+  computeConditionalFxBuyStatus,
+  executeLelinkAuction,
+  executeOpenMarketOperation,
+  resolveDifferentiatedEncajeMetrics,
+  computeBcraRealSolvency,
+  executeBoprealAuction,
+  toggleSwapTranche,
+  getArgentineSeasonalCycle,
+  createInitialMarketMemory,
+  evaluateNextMarketMemory,
+  createInitialPresidentTraitTree,
+  evolvePresidentTraitTree,
+  getActiveTraitModifiers,
+  createLegislativeAgendaEvent,
+  maybeTriggerLegislativeAgenda,
+  resolveLegislativeAgendaEvent,
+  createShortChallengeScenario,
 } from '../engine/macroEngine';
 import { MACRO_TOOLTIPS } from '../data/tooltips';
 import {
@@ -3160,6 +3187,1029 @@ test('Early defeat protection: >=15% initial credibility floor, 3-turn grace per
   assert.equal(snapAfter2Zero.consecutiveZeroCredibilityMonths, 2);
   assert.equal(evaluateMandateStatus(snapAfter2Zero, makeLogs(5)).outcome, 'gameover-dismissed');
 });
+
+test('Rate corridor 500% TNA expansion, Real-Rate Target auto-sync, and independent Minorista Plazo Fijo rate', () => {
+  const cfg = SCENARIOS['herencia-critica'];
+  const baseSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    remInflation3m: 12.0,
+    monthlyInflation: 12.0,
+    remuneratedLiabilitiesTrn: 20,
+  });
+
+  // 1. 500% TNA ceiling is preserved without clamping back down to 200%/230%
+  const corridor500 = calculateRateCorridorMetrics(420, 500);
+  assert.equal(corridor500.passiveTna, 420);
+  assert.equal(corridor500.activeTna, 500);
+  assert.equal(corridor500.spreadPts, 80);
+
+  // 2. Real-Rate Target mode computes TNA to hit TEM = REM + targetRealSpreadPp
+  const autoTna = computeTnaForRealSpread(12.0, 5.0); // 17% TEM -> ~206.83% TNA
+  assert.ok(autoTna >= 204 && autoTna <= 210, `Expected ~207% TNA for 17% TEM, got ${autoTna}%`);
+
+  const realModePolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    rateCorridorMode: 'real-rate-target',
+    targetRealSpreadPp: 5.0,
+    policyRateTna: 50, // manual value ignored when real-rate-target is active
+    activeRepoRateTna: 220,
+    statement: '',
+  };
+  assert.equal(resolveEffectivePassiveRateTna(realModePolicy, baseSnap), autoTna);
+
+  const realModeTurn = calculateBaseTurn(
+    baseSnap,
+    realModePolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    Math.abs(realModeTurn.nextBaseSnapshot.policyRateTna - autoTna) <= 1,
+    'calculateBaseTurn in real-rate-target mode must use REM-derived TNA'
+  );
+
+  // 3. Independent Minorista Plazo Fijo rate defends rollover without increasing BCRA Letras interest emission
+  const lowPfPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    rateCorridorMode: 'manual-tna',
+    policyRateTna: 90,
+    activeRepoRateTna: 105,
+    minPlazoFijoRateTna: 40,
+    statement: '',
+  };
+  const highPfPolicy: PolicyDecision = {
+    ...lowPfPolicy,
+    minPlazoFijoRateTna: 300,
+  };
+  const lowPfTurn = calculateBaseTurn(
+    baseSnap,
+    lowPfPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const highPfTurn = calculateBaseTurn(
+    baseSnap,
+    highPfPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(
+    highPfTurn.endogenousEmissionTrn,
+    lowPfTurn.endogenousEmissionTrn,
+    'Raising Tasa Mínima Plazo Fijo Minorista must NOT increase BCRA interest emission on pases'
+  );
+  const lowThermo = calculateCityThermometer(baseSnap, lowPfPolicy, lowPfTurn.nextBaseSnapshot);
+  const highThermo = calculateCityThermometer(baseSnap, highPfPolicy, highPfTurn.nextBaseSnapshot);
+  assert.ok(
+    highThermo.plazoFijoRolloverPct > lowThermo.plazoFijoRolloverPct + 8,
+    `Expected higher PF rate to boost deposit rollover (${highThermo.plazoFijoRolloverPct}% vs ${lowThermo.plazoFijoRolloverPct}%)`
+  );
+});
+
+test('Configurable FX Bands: widths (±5/10/15/25%), crawling, cap-400m (strict <= 400M cap), and no-spot (0M sold)', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const bandStart = sanitizeSnapshot({
+    ...cfg.initialState,
+    officialFx: 1000,
+    netReservesUsdM: 8000,
+    nominalAnchor: createInitialNominalAnchorState('fx-bands', {
+      ...cfg.initialState,
+      officialFx: 1000,
+    }),
+  });
+
+  // Width ±5% & ±25% configuration check
+  const narrow5 = updateFxBandConfig(bandStart, {
+    bandWidthPct: 5,
+    bandCrawlingPct: 2,
+    bandDefenseMode: 'cap-400m',
+  });
+  assert.equal(narrow5.nominalAnchor?.bandWidthPct, 5);
+  assert.equal(narrow5.nominalAnchor?.bandFloorFx, 950);
+  assert.equal(narrow5.nominalAnchor?.bandCeilingFx, 1050);
+  assert.equal(narrow5.nominalAnchor?.bandDefenseMode, 'cap-400m');
+
+  const wide25 = updateFxBandConfig(bandStart, {
+    bandWidthPct: 25,
+    bandCrawlingPct: 3,
+    bandDefenseMode: 'no-spot',
+  });
+  assert.equal(wide25.nominalAnchor?.bandWidthPct, 25);
+  assert.equal(wide25.nominalAnchor?.bandFloorFx, 750);
+  assert.equal(wide25.nominalAnchor?.bandCeilingFx, 1250);
+  assert.equal(wide25.nominalAnchor?.bandDefenseMode, 'no-spot');
+
+  // Force severe ceiling pressure (crawlingPegRatePct = 10% pushes official FX well past ceiling of 1030)
+  const stressedBase = sanitizeSnapshot({
+    ...bandStart,
+    nominalAnchor: {
+      ...createInitialNominalAnchorState('fx-bands', bandStart),
+      bandFloorFx: 700,
+      bandCeilingFx: 1015,
+      bandWidthPct: 5,
+      bandCrawlingPct: 1.5,
+      bandDefenseMode: 'full-defense',
+    },
+  });
+  const pushPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    crawlingPegRatePct: 10,
+    fxInterventionUsdM: 0,
+    statement: '',
+  };
+
+  const fullDefTurn = calculateBaseTurn(
+    stressedBase,
+    pushPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    (fullDefTurn.fxBandCeilingDefenseUsdM ?? 0) > 400,
+    `Full defense under heavy pressure expected > USD 400M sale, got ${fullDefTurn.fxBandCeilingDefenseUsdM}`
+  );
+
+  // cap-400m strictly limits ceiling reserve sale to <= 400M and lets ceiling slide
+  const cappedSnap = updateFxBandConfig(stressedBase, { bandDefenseMode: 'cap-400m' });
+  const cappedTurn = calculateBaseTurn(
+    cappedSnap,
+    pushPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    (cappedTurn.fxBandCeilingDefenseUsdM ?? 0) > 0 && (cappedTurn.fxBandCeilingDefenseUsdM ?? 0) <= 400,
+    `cap-400m must strictly limit ceiling reserve sale to <= 400M, got ${cappedTurn.fxBandCeilingDefenseUsdM}`
+  );
+  assert.ok(
+    cappedTurn.nextBaseSnapshot.officialFx > fullDefTurn.nextBaseSnapshot.officialFx,
+    'cap-400m excess should let official FX slide higher than full-defense'
+  );
+
+  // no-spot sells 0M in ceiling defense and preserves reserves
+  const noSpotSnap = updateFxBandConfig(stressedBase, { bandDefenseMode: 'no-spot' });
+  const noSpotTurn = calculateBaseTurn(
+    noSpotSnap,
+    pushPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(noSpotTurn.fxBandCeilingDefenseUsdM, 0, 'no-spot mode must sell 0 USD on ceiling');
+  assert.ok(
+    noSpotTurn.nextBaseSnapshot.netReservesUsdM > fullDefTurn.nextBaseSnapshot.netReservesUsdM,
+    'no-spot must conserve reserves vs full-defense'
+  );
+});
+
+test('Competitive Seed produces identical scenario Dossier, RNG streams, and monthly shocks across sessions', () => {
+  const seedCode = 'COPA-LIBERTADORES-2027';
+  const seedHash = hashSeedToUint32(`${seedCode}::herencia-critica::random::month-1`);
+
+  const playerA = generateScenarioByDifficulty('herencia-critica', {
+    focus: 'random',
+    startMode: 'month-1',
+    seed: seedHash,
+  });
+  const playerB = generateScenarioByDifficulty('herencia-critica', {
+    focus: 'random',
+    startMode: 'month-1',
+    seed: seedHash,
+  });
+
+  assert.equal(playerA.proceduralMeta?.dossierCode, playerB.proceduralMeta?.dossierCode);
+  assert.equal(playerA.initialState.monthlyInflation, playerB.initialState.monthlyInflation);
+  assert.equal(playerA.initialState.netReservesUsdM, playerB.initialState.netReservesUsdM);
+  assert.equal(playerA.initialState.minister?.name, playerB.initialState.minister?.name);
+
+  for (let m = 1; m <= 12; m++) {
+    const shockA = generateDeterministicCompetitiveShock(seedCode, m, 'herencia-critica');
+    const shockB = generateDeterministicCompetitiveShock(seedCode, m, 'herencia-critica');
+    assert.deepEqual(shockA, shockB);
+    assert.equal(
+      createSeededTurnRng(seedCode, 'black-swan', m)(),
+      createSeededTurnRng(seedCode, 'black-swan', m)()
+    );
+  }
+
+  const otherSeedShock = generateDeterministicCompetitiveShock('OTRA-SEMILLA', 3, 'herencia-critica');
+  const firstSeedShock = generateDeterministicCompetitiveShock(seedCode, 3, 'herencia-critica');
+  assert.notEqual(otherSeedShock.title + otherSeedShock.description, firstSeedShock.title + firstSeedShock.description);
+});
+
+test('90-day Letras term bonus organically decompresses M+1 maturity bucket toward M+3/M+4', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const baseSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    remuneratedLiabilitiesTrn: 20,
+    maturityWall: createInitialMaturityWall(20),
+  });
+  const basePolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    term90DayBonusPct: 0,
+    statement: '',
+  };
+  const bonus15Policy: PolicyDecision = {
+    ...basePolicy,
+    term90DayBonusPct: 15,
+  };
+
+  const turnNoBonus = calculateBaseTurn(
+    baseSnap,
+    basePolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const turnBonus15 = calculateBaseTurn(
+    baseSnap,
+    bonus15Policy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+
+  const m1NoBonus = turnNoBonus.nextBaseSnapshot.maturityWall!.bucketsTrn[0];
+  const m1WithBonus = turnBonus15.nextBaseSnapshot.maturityWall!.bucketsTrn[0];
+  const m3WithBonus = turnBonus15.nextBaseSnapshot.maturityWall!.bucketsTrn[2];
+  const m3NoBonus = turnNoBonus.nextBaseSnapshot.maturityWall!.bucketsTrn[2];
+
+  assert.ok(
+    m1WithBonus < m1NoBonus,
+    `90-day +15% bonus should decompress M+1 bucket (${m1WithBonus} vs ${m1NoBonus})`
+  );
+  assert.ok(
+    m3WithBonus > m3NoBonus,
+    `90-day +15% bonus should migrate maturities into M+3 (${m3WithBonus} vs ${m3NoBonus})`
+  );
+  assert.ok(
+    turnBonus15.endogenousEmissionTrn >= turnNoBonus.endogenousEmissionTrn,
+    'Term bonus carries marginal interest cost'
+  );
+});
+
+test('FX Bands: asymmetric floor/ceiling crawling & Informative Band triggers +15 pp TNA auto-hike with 0M spot sale', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const bandStart = sanitizeSnapshot({
+    ...cfg.initialState,
+    officialFx: 1000,
+    netReservesUsdM: 9000,
+    nominalAnchor: createInitialNominalAnchorState('fx-bands', {
+      ...cfg.initialState,
+      officialFx: 1000,
+    }),
+  });
+
+  // Asymmetric crawling inside band
+  const asymSnap = updateFxBandConfig(bandStart, {
+    bandWidthPct: 10,
+    bandFloorCrawlingPct: 0.5,
+    bandCeilingCrawlingPct: 4.0,
+    bandDefenseMode: 'informative-band',
+  });
+  assert.equal(asymSnap.nominalAnchor?.bandFloorCrawlingPct, 0.5);
+  assert.equal(asymSnap.nominalAnchor?.bandCeilingCrawlingPct, 4.0);
+
+  const calmTurn = calculateBaseTurn(
+    asymSnap,
+    { ...cfg.initialPolicy, crawlingPegRatePct: 1.0, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(calmTurn.nextBaseSnapshot.nominalAnchor?.bandFloorFx, 904.5);
+  assert.equal(calmTurn.nextBaseSnapshot.nominalAnchor?.bandCeilingFx, 1144);
+  assert.equal(calmTurn.informativeBandRateHikeTna, 0);
+
+  // Pierce ceiling in Informative Band mode -> 0 USD sold + +15 pp TNA hike
+  const stressedInformative = sanitizeSnapshot({
+    ...asymSnap,
+    policyRateTna: 60,
+    nominalAnchor: {
+      ...asymSnap.nominalAnchor!,
+      bandFloorFx: 850,
+      bandCeilingFx: 1015,
+      bandCeilingCrawlingPct: 1.0,
+      bandDefenseMode: 'informative-band',
+    },
+  });
+  const piercedTurn = calculateBaseTurn(
+    stressedInformative,
+    { ...cfg.initialPolicy, policyRateTna: 60, activeRepoRateTna: 75, crawlingPegRatePct: 8.0, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(piercedTurn.fxBandCeilingDefenseUsdM, 0);
+  assert.equal(piercedTurn.informativeBandRateHikeTna, 15);
+  assert.equal(piercedTurn.nextBaseSnapshot.policyRateTna, 75);
+});
+
+test('Conditional FX Purchases only trigger when fxGap < 15% and officialFx is in lower band third', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const baseBand = sanitizeSnapshot({
+    ...cfg.initialState,
+    officialFx: 920,
+    fxGap: 8.0,
+    nominalAnchor: {
+      ...createInitialNominalAnchorState('fx-bands', { ...cfg.initialState, officialFx: 1000 }),
+      bandFloorFx: 900,
+      bandCeilingFx: 1200, // lower third threshold = 1000
+    },
+  });
+
+  const condPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    conditionalBuyEnabled: true,
+    conditionalBuyQuotaUsdM: 500,
+    fxInterventionUsdM: 0,
+    statement: '',
+  };
+
+  // Triggered when gap < 15 and FX <= 1000
+  const statusOk = computeConditionalFxBuyStatus(baseBand, condPolicy);
+  assert.equal(statusOk.triggered, true);
+  assert.equal(statusOk.executedUsdM, 500);
+
+  const turnTriggered = calculateBaseTurn(
+    baseBand,
+    condPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(turnTriggered.conditionalBuyTriggered, true);
+  assert.equal(turnTriggered.conditionalBuyExecutedUsdM, 500);
+
+  // Blocked when fxGap >= 15
+  const highGapSnap = sanitizeSnapshot({ ...baseBand, fxGap: 18.0 });
+  assert.equal(computeConditionalFxBuyStatus(highGapSnap, condPolicy).triggered, false);
+
+  // Blocked when FX is above lower third (> 1000)
+  const upperBandSnap = sanitizeSnapshot({ ...baseBand, officialFx: 1080 });
+  assert.equal(computeConditionalFxBuyStatus(upperBandSnap, condPolicy).triggered, false);
+
+  const turnBlocked = calculateBaseTurn(
+    upperBandSnap,
+    condPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(turnBlocked.conditionalBuyTriggered, false);
+  assert.equal(turnBlocked.conditionalBuyExecutedUsdM, 0);
+  assert.ok(
+    turnTriggered.nextBaseSnapshot.netReservesUsdM > turnBlocked.nextBaseSnapshot.netReservesUsdM,
+    'Triggered conditional FX purchase must accumulate more net reserves'
+  );
+});
+
+test('Export Blend Schemes (80/20, 70/30, 50/50) and PGNM Bank Cap liquidation work proportionally', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const baseSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    pgnmLimitPct: 30,
+    netReservesUsdM: 5000,
+    fxGap: 35,
+  });
+
+  const baseTurn = calculateBaseTurn(
+    baseSnap,
+    { ...cfg.initialPolicy, exportBlendScheme: '100-0', pgnmLimitPct: 30, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const blend8020Turn = calculateBaseTurn(
+    baseSnap,
+    { ...cfg.initialPolicy, exportBlendScheme: '80-20', pgnmLimitPct: 30, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const blend5050Turn = calculateBaseTurn(
+    baseSnap,
+    { ...cfg.initialPolicy, exportBlendScheme: '50-50', pgnmLimitPct: 30, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+
+  assert.equal(blend8020Turn.blendReserveDeltaUsdM, 380);
+  assert.equal(blend5050Turn.blendReserveDeltaUsdM, -180);
+  assert.ok(blend8020Turn.nextBaseSnapshot.netReservesUsdM > baseTurn.nextBaseSnapshot.netReservesUsdM);
+  assert.ok(blend5050Turn.nextBaseSnapshot.fxGap < blend8020Turn.nextBaseSnapshot.fxGap);
+
+  // PGNM reduction from 30% -> 10% forces +700M liquidation into net reserves with Banks tension
+  const pgnmCutTurn = calculateBaseTurn(
+    baseSnap,
+    { ...cfg.initialPolicy, exportBlendScheme: '100-0', pgnmLimitPct: 10, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(pgnmCutTurn.pgnmLiquidationUsdM, 700);
+  assert.ok(pgnmCutTurn.nextBaseSnapshot.netReservesUsdM >= baseTurn.nextBaseSnapshot.netReservesUsdM + 680);
+  assert.ok(pgnmCutTurn.nextBaseSnapshot.sectors.banks < baseTurn.nextBaseSnapshot.sectors.banks);
+});
+
+test('Intramonth LELINK auctions and Open Market Operations (OMA) regulate liquidity and Country Risk outside quarterly swap', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const startSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    monetaryBaseTrn: 18.0,
+    fxGap: 32.0,
+    maturityWall: {
+      ...createInitialMaturityWall(cfg.initialState.remuneratedLiabilitiesTrn),
+      lastSwapMonth: cfg.initialState.month, // quarterly swap on cooldown
+    },
+  });
+
+  // LELINK works immediately even while quarterly swap is on cooldown
+  const lelinkRes = executeLelinkAuction(startSnap, 1.5);
+  assert.equal(lelinkRes.executed, true);
+  assert.equal(lelinkRes.absorbedTrn, 1.5);
+  assert.equal(lelinkRes.updatedSnapshot.monetaryBaseTrn, 16.5);
+  assert.equal(lelinkRes.updatedSnapshot.maturityWall?.indexedType, 'dollar-linked');
+  assert.ok(lelinkRes.updatedSnapshot.maturityWall!.indexedLongTermDebtTrn >= 1.5);
+  assert.ok(lelinkRes.updatedSnapshot.fxGap < startSnap.fxGap);
+  assert.equal(lelinkRes.updatedSnapshot.netReservesUsdM, startSnap.netReservesUsdM);
+
+  // OMA Buy Bonds injects liquidity and compresses Country Risk
+  const omaBuy = executeOpenMarketOperation(startSnap, 'buy-bonds', 0.8);
+  assert.equal(omaBuy.executed, true);
+  assert.equal(omaBuy.updatedSnapshot.monetaryBaseTrn, 18.8);
+  assert.ok(
+    omaBuy.updatedSnapshot.capitalMarkets!.countryRiskBps < startSnap.capitalMarkets!.countryRiskBps
+  );
+
+  // OMA Sell Bonds absorbs liquidity and lowers FX gap
+  const omaSell = executeOpenMarketOperation(startSnap, 'sell-bonds', 0.8);
+  assert.equal(omaSell.executed, true);
+  assert.equal(omaSell.updatedSnapshot.monetaryBaseTrn, 17.2);
+  assert.ok(omaSell.updatedSnapshot.fxGap < startSnap.fxGap);
+});
+
+test('Differentiated Encajes, Treasury Bond Integration, and Productive Credit Quota mitigate recession & BCRA liabilities', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const start = sanitizeSnapshot(cfg.initialState);
+
+  const encajeRes = resolveDifferentiatedEncajeMetrics(
+    {
+      reserveRequirementPct: start.reserveRequirementPct,
+      encajePesoSightPct: 42,
+      encajePesoTermPct: 24,
+      encajeUsdPct: 28,
+      termEncajeBondIntegrationPct: 30,
+      productiveCreditQuotaPct: 10,
+    },
+    start
+  );
+  assert.ok(encajeRes.compositeEncajePct >= 20 && encajeRes.compositeEncajePct <= 45);
+  assert.ok(encajeRes.effectiveLiquidityEncajePct < encajeRes.compositeEncajePct);
+  assert.ok(encajeRes.activityReliefRatio > 0);
+
+  // Bond integration shrinks remunerated liabilities vs 0% bond integration under identical policy rate
+  const tightBasePolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 110,
+    activeRepoRateTna: 125,
+    encajePesoSightPct: 40,
+    encajePesoTermPct: 26,
+    encajeUsdPct: 25,
+    termEncajeBondIntegrationPct: 0,
+    productiveCreditQuotaPct: 0,
+    statement: '',
+  };
+  const noReliefTurn = calculateBaseTurn(
+    start,
+    tightBasePolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const bondAndCreditTurn = calculateBaseTurn(
+    start,
+    {
+      ...tightBasePolicy,
+      termEncajeBondIntegrationPct: 35,
+      productiveCreditQuotaPct: 15,
+    },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+
+  assert.ok(
+    bondAndCreditTurn.nextBaseSnapshot.remuneratedLiabilitiesTrn < noReliefTurn.nextBaseSnapshot.remuneratedLiabilitiesTrn,
+    'Term encaje Treasury bond integration must shrink BCRA remunerated liabilities'
+  );
+  assert.ok(
+    bondAndCreditTurn.nextBaseSnapshot.activityIndex > noReliefTurn.nextBaseSnapshot.activityIndex,
+    'Productive credit / PyME quota must cushion economic activity under high policy rates'
+  );
+});
+
+test('FX Circuit Breaker (±2,5%) activates on sharp intramonth FX gap spike and caps reserve defense at <= USD 250M', () => {
+  const cfg = SCENARIOS['atraso-elecciones'];
+  const stressedStart = sanitizeSnapshot({
+    ...cfg.initialState,
+    netReservesUsdM: 4500,
+    fxGap: 35.0,
+    credibility: 38,
+  });
+  const looseFiscalPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 30,
+    activeRepoRateTna: 40,
+    treasuryAssistance: true,
+    fxInterventionUsdM: 0,
+    fxCircuitBreakerEnabled: false,
+    statement: '',
+  };
+
+  const withoutBreaker = calculateBaseTurn(
+    stressedStart,
+    looseFiscalPolicy,
+    { ...cfg.initialShock, title: 'Shock FX', fxGapPressure: 6.5 },
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const withBreaker = calculateBaseTurn(
+    stressedStart,
+    { ...looseFiscalPolicy, fxCircuitBreakerEnabled: true },
+    { ...cfg.initialShock, title: 'Shock FX', fxGapPressure: 6.5 },
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+
+  assert.equal(withoutBreaker.circuitBreakerTriggered ?? false, false);
+  assert.equal(withBreaker.circuitBreakerTriggered, true);
+  assert.ok((withBreaker.circuitBreakerEvent ?? '').includes('Circuit Breaker'));
+  assert.ok(
+    withBreaker.nextBaseSnapshot.fxGap < withoutBreaker.nextBaseSnapshot.fxGap,
+    'FX Circuit Breaker must dampen sharp intramonth FX gap jumps'
+  );
+  const reserveDelta = withoutBreaker.nextBaseSnapshot.netReservesUsdM - withBreaker.nextBaseSnapshot.netReservesUsdM;
+  assert.ok(reserveDelta > 0 && reserveDelta <= 260, `Expected bounded reserve cost <= 250M (+fx slippage), got ${reserveDelta}M`);
+});
+
+test('Cepo Stock Restriction vs BOPREAL: premature lift with high backlog drains reserves; BOPREAL settles stock and absorbs Base', () => {
+  const cfg = SCENARIOS['atraso-elecciones'];
+  const backlogSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    netReservesUsdM: 6000,
+    monetaryBaseTrn: 16.0,
+    commercialDebtStockUsdB: 32.0,
+    boprealLiabilityUsdM: 0,
+    cepoStockDebtRestriction: true,
+  });
+
+  // Lifting stock restriction prematurely when backlog > USD 8B drains reserves & widens gap
+  const keptStockTurn = calculateBaseTurn(
+    backlogSnap,
+    { ...cfg.initialPolicy, cepoStockDebtRestriction: true, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const prematureLiftTurn = calculateBaseTurn(
+    backlogSnap,
+    { ...cfg.initialPolicy, cepoStockDebtRestriction: false, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(prematureLiftTurn.stockCepoReservesDrainUsdM, -840);
+  assert.ok((prematureLiftTurn.stockCepoGapShockPp ?? 0) >= 8.0);
+  assert.ok(
+    prematureLiftTurn.nextBaseSnapshot.netReservesUsdM < keptStockTurn.nextBaseSnapshot.netReservesUsdM - 800,
+    'Releasing accumulated dividend/commercial debt stock >8B without BOPREAL must trigger heavy reserve drain'
+  );
+  assert.ok(
+    prematureLiftTurn.nextBaseSnapshot.fxGap > keptStockTurn.nextBaseSnapshot.fxGap + 5,
+    'Premature stock cepo release must widen FX gap'
+  );
+
+  // Issuing BOPREAL reduces commercialDebtStockUsdB, absorbs pesos from monetaryBaseTrn, and increases boprealLiabilityUsdM
+  const bopreal1 = executeBoprealAuction(backlogSnap, 3000);
+  assert.equal(bopreal1.executed, true);
+  assert.equal(bopreal1.settledUsdM, 3000);
+  assert.equal(bopreal1.updatedSnapshot.commercialDebtStockUsdB, 29.0);
+  assert.equal(bopreal1.updatedSnapshot.boprealLiabilityUsdM, 3000);
+  assert.ok(bopreal1.updatedSnapshot.monetaryBaseTrn < backlogSnap.monetaryBaseTrn);
+  assert.ok(bopreal1.updatedSnapshot.fxGap < backlogSnap.fxGap);
+});
+
+test('Swap / Repo Tranches and BCRA Real Solvency accounting integrate into Gross Reserves, Rating, and Balance', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const highCredSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    netReservesUsdM: 4500,
+    credibility: 72,
+    activeSwapsUsdM: 1500,
+    activeSwapTranches: [],
+  });
+
+  // Activate PBOC tranche (+2500M -> 4000M swaps total)
+  const pbocOn = toggleSwapTranche(highCredSnap, 'pboc-tranche-1', 'activate');
+  assert.equal(pbocOn.executed, true);
+  assert.equal(pbocOn.updatedSnapshot.activeSwapsUsdM, 4000);
+  assert.equal(pbocOn.updatedSnapshot.grossReservesUsdM, (highCredSnap.grossReservesUsdM ?? 0) + 2500);
+  assert.deepEqual(pbocOn.updatedSnapshot.activeSwapTranches, ['pboc-tranche-1']);
+
+  // Low credibility blocks BIS repo activation (credibilityMin = 45)
+  const lowCredSnap = sanitizeSnapshot({ ...highCredSnap, credibility: 25 });
+  const blockedBis = toggleSwapTranche(lowCredSnap, 'bis-repo-line', 'activate');
+  assert.equal(blockedBis.executed, false);
+
+  // Repay PBOC tranche restores swaps back down
+  const pbocOff = toggleSwapTranche(pbocOn.updatedSnapshot, 'pboc-tranche-1', 'repay');
+  assert.equal(pbocOff.executed, true);
+  assert.equal(pbocOff.updatedSnapshot.activeSwapsUsdM, 1500);
+  assert.deepEqual(pbocOff.updatedSnapshot.activeSwapTranches, []);
+
+  // Real Solvency calculation reflects Letras Intransferibles (25%), monetary liabilities, ROFEX, BOPREAL, and Swaps
+  const cleanSolvency = computeBcraRealSolvency(highCredSnap, []);
+  const leveragedSolvency = computeBcraRealSolvency(
+    {
+      ...pbocOn.updatedSnapshot,
+      boprealLiabilityUsdM: 6000,
+    },
+    [
+      {
+        id: 'rofex-1',
+        issuedMonth: 1,
+        maturityMonth: 3,
+        level: 'high',
+        notionalUsdM: 3000,
+        strikeFx: 1000,
+      },
+    ]
+  );
+  assert.equal(cleanSolvency.letrasRecoverableUsdM, Math.round(cleanSolvency.letrasIntransferiblesUsdM * 0.25));
+  assert.ok(leveragedSolvency.futuresExposureUsdM > 0);
+  assert.equal(leveragedSolvency.boprealLiabilityUsdM, 6000);
+  assert.ok(
+    leveragedSolvency.solvencyRatioPct < cleanSolvency.solvencyRatioPct,
+    'Adding Swap liabilities, BOPREAL, and ROFEX exposure must lower real solvency ratio'
+  );
+
+  // Semestral Credit Rating rewards high real solvency and penalizes acute insolvency
+  const baseRating = createInitialCreditRating(highCredSnap);
+  const strongRating = evaluateSemestralCreditRating(baseRating, {
+    month: 6,
+    dateLabel: 'Jun 2027',
+    netReservesUsdM: 5000,
+    monthlyInflation: 2.0,
+    fxGap: 8,
+    credibility: 70,
+    realSolvencyRatioPct: 78,
+  });
+  const weakRating = evaluateSemestralCreditRating(baseRating, {
+    month: 6,
+    dateLabel: 'Jun 2027',
+    netReservesUsdM: 5000,
+    monthlyInflation: 2.0,
+    fxGap: 8,
+    credibility: 70,
+    realSolvencyRatioPct: 12,
+  });
+  assert.ok(
+    strongRating.report.compositeScore > weakRating.report.compositeScore,
+    `Expected higher semestral rating score with 78% solvency (${strongRating.report.compositeScore}) vs 12% (${weakRating.report.compositeScore})`
+  );
+
+  // Structured tooltips exist for all new precision controls
+  for (const key of [
+    'differentiatedEncajes',
+    'productiveCreditQuota',
+    'fxCircuitBreaker',
+    'cepoStockDebt',
+    'boprealBond',
+    'swapTranches',
+    'realSolvency',
+    'marketMemory',
+    'seasonalCycle',
+    'legislativeDefense',
+    'presidentTraits',
+    'shortChallenges',
+  ] as const) {
+    assert.ok(MACRO_TOOLTIPS[key].definition.length > 20, `Tooltip ${key} must have detailed definition`);
+  }
+});
+
+test('Phase 2 · Market Memory: 4+ consistent positive-real-rate turns anchor expectations while anchor switching raises distrust premium', () => {
+  let mem = createInitialMarketMemory('inflation-targeting');
+  assert.equal(mem.consistencyStreak, 0);
+  assert.equal(mem.anchoringDiscountFactor, 0);
+  assert.equal(mem.statusLabel, 'Neutral');
+
+  // Build 5 consecutive compliant positive-real-rate turns
+  for (let i = 0; i < 5; i++) {
+    mem = evaluateNextMarketMemory(mem, {
+      realRatePositive: true,
+      anchorCompliant: true,
+      anchorSwitched: false,
+      treasuryPrinted: false,
+      leakInconsistent: false,
+      nextAnchorRegime: 'inflation-targeting',
+    });
+  }
+  assert.equal(mem.consistencyStreak, 5);
+  assert.ok(mem.anchoringDiscountFactor > 0.1, `Expected anchoring discount > 0.1, got ${mem.anchoringDiscountFactor}`);
+  assert.equal(mem.statusLabel, 'Expectativas Ancladas');
+
+  // Anchor switch + Treasury printing resets streak and triggers Distrust Premium
+  const distrustMem = evaluateNextMarketMemory(mem, {
+    realRatePositive: false,
+    anchorCompliant: false,
+    anchorSwitched: true,
+    treasuryPrinted: true,
+    leakInconsistent: false,
+    nextAnchorRegime: 'fx-bands',
+  });
+  assert.equal(distrustMem.consistencyStreak, 0);
+  assert.equal(distrustMem.anchoringDiscountFactor, 0);
+  assert.equal(distrustMem.statusLabel, 'Prima de Desconfianza');
+  assert.ok(distrustMem.distrustPremiumTna >= 6, `Expected high TNA distrust premium, got ${distrustMem.distrustPremiumTna}`);
+  assert.ok(distrustMem.distrustGapPressurePp >= 2);
+
+  // Verify calculateBaseTurn lowers inflation pass-through / inertia with anchored memory vs distrust
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const policy: PolicyDecision = { ...cfg.initialPolicy, policyRateTna: 75, treasuryAssistance: false, statement: '' };
+  const anchoredSnap = sanitizeSnapshot({ ...cfg.initialState, marketMemory: mem });
+  const distrustSnap = sanitizeSnapshot({ ...cfg.initialState, marketMemory: distrustMem });
+
+  const anchoredAuction = calculateSterilizationAuctionMetrics(anchoredSnap, policy);
+  const distrustAuction = calculateSterilizationAuctionMetrics(distrustSnap, policy);
+  assert.ok(
+    distrustAuction.effectiveLetrasTna > anchoredAuction.effectiveLetrasTna,
+    'Distrust premium must raise Letras auction TNA cost'
+  );
+
+  const anchoredTurn = calculateBaseTurn(anchoredSnap, policy, cfg.initialShock, defaultContext(cfg.trailingMonthlyInflations));
+  const distrustTurn = calculateBaseTurn(distrustSnap, policy, cfg.initialShock, defaultContext(cfg.trailingMonthlyInflations));
+  assert.ok(
+    anchoredTurn.nextBaseSnapshot.monthlyInflation < distrustTurn.nextBaseSnapshot.monthlyInflation,
+    `Anchored market memory must produce lower inflation (${anchoredTurn.nextBaseSnapshot.monthlyInflation}%) than distrust (${distrustTurn.nextBaseSnapshot.monthlyInflation}%)`
+  );
+  assert.ok(
+    anchoredTurn.nextBaseSnapshot.fxGap < distrustTurn.nextBaseSnapshot.fxGap,
+    'Anchored market memory must result in lower FX gap than distrust'
+  );
+});
+
+test('Phase 2 · Argentine Seasonal Cycle: Cosecha Gruesa (Abr–Jun) boosts reserves while Invierno Energético (Jul–Sep) drains USD', () => {
+  const jan = getArgentineSeasonalCycle(1);
+  const may = getArgentineSeasonalCycle(5);
+  const aug = getArgentineSeasonalCycle(8);
+  const mayYear2 = getArgentineSeasonalCycle(17);
+
+  assert.equal(jan.id, 'neutral');
+  assert.equal(jan.reservesImpactUsdM, 0);
+  assert.equal(may.id, 'cosecha-gruesa');
+  assert.equal(may.reservesImpactUsdM, 480);
+  assert.equal(mayYear2.id, 'cosecha-gruesa');
+  assert.equal(aug.id, 'invierno-energetico');
+  assert.equal(aug.reservesImpactUsdM, -420);
+
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const policy: PolicyDecision = { ...cfg.initialPolicy, fxInterventionUsdM: 0, statement: '' };
+  const harvestSnap = sanitizeSnapshot({ ...cfg.initialState, month: 4 }); // May = nextMonth 5 (Cosecha Gruesa)
+  const winterSnap = sanitizeSnapshot({ ...cfg.initialState, month: 7 }); // Aug = nextMonth 8 (Invierno Energético)
+
+  const harvestTurn = calculateBaseTurn(harvestSnap, policy, cfg.initialShock, defaultContext(cfg.trailingMonthlyInflations));
+  const winterTurn = calculateBaseTurn(winterSnap, policy, cfg.initialShock, defaultContext(cfg.trailingMonthlyInflations));
+
+  assert.ok(
+    harvestTurn.nextBaseSnapshot.netReservesUsdM > winterTurn.nextBaseSnapshot.netReservesUsdM + 700,
+    `Cosecha Gruesa (${harvestTurn.nextBaseSnapshot.netReservesUsdM}M) must strongly outperform Invierno Energético (${winterTurn.nextBaseSnapshot.netReservesUsdM}M)`
+  );
+  assert.ok(
+    harvestTurn.nextBaseSnapshot.sectors.exporters > winterTurn.nextBaseSnapshot.sectors.exporters,
+    'Cosecha Gruesa must boost Exporters relation vs Invierno Energético'
+  );
+});
+
+test('Phase 2 · Legislative Agenda & Charter Defense: resolves 3 defense strategies and penalizes ignored pending bills', () => {
+  const cfg = SCENARIOS['atraso-elecciones'];
+  const bill = createLegislativeAgendaEvent('treasury-advances-cap', 6);
+  const snapWithBill = sanitizeSnapshot({
+    ...cfg.initialState,
+    month: 6,
+    credibility: 60,
+    activeLegislativeBill: bill,
+  });
+
+  // 1. Negotiate with Chambers -> blocks bill, +4 credibility, +3 banks, +2 exporters, logs milestone
+  const neg = resolveLegislativeAgendaEvent(snapWithBill, 'negotiate-chambers');
+  assert.equal(neg.updatedSnapshot.activeLegislativeBill?.status, 'blocked');
+  assert.equal(neg.updatedSnapshot.credibility, 64);
+  assert.equal(neg.updatedSnapshot.sectors.banks, snapWithBill.sectors.banks + 3);
+  assert.ok(neg.milestone !== null);
+
+  // 2. Technical Pronouncement -> blocks bill, +5 credibility
+  const tech = resolveLegislativeAgendaEvent(snapWithBill, 'technical-pronouncement');
+  assert.equal(tech.updatedSnapshot.activeLegislativeBill?.status, 'blocked');
+  assert.equal(tech.updatedSnapshot.credibility, 65);
+
+  // 3. Compromise -> compromised status, +6 Economy Ministry, -3 credibility, +1.8 pp FX gap
+  const comp = resolveLegislativeAgendaEvent(snapWithBill, 'concede-compromise');
+  assert.equal(comp.updatedSnapshot.activeLegislativeBill?.status, 'compromised');
+  assert.equal(comp.updatedSnapshot.credibility, 57);
+  assert.equal(comp.updatedSnapshot.sectors.economyMinistry, snapWithBill.sectors.economyMinistry + 6);
+  assert.ok(comp.updatedSnapshot.fxGap > snapWithBill.fxGap + 1.5);
+
+  // 4. Deterministic RNG trigger
+  const triggered = maybeTriggerLegislativeAgenda(6, sanitizeSnapshot({ ...cfg.initialState, month: 5 }), {
+    legislativeRandomFn: () => 0.05,
+  });
+  assert.ok(triggered !== null && triggered.status === 'pending');
+
+  // 5. Ignoring a pending bill when executing a turn auto-enacts it with credibility & gap penalties
+  const policy: PolicyDecision = { ...cfg.initialPolicy, statement: '' };
+  const defendedTurn = calculateBaseTurn(
+    neg.updatedSnapshot,
+    policy,
+    cfg.initialShock,
+    { ...defaultContext(cfg.trailingMonthlyInflations), disableRandomLegislativeBills: true }
+  );
+  const ignoredTurn = calculateBaseTurn(
+    snapWithBill,
+    policy,
+    cfg.initialShock,
+    { ...defaultContext(cfg.trailingMonthlyInflations), disableRandomLegislativeBills: true }
+  );
+  assert.ok(ignoredTurn.legislativeEvent && ignoredTurn.legislativeEvent.includes('Sanción'));
+  assert.ok(
+    ignoredTurn.nextBaseSnapshot.credibility < defendedTurn.nextBaseSnapshot.credibility - 8,
+    'Ignoring pending legislative bill must cost credibility vs defending it'
+  );
+  assert.ok(
+    ignoredTurn.nextBaseSnapshot.fxGap > defendedTurn.nextBaseSnapshot.fxGap + 3,
+    'Auto-enacted legislative bill must widen FX gap'
+  );
+});
+
+test('Phase 2 · Dynamic President Trait Tree: unlocks Nivel I at 3 turns, Nivel II at 6 turns, and applies modifiers', () => {
+  let tree = createInitialPresidentTraitTree();
+  assert.equal(tree.dominantTraitId, null);
+
+  for (let i = 0; i < 3; i++) {
+    tree = evolvePresidentTraitTree(tree, {
+      realRatePositive: true,
+      treasuryAssistance: false,
+      activityIndex: 96,
+      productiveCreditQuotaPct: 0,
+      isUnifiedFloat: false,
+      fxGap: 25,
+      reservesDeltaUsdM: 100,
+    });
+  }
+  const hawkLv1 = tree.traits.find((t) => t.id === 'monetary-hawk');
+  assert.equal(hawkLv1?.level, 1);
+  assert.equal(tree.dominantTraitId, 'monetary-hawk');
+  assert.equal(getActiveTraitModifiers(tree).credibilityBonusPts, 1);
+
+  for (let i = 0; i < 3; i++) {
+    tree = evolvePresidentTraitTree(tree, {
+      realRatePositive: true,
+      treasuryAssistance: false,
+      activityIndex: 99,
+      productiveCreditQuotaPct: 10,
+      isUnifiedFloat: true,
+      fxGap: 4,
+      reservesDeltaUsdM: 350,
+    });
+  }
+  const hawkLv2 = tree.traits.find((t) => t.id === 'monetary-hawk');
+  const devLv1 = tree.traits.find((t) => t.id === 'pragmatic-developer');
+  const fxLv1 = tree.traits.find((t) => t.id === 'fx-architect');
+  assert.equal(hawkLv2?.level, 2);
+  assert.equal(devLv1?.level, 1);
+  assert.equal(fxLv1?.level, 1);
+
+  const mods = getActiveTraitModifiers(tree);
+  assert.equal(mods.credibilityBonusPts, 2);
+  assert.equal(mods.auctionPremiumDiscountPct, 0.15);
+  assert.equal(mods.activityReliefRatio, 0.18);
+  assert.equal(mods.reservesBonusUsdM, 120);
+});
+
+test('Phase 2 · Short 12-Turn Tactical Challenges: catalog, victory targets, score scaling, and storage round-trip', () => {
+  assert.equal(SHORT_CHALLENGE_LIST.length, 3);
+  assert.equal(isShortChallengeId('short-unify-no-reserves'), true);
+  assert.equal(isShortChallengeId('herencia-critica'), false);
+
+  const unifyCfg = createShortChallengeScenario('short-unify-no-reserves', 'monetary-hawk');
+  assert.equal(unifyCfg.mandateLengthMonths, 12);
+  assert.equal(unifyCfg.initialState.mandateLengthMonths, 12);
+  assert.equal(unifyCfg.initialState.mandateStartMonth, 1);
+
+  // At month 13 (after 12 turns), must still hold 0/3 cepo layers to win short-unify-no-reserves
+  const failCepo = evaluateMandateStatus(
+    {
+      ...unifyCfg.initialState,
+      month: 13,
+      monthlyInflation: 2.1,
+      netReservesUsdM: 1200,
+      activityIndex: 94.5,
+      cepoLayers: { importQuotas: true, financialDollarIntervention: false, retailSavingsRestriction: false },
+    },
+    [],
+    'standard',
+    'short-unify-no-reserves'
+  );
+  assert.equal(failCepo.outcome, 'term-completed-partial');
+  assert.equal(failCepo.targets.extraMet, false);
+
+  const winUnify = evaluateMandateStatus(
+    {
+      ...unifyCfg.initialState,
+      month: 13,
+      monthlyInflation: 2.1,
+      netReservesUsdM: 1200,
+      activityIndex: 94.5,
+      cepoLayers: { importQuotas: false, financialDollarIntervention: false, retailSavingsRestriction: false },
+    },
+    [],
+    'standard',
+    'short-unify-no-reserves'
+  );
+  assert.equal(winUnify.outcome, 'victory');
+  assert.equal(winUnify.targets.extraMet, true);
+
+  // Pre-election 12-turn challenge runs Months 13..24 (ends at month 25)
+  const preElecCfg = SHORT_CHALLENGE_CATALOG['short-preelection-plan'];
+  assert.equal(preElecCfg.initialState.month, 13);
+  const ongoingM24 = evaluateMandateStatus(
+    { ...preElecCfg.initialState, month: 24 },
+    [],
+    'standard',
+    'short-preelection-plan'
+  );
+  assert.equal(ongoingM24.outcome, 'ongoing');
+
+  const winPreElec = evaluateMandateStatus(
+    {
+      ...preElecCfg.initialState,
+      month: 25,
+      monthlyInflation: 2.2,
+      netReservesUsdM: 1600,
+      activityIndex: 98.4,
+      credibility: 62,
+    },
+    [],
+    'standard',
+    'short-preelection-plan'
+  );
+  assert.equal(winPreElec.outcome, 'victory');
+
+  // Score calculation scales cleanly to 12-turn mandates (achieves full duration bonus at 12 turns)
+  const shortScore = calculateMandateScore(
+    unifyCfg.initialState,
+    {
+      ...unifyCfg.initialState,
+      month: 13,
+      monthlyInflation: 2.0,
+      netReservesUsdM: 1500,
+      activityIndex: 95,
+      fxGap: 4.5,
+      credibility: 75,
+      mandateLengthMonths: 12,
+    },
+    12,
+    winUnify
+  );
+  assert.ok(shortScore >= 800, `Expected high score >= 800 on 12-turn victory, got ${shortScore}`);
+
+  // Storage round-trip works for short challenge IDs
+  const mem = new Map<string, string>();
+  const adapter: StorageAdapter = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => {
+      mem.set(k, v);
+    },
+    removeItem: (k) => {
+      mem.delete(k);
+    },
+  };
+  const saved = saveMandateSession(
+    {
+      runId: 'short-run-1',
+      scenarioId: 'short-drought-high-fed',
+      scenarioConfig: getScenarioConfigById('short-drought-high-fed'),
+      gameMode: 'standard',
+      competitiveSeed: 'AMIGOS-12',
+      history: [...unifyCfg.preMandateHistory, unifyCfg.initialState],
+      trailingInflations: unifyCfg.trailingMonthlyInflations,
+      unsterilizedLagQueueTrn: [],
+      activeRofexContracts: [],
+      activeAgreement: null,
+      pendingAuction: null,
+      resolvedAuctionMonths: [],
+      latestAuctionNotice: null,
+      currentShock: unifyCfg.initialShock,
+      sectorMessages: unifyCfg.initialSectorMessages,
+      advisorTip: unifyCfg.initialAdvisorTip,
+      policy: { ...unifyCfg.initialPolicy, statement: '' },
+      turnLogs: [],
+    },
+    adapter
+  );
+  assert.equal(saved, true);
+  const loaded = loadMandateSession(adapter);
+  assert.equal(loaded?.scenarioId, 'short-drought-high-fed');
+  assert.equal(loaded?.competitiveSeed, 'AMIGOS-12');
+});
+
+
+
+
 
 
 

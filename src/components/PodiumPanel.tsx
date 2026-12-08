@@ -3,15 +3,18 @@ import {
   AlertTriangle,
   Briefcase,
   ChevronUp,
+  Handshake,
   Lightbulb,
   Loader2,
   Mic,
   Newspaper,
   Plus,
   RotateCcw,
+  Scale,
   Send,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Vote,
 } from 'lucide-react';
 import type {
@@ -22,6 +25,10 @@ import type {
   EconomicShock,
   EconomyMinisterState,
   ElectionOutcome,
+  LegislativeAgendaEvent,
+  LegislativeDefenseChoice,
+  MarketMemoryState,
+  PresidentTraitTreeState,
   PressRoomQuestion,
   SectorMessages,
   SectorRelations,
@@ -55,6 +62,18 @@ interface PodiumPanelProps {
   activeDenialCommitments?: CityLeakDenialCommitment[];
   lastLeakNotice?: string | null;
   onResolveCityLeak?: (choice: CityLeakChoice) => void;
+  activeLegislativeBill?: LegislativeAgendaEvent | null;
+  lastLegislativeNotice?: string | null;
+  onResolveLegislativeBill?: (choice: LegislativeDefenseChoice) => void;
+  presidentTraits?: PresidentTraitTreeState;
+  marketMemory?: MarketMemoryState;
+  livePreview?: {
+    endogenousEmissionTrn: number;
+    exAnteRealSpreadPp: number;
+    projectedItcrm: number;
+    effectiveTna: number;
+    fxBandCeilingDefenseUsdM?: number;
+  };
 }
 
 const STATEMENT_TEMPLATES = [
@@ -149,6 +168,12 @@ export function PodiumPanel({
   activeDenialCommitments = [],
   lastLeakNotice,
   onResolveCityLeak,
+  activeLegislativeBill,
+  lastLegislativeNotice,
+  onResolveLegislativeBill,
+  presidentTraits,
+  marketMemory,
+  livePreview,
 }: PodiumPanelProps) {
   const [optionalExpanded, setOptionalExpanded] = useState(false);
 
@@ -297,6 +322,99 @@ export function PodiumPanel({
           </section>
         )}
 
+        {/* 0b. Legislative Agenda & BCRA Charter Defense */}
+        {activeLegislativeBill && activeLegislativeBill.status === 'pending' && onResolveLegislativeBill && (
+          <section
+            aria-label="Agenda Legislativa y Defensa de la Carta Orgánica"
+            data-testid="legislative-agenda-card"
+            data-bill-type={activeLegislativeBill.type}
+            className="p-3 rounded-md bg-[#111524] border border-sky-500/60 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Scale className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                <MacroTooltip tooltipKey="legislativeDefense" preferredPlacement="left">
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wide text-sky-300 whitespace-nowrap">
+                    Agenda Legislativa
+                  </span>
+                </MacroTooltip>
+              </div>
+              <span className="text-[10px] font-mono text-amber-300 font-semibold whitespace-nowrap shrink-0">
+                Carta Orgánica
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] font-mono text-slate-400">
+                {activeLegislativeBill.sponsorLabel}
+              </div>
+              <h3 className="text-xs font-semibold text-slate-100 leading-snug">
+                {activeLegislativeBill.title}
+              </h3>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                {activeLegislativeBill.description}
+              </p>
+            </div>
+
+            <div className="px-2 py-1.5 rounded bg-[#0B0E14] border border-red-500/35 text-[10px] font-mono text-red-300">
+              Si avanza sin defensa: {activeLegislativeBill.impactIfEnactedSummary}
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5 pt-0.5">
+              <button
+                type="button"
+                disabled={disabled || isEvaluating}
+                data-testid="legislative-negotiate-btn"
+                onClick={() => onResolveLegislativeBill('negotiate-chambers')}
+                className="inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 text-left"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Handshake className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Negociar respaldo con Cámaras y Bancos</span>
+                </span>
+                <span className="font-mono text-[10px] text-sky-100 shrink-0">+4 Cred</span>
+              </button>
+              <button
+                type="button"
+                disabled={disabled || isEvaluating}
+                data-testid="legislative-technical-btn"
+                onClick={() => onResolveLegislativeBill('technical-pronouncement')}
+                className="inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#171E2C] hover:bg-[#222D42] border border-emerald-500/50 text-emerald-200 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 text-left"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Pronunciamiento técnico de autarquía</span>
+                </span>
+                <span className="font-mono text-[10px] text-emerald-300 shrink-0">+5 Cred</span>
+              </button>
+              <button
+                type="button"
+                disabled={disabled || isEvaluating}
+                data-testid="legislative-compromise-btn"
+                onClick={() => onResolveLegislativeBill('concede-compromise')}
+                className="inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#171E2C] hover:bg-[#222D42] border border-amber-500/45 text-amber-200 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50 text-left"
+              >
+                <span>Acuerdo político acotado (+6 Economía, -3 Cred.)</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Latest Legislative Resolution Notice */}
+        {lastLegislativeNotice && (!activeLegislativeBill || activeLegislativeBill.status !== 'pending') && (
+          <section
+            aria-label="Resolución de agenda legislativa"
+            data-testid="legislative-notice-card"
+            className={`p-2.5 rounded-md border text-[11px] leading-snug ${
+              lastLegislativeNotice.includes('Sanción') || lastLegislativeNotice.includes('enacted')
+                ? 'bg-red-950/45 border-red-500/60 text-red-100'
+                : 'bg-[#0E131D] border-sky-500/40 text-sky-100'
+            }`}
+          >
+            {lastLegislativeNotice}
+          </section>
+        )}
+
         {/* 1. Triángulo de Presión y Audiencias (Presiones Sectoriales) */}
         <section aria-label="Presiones Sectoriales" className="space-y-2.5">
           <div className="flex items-center justify-between text-[11px]">
@@ -414,6 +532,85 @@ export function PodiumPanel({
             />
           </div>
         </section>
+
+        {/* 1b. Dynamic President Trait Tree & Market Credibility Memory */}
+        {presidentTraits && (
+          <section
+            aria-label="Árbol de Rasgos Dinámico del Presidente"
+            data-testid="president-traits-panel"
+            className="space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <MacroTooltip tooltipKey="presidentTraits" preferredPlacement="left">
+                <h3 className="inline-flex items-center gap-1 font-display text-xs font-semibold text-slate-200">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                  <span>Rasgos Dinámicos</span>
+                </h3>
+              </MacroTooltip>
+              <span className="font-mono text-[10.5px] text-amber-300 truncate">
+                {presidentTraits.summaryLabel}
+              </span>
+            </div>
+
+            <div className="p-2.5 bg-[#0E131D] border border-[#222B3B] rounded-md space-y-2">
+              {presidentTraits.traits.map((trait) => {
+                const pct = Math.min(100, Math.round((trait.progressTurns / trait.nextLevelTurns) * 100));
+                const levelTone =
+                  trait.level === 2
+                    ? 'text-amber-300 border-amber-500/50 bg-amber-950/40'
+                    : trait.level === 1
+                      ? 'text-emerald-300 border-emerald-500/50 bg-emerald-950/35'
+                      : 'text-slate-400 border-[#283347] bg-[#141A26]';
+                const barFill =
+                  trait.tone === 'cyan'
+                    ? 'bg-sky-500'
+                    : trait.tone === 'emerald'
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-500';
+                return (
+                  <div
+                    key={trait.id}
+                    data-testid={`trait-row-${trait.id}`}
+                    data-trait-level={trait.level}
+                    className="space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                      <span className="font-medium text-slate-200 truncate">{trait.name}</span>
+                      <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
+                        <span className="text-[10px] text-slate-400">
+                          {trait.progressTurns}/{trait.nextLevelTurns}t
+                        </span>
+                        <span className={`px-1.5 py-0.5 rounded-xs border text-[9.5px] font-semibold ${levelTone}`}>
+                          {trait.level === 2 ? 'Nv.II' : trait.level === 1 ? 'Nv.I' : 'En curso'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="h-1 w-full bg-[#1C2434] rounded-xs overflow-hidden">
+                      <div className={`h-full transition-all duration-300 ${barFill}`} style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="text-[10px] text-slate-400 leading-snug">
+                      {trait.level > 0 ? (
+                        <span className="text-emerald-300/95">{trait.bonusSummary}</span>
+                      ) : (
+                        <span>{trait.criteriaSummary}</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {marketMemory && (
+                <div
+                  data-testid="podium-market-memory"
+                  className="pt-2 border-t border-[#1A2230] text-[10px] text-slate-400 leading-snug"
+                >
+                  <span className="font-mono font-semibold text-slate-300">Memoria de Mercado: </span>
+                  {marketMemory.summary}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* Cabinet Reshuffle High-Impact Notice */}
         {lastCabinetEvent && (
@@ -576,12 +773,18 @@ export function PodiumPanel({
                 latestTurn.agreementEvent ||
                 latestTurn.exportDollarEvent ||
                 latestTurn.leakEvent ||
+                latestTurn.legislativeEvent ||
                 latestTurn.usedLocalFallback ||
                 latestTurn.fastSilentTurn) && (
                 <div className="pt-1.5 border-t border-[#1A2230] space-y-1 text-[11px]">
                   {latestTurn.exportDollarEvent && (
                     <div className="text-emerald-300 font-mono text-[10px]">
                       {latestTurn.exportDollarEvent}
+                    </div>
+                  )}
+                  {latestTurn.legislativeEvent && (
+                    <div className="text-red-300 font-medium">
+                      {latestTurn.legislativeEvent}
                     </div>
                   )}
                   {latestTurn.leakEvent && (
@@ -791,7 +994,54 @@ export function PodiumPanel({
             </div>
           )}
 
-          <div className="mt-3 flex items-stretch gap-2">
+          {livePreview && (
+            <div
+              data-testid="live-turn-math-preview"
+              aria-label="Previsualización matemática al cierre del turno"
+              className="mt-3 px-2.5 py-2 rounded-md bg-[#0B0E14] border border-[#222B3B] grid grid-cols-3 gap-2 font-mono tabular-nums text-[10.5px]"
+            >
+              <div className="min-w-0">
+                <div className="text-[9.5px] text-slate-400 truncate">Emisión intereses</div>
+                <div
+                  data-testid="preview-endogenous-emission"
+                  className="font-semibold text-amber-300 whitespace-nowrap"
+                >
+                  ${formatNumber(livePreview.endogenousEmissionTrn, 2)} B
+                </div>
+              </div>
+              <div className="min-w-0 border-l border-[#1C2434] pl-2">
+                <div className="text-[9.5px] text-slate-400 truncate">Spread real ex-ante</div>
+                <div
+                  data-testid="preview-ex-ante-spread"
+                  className={`font-semibold whitespace-nowrap ${
+                    livePreview.exAnteRealSpreadPp >= 0 ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                >
+                  {livePreview.exAnteRealSpreadPp >= 0
+                    ? `+${formatNumber(livePreview.exAnteRealSpreadPp, 2)}`
+                    : formatNumber(livePreview.exAnteRealSpreadPp, 2)}{' '}
+                  pp
+                </div>
+              </div>
+              <div className="min-w-0 border-l border-[#1C2434] pl-2">
+                <div className="text-[9.5px] text-slate-400 truncate">ITCRM proyectado</div>
+                <div
+                  data-testid="preview-projected-itcrm"
+                  className={`font-semibold whitespace-nowrap ${
+                    livePreview.projectedItcrm < 80
+                      ? 'text-red-400'
+                      : livePreview.projectedItcrm > 120
+                        ? 'text-emerald-400'
+                        : 'text-slate-100'
+                  }`}
+                >
+                  {formatNumber(livePreview.projectedItcrm, 1)} pts
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-2.5 flex items-stretch gap-2">
             <MacroTooltip
               tooltipKey="resetControls"
               preferredPlacement="top"

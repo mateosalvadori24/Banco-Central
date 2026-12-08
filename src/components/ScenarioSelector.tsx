@@ -3,6 +3,7 @@ import {
   Anchor,
   ArrowRight,
   Check,
+  Dices,
   FileText,
   FlaskConical,
   History,
@@ -13,21 +14,29 @@ import {
   Shield,
   Trash2,
   Trophy,
+  X,
 } from 'lucide-react';
 import {
   applyPresidentArchetypeToSnapshot,
   createInitialCreditRating,
+  createShortChallengeScenario,
   DEFAULT_PRESIDENT_ARCHETYPE,
   DIFFICULTY_LIST,
   DIFFICULTY_PROFILES,
   generateScenarioByDifficulty,
+  hashSeedToUint32,
   NOMINAL_ANCHOR_META,
   PRESIDENT_ARCHETYPE_LIST,
   PRESIDENT_ARCHETYPES,
   PROBLEM_FOCUS_META,
   START_MODE_META,
 } from '../engine/macroEngine';
-import { SCENARIOS, TOTAL_MANDATE_MONTHS } from '../simulation/scenarios';
+import {
+  getScenarioConfigById,
+  SCENARIOS,
+  SHORT_CHALLENGE_LIST,
+  TOTAL_MANDATE_MONTHS,
+} from '../simulation/scenarios';
 import type { SavedMandateSession } from '../simulation/storage';
 import type {
   GameMode,
@@ -39,6 +48,7 @@ import type {
   ScenarioDifficultyId,
   ScenarioProblemFocus,
   ScenarioStartMode,
+  ShortChallengeId,
 } from '../simulation/types';
 import { formatFx, formatNumber, formatSignedDelta, formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
@@ -53,7 +63,8 @@ interface ScenarioSelectorProps {
     scenarioConfig: ScenarioConfig,
     mode: GameMode,
     anchor: NominalAnchorRegime,
-    archetype: PresidentArchetypeId
+    archetype: PresidentArchetypeId,
+    competitiveSeed?: string | null
   ) => void;
 }
 
@@ -130,6 +141,27 @@ function rollDistinctScenario(
   return rolled;
 }
 
+function normalizeSeedCode(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24);
+}
+
+function buildSeededScenario(
+  seedCode: string,
+  difficultyId: ScenarioDifficultyId,
+  focus: ScenarioProblemFocus,
+  startMode: ScenarioStartMode
+): ScenarioConfig {
+  return generateScenarioByDifficulty(difficultyId, {
+    focus,
+    startMode,
+    seed: hashSeedToUint32(`${seedCode}::${difficultyId}::${focus}::${startMode}`),
+  });
+}
+
 const FOCUS_ORDER: ScenarioProblemFocus[] = [
   'random',
   'inflation-crisis',
@@ -150,6 +182,10 @@ export function ScenarioSelector({
   const [activeTab, setActiveTab] = useState<'scenarios' | 'history'>('scenarios');
   const [confirmClear, setConfirmClear] = useState(false);
 
+  const [formatMode, setFormatMode] = useState<'campaign-48m' | 'short-12m'>('campaign-48m');
+  const [selectedShortChallengeId, setSelectedShortChallengeId] = useState<ShortChallengeId>(
+    'short-unify-no-reserves'
+  );
   const [selectedDifficulty, setSelectedDifficulty] =
     useState<ScenarioDifficultyId>('equilibrio-fragil');
   const [selectedFocus, setSelectedFocus] = useState<ScenarioProblemFocus>('random');
@@ -159,6 +195,7 @@ export function ScenarioSelector({
   const [selectedArchetype, setSelectedArchetype] = useState<PresidentArchetypeId>(
     DEFAULT_PRESIDENT_ARCHETYPE
   );
+  const [competitiveSeed, setCompetitiveSeed] = useState<string>('');
 
   const [previewScenario, setPreviewScenario] = useState<ScenarioConfig>(() =>
     generateScenarioByDifficulty('equilibrio-fragil', {
@@ -167,43 +204,88 @@ export function ScenarioSelector({
     })
   );
 
+  const normalizedSeed = normalizeSeedCode(competitiveSeed);
+
   const handleSelectDifficulty = (difficultyId: ScenarioDifficultyId) => {
     setSelectedDifficulty(difficultyId);
     setPreviewScenario((prev) =>
-      rollDistinctScenario(
-        difficultyId,
-        selectedFocus,
-        selectedStartMode,
-        prev.proceduralMeta?.dossierCode
-      )
+      normalizedSeed
+        ? buildSeededScenario(normalizedSeed, difficultyId, selectedFocus, selectedStartMode)
+        : rollDistinctScenario(
+            difficultyId,
+            selectedFocus,
+            selectedStartMode,
+            prev.proceduralMeta?.dossierCode
+          )
     );
   };
 
   const handleSelectFocus = (focus: ScenarioProblemFocus) => {
     setSelectedFocus(focus);
     setPreviewScenario((prev) =>
-      rollDistinctScenario(
-        selectedDifficulty,
-        focus,
-        selectedStartMode,
-        prev.proceduralMeta?.dossierCode
-      )
+      normalizedSeed
+        ? buildSeededScenario(normalizedSeed, selectedDifficulty, focus, selectedStartMode)
+        : rollDistinctScenario(
+            selectedDifficulty,
+            focus,
+            selectedStartMode,
+            prev.proceduralMeta?.dossierCode
+          )
     );
   };
 
   const handleSelectStartMode = (startMode: ScenarioStartMode) => {
     setSelectedStartMode(startMode);
     setPreviewScenario((prev) =>
+      normalizedSeed
+        ? buildSeededScenario(normalizedSeed, selectedDifficulty, selectedFocus, startMode)
+        : rollDistinctScenario(
+            selectedDifficulty,
+            selectedFocus,
+            startMode,
+            prev.proceduralMeta?.dossierCode
+          )
+    );
+  };
+
+  const handleSeedInputChange = (raw: string) => {
+    const upperSanitized = raw
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 24);
+    setCompetitiveSeed(upperSanitized);
+    if (upperSanitized.length > 0) {
+      setPreviewScenario(
+        buildSeededScenario(upperSanitized, selectedDifficulty, selectedFocus, selectedStartMode)
+      );
+    }
+  };
+
+  const handleGenerateCompetitiveSeed = () => {
+    const newCode = `BCRA-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    setCompetitiveSeed(newCode);
+    setPreviewScenario(
+      buildSeededScenario(newCode, selectedDifficulty, selectedFocus, selectedStartMode)
+    );
+  };
+
+  const handleClearCompetitiveSeed = () => {
+    setCompetitiveSeed('');
+    setPreviewScenario((prev) =>
       rollDistinctScenario(
         selectedDifficulty,
         selectedFocus,
-        startMode,
+        selectedStartMode,
         prev.proceduralMeta?.dossierCode
       )
     );
   };
 
   const handleReroll = () => {
+    if (normalizedSeed) {
+      handleGenerateCompetitiveSeed();
+      return;
+    }
     setPreviewScenario((prev) =>
       rollDistinctScenario(
         selectedDifficulty,
@@ -222,15 +304,27 @@ export function ScenarioSelector({
     ? savedSession.scenarioConfig?.name ??
       (savedSession.scenarioId in SCENARIOS
         ? SCENARIOS[savedSession.scenarioId as LegacyScenarioId].name
-        : savedSession.scenarioId)
+        : getScenarioConfigById(savedSession.scenarioId).name)
     : null;
+  const savedMandateMaxMonths =
+    savedSession?.scenarioConfig?.mandateLengthMonths ??
+    savedLatest?.mandateLengthMonths ??
+    TOTAL_MANDATE_MONTHS;
+  const savedStartMonth = savedSession?.scenarioConfig?.initialState.month ?? savedLatest?.mandateStartMonth ?? 1;
+  const savedTurnProgress = savedLatest
+    ? Math.min(savedMandateMaxMonths, Math.max(1, savedLatest.month - savedStartMonth + 1))
+    : 1;
   const topScore = mandateHistory.length > 0 ? mandateHistory[0].totalScore : null;
 
-  const baseInitial = previewScenario.initialState;
+  const isShortFormat = formatMode === 'short-12m';
+  const activeScenario = isShortFormat
+    ? getScenarioConfigById(selectedShortChallengeId)
+    : previewScenario;
+  const baseInitial = activeScenario.initialState;
   const s = applyPresidentArchetypeToSnapshot(baseInitial, selectedArchetype);
   const activeArchetypeSpec = PRESIDENT_ARCHETYPES[selectedArchetype];
-  const meta = previewScenario.proceduralMeta;
-  const vt = previewScenario.victoryTargets;
+  const meta = activeScenario.proceduralMeta;
+  const vt = activeScenario.victoryTargets;
   const rating = s.creditRating ?? createInitialCreditRating({ ...s, isProcedural: true });
   const realRateDiff = meta?.initialRealRateDiffPct ?? Number((s.policyRateTem - s.monthlyInflation).toFixed(2));
   const remRatioPct =
@@ -299,21 +393,23 @@ export function ScenarioSelector({
         </nav>
 
         <div className="hidden md:block text-xs text-slate-400 font-mono tabular-nums whitespace-nowrap shrink-0">
-          Mandato Constitucional · 48 Meses
+          {isShortFormat ? 'Desafío Táctico · 12 Turnos' : 'Mandato Constitucional · 48 Meses'}
         </div>
       </header>
 
       <main className="flex-1 max-w-[1320px] w-full mx-auto px-6 py-3 flex flex-col">
         {activeTab === 'scenarios' ? (
           <>
-            {/* Compact Hero Framing */}
-            <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-2 mb-3 pb-2.5 border-b border-[#1E2636]">
+            {/* Compact Hero Framing + Format Switcher (48m vs 12m) */}
+            <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3 pb-2.5 border-b border-[#1E2636]">
               <div className="max-w-2xl">
                 <div className="flex items-center gap-2 text-[11px] font-mono text-amber-400 mb-0.5">
                   <span>Terminal de Política Monetaria</span>
                   <span aria-hidden="true">·</span>
-                  <MacroTooltip tooltipKey="proceduralGenerator" preferredPlacement="bottom">
-                    <span className="text-slate-300">Generador Procedural de Herencia</span>
+                  <MacroTooltip tooltipKey={isShortFormat ? 'shortChallenges' : 'proceduralGenerator'} preferredPlacement="bottom">
+                    <span className="text-slate-300">
+                      {isShortFormat ? 'Desafíos Cortos de 12 Turnos' : 'Generador Procedural de Herencia'}
+                    </span>
                   </MacroTooltip>
                 </div>
                 <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-slate-50 leading-tight [text-wrap:balance]">
@@ -321,8 +417,45 @@ export function ScenarioSelector({
                 </h1>
               </div>
 
-              <div className="text-[11px] text-slate-400 font-mono shrink-0">
-                Destitución: IPC &gt; 30% · Reservas &lt; -USD 8.000M · Credibilidad 0%
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0">
+                <div
+                  role="group"
+                  aria-label="Formato de partida"
+                  className="inline-flex items-center gap-1 p-1 rounded-md bg-[#111621] border border-[#222B3B]"
+                >
+                  <button
+                    type="button"
+                    data-testid="mode-format-48m"
+                    aria-pressed={!isShortFormat}
+                    onClick={() => setFormatMode('campaign-48m')}
+                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      !isShortFormat
+                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-slate-100'
+                    }`}
+                  >
+                    Campaña (48 Meses)
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mode-format-12m"
+                    aria-pressed={isShortFormat}
+                    onClick={() => {
+                      setFormatMode('short-12m');
+                      setSelectedMode('standard');
+                    }}
+                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      isShortFormat
+                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-slate-100'
+                    }`}
+                  >
+                    Desafíos Rápidos (12 Turnos)
+                  </button>
+                </div>
+                <div className="text-[11px] text-slate-400 font-mono">
+                  Destitución: IPC &gt; 30% · Res. &lt; -8.000M
+                </div>
               </div>
             </section>
 
@@ -342,7 +475,9 @@ export function ScenarioSelector({
                   <div className="font-display text-sm font-semibold text-slate-100">
                     {savedSession.gameMode === 'sandbox'
                       ? `Mes ${savedLatest.month} · Sin límite (${savedLatest.dateLabel})`
-                      : `Mes ${Math.min(savedLatest.month, TOTAL_MANDATE_MONTHS)} de ${TOTAL_MANDATE_MONTHS} (${savedLatest.dateLabel})`}
+                      : savedMandateMaxMonths === 12
+                        ? `Turno ${savedTurnProgress} de 12 · Mes ${savedLatest.month} (${savedLatest.dateLabel})`
+                        : `Mes ${Math.min(savedLatest.month, TOTAL_MANDATE_MONTHS)} de ${TOTAL_MANDATE_MONTHS} (${savedLatest.dateLabel})`}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-300">
                     <span>IPC {formatNumber(savedLatest.monthlyInflation, 1)}%</span>
@@ -375,125 +510,179 @@ export function ScenarioSelector({
 
             {/* Main 2-Column Split: Configuration Workbench (Left) + Inheritance Diagnosis Dossier (Right) */}
             <div className="grid grid-cols-1 lg:grid-cols-[400px_minmax(0,1fr)] gap-5 items-start">
-              {/* LEFT COLUMN: Difficulty, Problem Focus, Start Timing, Nominal Anchor & Sandbox */}
+              {/* LEFT COLUMN: Campaign Procedural Workbench OR 12-Turn Challenges */}
               <aside
                 aria-label="Configuración del generador procedural"
                 className="space-y-3.5 bg-[#111621] border border-[#222B3B] rounded-lg p-4"
               >
-                {/* 1. Difficulty Tier Selector */}
-                <section aria-label="Nivel de dificultad">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <h2 className="font-display text-sm font-semibold text-slate-100">
-                      01. Nivel de Dificultad
-                    </h2>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      Rangos dinámicos
-                    </span>
-                  </div>
+                {isShortFormat ? (
+                  <section aria-label="Desafíos Tácticos de 12 Turnos">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <MacroTooltip tooltipKey="shortChallenges" preferredPlacement="right">
+                        <h2 className="font-display text-sm font-semibold text-slate-100">
+                          01. Desafíos Rápidos (12 Turnos)
+                        </h2>
+                      </MacroTooltip>
+                      <span className="text-[11px] font-mono text-amber-400">
+                        1 Año Táctico
+                      </span>
+                    </div>
 
-                  <div className="space-y-1.5" data-testid="difficulty-selector">
-                    {DIFFICULTY_LIST.map((diff, idx) => {
-                      const active = selectedDifficulty === diff.id;
-                      const accent = getDifficultyAccent(diff.id);
-                      return (
-                        <button
-                          key={diff.id}
-                          type="button"
-                          data-testid={`difficulty-btn-${diff.id}`}
-                          aria-pressed={active}
-                          onClick={() => handleSelectDifficulty(diff.id)}
-                          className={`w-full text-left px-3 py-2 rounded-md border transition-colors cursor-pointer ${
-                            active
-                              ? `${accent.activeBg} ${accent.activeBorder}`
-                              : 'bg-[#0D111A] border-[#1E2636] hover:border-[#324059]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-display text-xs font-semibold text-slate-100">
-                              {idx + 1}. {diff.name}
-                            </span>
-                            <span className={`font-mono text-[11px] font-semibold ${accent.tierText}`}>
-                              {diff.tierLabel}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 text-[10.5px] font-mono tabular-nums text-slate-400 truncate">
-                            IPC {formatNumber(diff.inflationRange[0], 1)}–{formatNumber(diff.inflationRange[1], 1)}% · Res {formatUsdM(diff.netReservesRange[0])} a {formatUsdM(diff.netReservesRange[1])}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+                    <div className="space-y-2" data-testid="short-challenge-selector">
+                      {SHORT_CHALLENGE_LIST.map((challenge, idx) => {
+                        const active = selectedShortChallengeId === challenge.id;
+                        return (
+                          <button
+                            key={challenge.id}
+                            type="button"
+                            data-testid={`short-challenge-card-${challenge.id}`}
+                            aria-pressed={active}
+                            onClick={() => setSelectedShortChallengeId(challenge.id as ShortChallengeId)}
+                            className={`w-full text-left p-3 rounded-md border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-amber-950/25 border-amber-500/75'
+                                : 'bg-[#0D111A] border-[#1E2636] hover:border-[#324059]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-display text-xs font-semibold text-slate-100">
+                                {idx + 1}. {challenge.name}
+                              </span>
+                              <span className="font-mono text-[10.5px] font-semibold text-amber-400 shrink-0">
+                                12 Turnos
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-400 leading-snug">
+                              {challenge.summary}
+                            </p>
+                            {challenge.shortChallengeSummary && (
+                              <div className="mt-1.5 text-[10.5px] font-mono text-emerald-300">
+                                Meta: {challenge.shortChallengeSummary}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ) : (
+                  <>
+                    {/* 1. Difficulty Tier Selector */}
+                    <section aria-label="Nivel de dificultad">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <h2 className="font-display text-sm font-semibold text-slate-100">
+                          01. Nivel de Dificultad
+                        </h2>
+                        <span className="text-[11px] font-mono text-slate-400">
+                          Rangos dinámicos
+                        </span>
+                      </div>
 
-                {/* 2. Optional Problem Focus Selector */}
-                <section aria-label="Enfoque del problema" className="pt-3 border-t border-[#1E2636]">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <h2 className="font-display text-sm font-semibold text-slate-100">
-                      02. Enfoque del Problema
-                    </h2>
-                    <span className="text-[11px] text-slate-400">Opcional</span>
-                  </div>
+                      <div className="space-y-1.5" data-testid="difficulty-selector">
+                        {DIFFICULTY_LIST.map((diff, idx) => {
+                          const active = selectedDifficulty === diff.id;
+                          const accent = getDifficultyAccent(diff.id);
+                          return (
+                            <button
+                              key={diff.id}
+                              type="button"
+                              data-testid={`difficulty-btn-${diff.id}`}
+                              aria-pressed={active}
+                              onClick={() => handleSelectDifficulty(diff.id)}
+                              className={`w-full text-left px-3 py-2 rounded-md border transition-colors cursor-pointer ${
+                                active
+                                  ? `${accent.activeBg} ${accent.activeBorder}`
+                                  : 'bg-[#0D111A] border-[#1E2636] hover:border-[#324059]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-display text-xs font-semibold text-slate-100">
+                                  {idx + 1}. {diff.name}
+                                </span>
+                                <span className={`font-mono text-[11px] font-semibold ${accent.tierText}`}>
+                                  {diff.tierLabel}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[10.5px] font-mono tabular-nums text-slate-400 truncate">
+                                IPC {formatNumber(diff.inflationRange[0], 1)}–{formatNumber(diff.inflationRange[1], 1)}% · Res {formatUsdM(diff.netReservesRange[0])} a {formatUsdM(diff.netReservesRange[1])}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
 
-                  <div className="grid grid-cols-2 gap-1.5" data-testid="problem-focus-selector">
-                    {FOCUS_ORDER.map((focusKey) => {
-                      const focusInfo = PROBLEM_FOCUS_META[focusKey];
-                      const active = selectedFocus === focusKey;
-                      return (
-                        <button
-                          key={focusKey}
-                          type="button"
-                          data-testid={`focus-btn-${focusKey}`}
-                          aria-pressed={active}
-                          onClick={() => handleSelectFocus(focusKey)}
-                          className={`px-2.5 py-1.5 rounded-md border text-left text-xs font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
-                            active
-                              ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
-                              : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059] hover:text-slate-100'
-                          }`}
-                          title={focusInfo.description}
-                        >
-                          {focusInfo.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+                    {/* 2. Optional Problem Focus Selector */}
+                    <section aria-label="Enfoque del problema" className="pt-3 border-t border-[#1E2636]">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <h2 className="font-display text-sm font-semibold text-slate-100">
+                          02. Enfoque del Problema
+                        </h2>
+                        <span className="text-[11px] text-slate-400">Opcional</span>
+                      </div>
 
-                {/* 3. Start Timing (Month 1 vs Emergency Relief M10-M20) */}
-                <section aria-label="Punto de asunción" className="pt-3 border-t border-[#1E2636]">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <h2 className="font-display text-sm font-semibold text-slate-100">
-                      03. Punto de Asunción
-                    </h2>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      Mes 1 o Relevo
-                    </span>
-                  </div>
+                      <div className="grid grid-cols-2 gap-1.5" data-testid="problem-focus-selector">
+                        {FOCUS_ORDER.map((focusKey) => {
+                          const focusInfo = PROBLEM_FOCUS_META[focusKey];
+                          const active = selectedFocus === focusKey;
+                          return (
+                            <button
+                              key={focusKey}
+                              type="button"
+                              data-testid={`focus-btn-${focusKey}`}
+                              aria-pressed={active}
+                              onClick={() => handleSelectFocus(focusKey)}
+                              className={`px-2.5 py-1.5 rounded-md border text-left text-xs font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
+                                active
+                                  ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
+                                  : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059] hover:text-slate-100'
+                              }`}
+                              title={focusInfo.description}
+                            >
+                              {focusInfo.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
 
-                  <div className="grid grid-cols-3 gap-1.5" data-testid="start-mode-selector">
-                    {START_MODE_ORDER.map((modeKey) => {
-                      const info = START_MODE_META[modeKey];
-                      const active = selectedStartMode === modeKey;
-                      return (
-                        <button
-                          key={modeKey}
-                          type="button"
-                          data-testid={`start-mode-btn-${modeKey}`}
-                          aria-pressed={active}
-                          onClick={() => handleSelectStartMode(modeKey)}
-                          className={`px-2 py-1.5 rounded-md border text-center text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                            active
-                              ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
-                              : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059]'
-                          }`}
-                          title={info.description}
-                        >
-                          {info.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+                    {/* 3. Start Timing (Month 1 vs Emergency Relief M10-M20) */}
+                    <section aria-label="Punto de asunción" className="pt-3 border-t border-[#1E2636]">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <h2 className="font-display text-sm font-semibold text-slate-100">
+                          03. Punto de Asunción
+                        </h2>
+                        <span className="text-[11px] font-mono text-slate-400">
+                          Mes 1 o Relevo
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5" data-testid="start-mode-selector">
+                        {START_MODE_ORDER.map((modeKey) => {
+                          const info = START_MODE_META[modeKey];
+                          const active = selectedStartMode === modeKey;
+                          return (
+                            <button
+                              key={modeKey}
+                              type="button"
+                              data-testid={`start-mode-btn-${modeKey}`}
+                              aria-pressed={active}
+                              onClick={() => handleSelectStartMode(modeKey)}
+                              className={`px-2 py-1.5 rounded-md border text-center text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
+                                  : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059]'
+                              }`}
+                              title={info.description}
+                            >
+                              {info.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  </>
+                )}
 
                 {/* 4. Official Nominal Anchor Selector */}
                 <section
@@ -545,12 +734,13 @@ export function ScenarioSelector({
                   </p>
                 </section>
 
-                {/* 5. Sandbox Mode Switch */}
-                <section
-                  aria-label="Modo de juego"
-                  data-testid="sandbox-mode-card"
-                  className="pt-3 border-t border-[#1E2636]"
-                >
+                {/* 5. Sandbox Mode Switch (campaign 48m only) */}
+                {!isShortFormat && (
+                  <section
+                    aria-label="Modo de juego"
+                    data-testid="sandbox-mode-card"
+                    className="pt-3 border-t border-[#1E2636]"
+                  >
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -610,6 +800,63 @@ export function ScenarioSelector({
                     </button>
                   </div>
                 </section>
+                )}
+
+                {/* 6. Competitive Seed Mode */}
+                <section
+                  aria-label="Modo Competitivo con Semilla Compartible"
+                  data-testid="competitive-seed-section"
+                  className="pt-3 border-t border-[#1E2636]"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor="competitive-seed-input"
+                      className="font-display text-xs font-semibold text-slate-100"
+                    >
+                      06. Código de Partida (Seed)
+                    </label>
+                    <span className="text-[10.5px] font-mono text-slate-400">
+                      {normalizedSeed ? 'Sincronizado' : 'Opcional'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="competitive-seed-input"
+                      data-testid="competitive-seed-input"
+                      type="text"
+                      value={competitiveSeed}
+                      onChange={(e) => handleSeedInputChange(e.target.value)}
+                      placeholder="Ej. BCRA-2027"
+                      maxLength={24}
+                      className="min-w-0 flex-1 px-2.5 py-1.5 rounded-md bg-[#0D111A] border border-[#242F42] focus:border-amber-500/75 focus:outline-none font-mono text-xs text-slate-100 placeholder:text-slate-500 uppercase"
+                    />
+                    <button
+                      type="button"
+                      data-testid="generate-seed-btn"
+                      onClick={handleGenerateCompetitiveSeed}
+                      title="Generar código Seed aleatorio para compartir"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#171E2C] hover:bg-[#1F293B] border border-[#2C384E] text-amber-300 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Dices className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Generar</span>
+                    </button>
+                    {competitiveSeed && (
+                      <button
+                        type="button"
+                        data-testid="clear-seed-btn"
+                        onClick={handleClearCompetitiveSeed}
+                        aria-label="Quitar código de partida"
+                        title="Volver a sorteo libre sin Seed"
+                        className="p-1.5 rounded-md bg-[#171E2C] hover:bg-red-950/60 border border-[#2C384E] hover:border-red-500/50 text-slate-300 hover:text-red-200 transition-colors shrink-0 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-[10.5px] text-slate-400 leading-snug">
+                    Comparte el mismo código y configuración con amigos para enfrentar exactamente los mismos shocks globales y cisnes negros.
+                  </p>
+                </section>
               </aside>
 
               {/* RIGHT COLUMN: Confidential Transition Report (Diagnóstico de Herencia) */}
@@ -624,21 +871,40 @@ export function ScenarioSelector({
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-slate-400">
                       <span className="inline-flex items-center gap-1.5 text-amber-400 font-semibold">
                         <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>Informe Confidencial de Transición</span>
+                        <span>
+                          {isShortFormat ? 'Expediente Desafío Táctico' : 'Informe Confidencial de Transición'}
+                        </span>
                       </span>
                       <span aria-hidden="true">·</span>
                       <span data-testid="dossier-code" className="text-slate-200 tabular-nums">
-                        {meta?.dossierCode ?? 'EXP-2027'}
+                        {isShortFormat ? activeScenario.difficultyLabel : (meta?.dossierCode ?? 'EXP-2027')}
                       </span>
-                      <span aria-hidden="true">·</span>
-                      <span className={`font-semibold ${diffAccent.tierText}`}>
-                        Dificultad {meta?.difficultyTierLabel}
-                      </span>
+                      {normalizedSeed && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            data-testid="diagnosis-seed-badge"
+                            className="text-amber-300 font-semibold tabular-nums"
+                          >
+                            Seed: {normalizedSeed}
+                          </span>
+                        </>
+                      )}
+                      {!isShortFormat && meta && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className={`font-semibold ${diffAccent.tierText}`}>
+                            Dificultad {meta.difficultyTierLabel}
+                          </span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span data-testid="diagnosis-start-month" className="text-slate-200 tabular-nums">
-                        {meta?.isEmergencyRelief
-                          ? `Relevo de Emergencia · Mes ${s.month}/48 (${s.dateLabel})`
-                          : `Inicio Mes 1/48 (${s.dateLabel})`}
+                        {isShortFormat
+                          ? `12 Turnos (Mes ${s.month} → ${s.month + 11} · ${s.dateLabel})`
+                          : meta?.isEmergencyRelief
+                            ? `Relevo de Emergencia · Mes ${s.month}/48 (${s.dateLabel})`
+                            : `Inicio Mes 1/48 (${s.dateLabel})`}
                       </span>
                     </div>
 
@@ -647,26 +913,32 @@ export function ScenarioSelector({
                         data-testid="diagnosis-title"
                         className="font-display text-lg font-semibold tracking-tight text-slate-50 leading-snug"
                       >
-                        Diagnóstico de Herencia: {meta?.difficultyName ?? previewScenario.name}
+                        {isShortFormat
+                          ? activeScenario.name
+                          : `Diagnóstico de Herencia: ${meta?.difficultyName ?? activeScenario.name}`}
                       </h2>
-                      <span className="text-xs text-slate-400">
-                        Foco:{' '}
-                        <strong className="text-slate-200" data-testid="diagnosis-focus">
-                          {meta?.problemFocusLabel}
-                        </strong>
-                      </span>
+                      {!isShortFormat && meta && (
+                        <span className="text-xs text-slate-400">
+                          Foco:{' '}
+                          <strong className="text-slate-200" data-testid="diagnosis-focus">
+                            {meta.problemFocusLabel}
+                          </strong>
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    data-testid="reroll-scenario-btn"
-                    onClick={handleReroll}
-                    className="inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-md bg-[#171E2C] hover:bg-[#1F293B] border border-[#2D3950] hover:border-amber-500/60 text-slate-100 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>Sortear otra coyuntura</span>
-                  </button>
+                  {!isShortFormat && (
+                    <button
+                      type="button"
+                      data-testid="reroll-scenario-btn"
+                      onClick={handleReroll}
+                      className="inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-md bg-[#171E2C] hover:bg-[#1F293B] border border-[#2D3950] hover:border-amber-500/60 text-slate-100 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                      <span>Sortear otra coyuntura</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Section 1: Exact Inherited Macro Variables (4x2 Tabular Grid) */}
@@ -956,10 +1228,10 @@ export function ScenarioSelector({
                       Escenario de Apertura (Día 1)
                     </div>
                     <div className="text-xs font-semibold text-slate-100">
-                      {previewScenario.initialShock.title}
+                      {activeScenario.initialShock.title}
                     </div>
                     <p className="mt-0.5 text-[10.5px] text-slate-400 leading-snug line-clamp-2">
-                      {previewScenario.initialShock.description}
+                      {activeScenario.initialShock.description}
                     </p>
                   </div>
 
@@ -968,7 +1240,9 @@ export function ScenarioSelector({
                     className="md:border-l md:border-[#1E2636] md:pl-4"
                   >
                     <div className="text-[11px] font-mono text-emerald-400 font-semibold mb-0.5">
-                      Objetivos de Victoria Adaptados (Cierre Mes 48 · {TOTAL_MANDATE_MONTHS - s.month + 1}m)
+                      {isShortFormat
+                        ? `Objetivos del Desafío (12 Turnos · Cierre Mes ${s.month + 11})`
+                        : `Objetivos de Victoria Adaptados (Cierre Mes 48 · ${TOTAL_MANDATE_MONTHS - s.month + 1}m)`}
                     </div>
                     {vt ? (
                       <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs font-mono tabular-nums text-slate-200">
@@ -990,15 +1264,20 @@ export function ScenarioSelector({
                             &gt; {vt.minActivityIndex} pts
                           </strong>
                         </div>
-                        {vt.minCredibility !== undefined && (
+                        {activeScenario.id === 'short-unify-no-reserves' ? (
+                          <div>
+                            <span className="text-slate-400">Cepo: </span>
+                            <strong className="text-emerald-300">0/3 capas</strong>
+                          </div>
+                        ) : vt.minCredibility !== undefined ? (
                           <div>
                             <span className="text-slate-400">Cred.: </span>
                             <strong className="text-emerald-300">≥ {vt.minCredibility}%</strong>
                           </div>
-                        )}
+                        ) : null}
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-300">{previewScenario.victorySummary}</p>
+                      <p className="text-xs text-slate-300">{activeScenario.victorySummary}</p>
                     )}
                   </div>
                 </div>
@@ -1101,35 +1380,50 @@ export function ScenarioSelector({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
+                    {!isShortFormat && (
+                      <button
+                        type="button"
+                        onClick={handleReroll}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-md bg-[#171E2C] hover:bg-[#1F293B] border border-[#283347] text-slate-200 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                        <span>Nuevo Sorteo</span>
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={handleReroll}
-                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-md bg-[#171E2C] hover:bg-[#1F293B] border border-[#283347] text-slate-200 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                      <span>Nuevo Sorteo</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="start-generated-mandate-btn"
-                      onClick={() =>
-                        onSelectScenario(
-                          previewScenario,
-                          selectedMode,
-                          selectedAnchor,
-                          selectedArchetype
-                        )
-                      }
+                      data-testid={isShortFormat ? 'start-short-challenge-btn' : 'start-generated-mandate-btn'}
+                      onClick={() => {
+                        if (isShortFormat) {
+                          onSelectScenario(
+                            createShortChallengeScenario(selectedShortChallengeId, selectedArchetype),
+                            'standard',
+                            selectedAnchor,
+                            selectedArchetype,
+                            normalizedSeed || null
+                          );
+                        } else {
+                          onSelectScenario(
+                            previewScenario,
+                            selectedMode,
+                            selectedAnchor,
+                            selectedArchetype,
+                            normalizedSeed || null
+                          );
+                        }
+                      }}
                       className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md font-semibold text-xs sm:text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 whitespace-nowrap cursor-pointer ${
-                        selectedMode === 'sandbox'
+                        !isShortFormat && selectedMode === 'sandbox'
                           ? 'bg-sky-500 hover:bg-sky-400 text-slate-950 focus-visible:outline-sky-400'
                           : 'bg-amber-500 hover:bg-amber-400 text-slate-950 focus-visible:outline-amber-400'
                       }`}
                     >
                       <span>
-                        {selectedMode === 'sandbox'
-                          ? 'Iniciar Laboratorio Sandbox'
-                          : 'Asumir Presidencia del BCRA'}
+                        {isShortFormat
+                          ? 'Iniciar Desafío (12 Turnos)'
+                          : selectedMode === 'sandbox'
+                            ? 'Iniciar Laboratorio Sandbox'
+                            : 'Asumir Presidencia del BCRA'}
                       </span>
                       <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </button>
@@ -1260,7 +1554,12 @@ export function ScenarioSelector({
                             )}
                           </td>
                           <td className="py-3 px-3 font-medium text-slate-100 whitespace-nowrap">
-                            {entry.scenarioName}
+                            <div>{entry.scenarioName}</div>
+                            {entry.competitiveSeed && (
+                              <div className="text-[10px] font-mono text-amber-400/90">
+                                Seed: {entry.competitiveSeed}
+                              </div>
+                            )}
                           </td>
                           <td
                             className={`py-3 px-3 font-mono text-[11px] font-medium whitespace-nowrap ${badge.colorClass}`}

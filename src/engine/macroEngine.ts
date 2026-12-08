@@ -1,6 +1,7 @@
 import {
   computeAnnualInflation,
   formatMandateDate,
+  getScenarioConfigById,
   SCENARIOS,
   tnaToTem,
   TOTAL_MANDATE_MONTHS,
@@ -23,6 +24,8 @@ import type {
   CreditRatingOutlook,
   CreditRatingState,
   DebtSwapIndexation,
+  DynamicPresidentTrait,
+  DynamicPresidentTraitId,
   EconomicShock,
   EconomyMinisterState,
   ElectionOutcome,
@@ -31,13 +34,19 @@ import type {
   EquityQuote,
   EquityTicker,
   ExchangeRegime,
+  ExportBlendScheme,
   ExportDollarState,
   FactorContribution,
+  FxBandDefenseMode,
+  FxBandWidthPct,
   GameMode,
   GlobalContextState,
   ImfAuditChoice,
   ImfAuditEvent,
   LegacyScenarioId,
+  LegislativeAgendaEvent,
+  LegislativeBillType,
+  LegislativeDefenseChoice,
   LiquidityAgreement,
   MacroSnapshot,
   ManagementStyleBadge,
@@ -45,6 +54,7 @@ import type {
   MandateAchievement,
   MandateAssessment,
   MarketEvaluation,
+  MarketMemoryState,
   MaturityWallState,
   Milestone,
   MilestoneCategory,
@@ -52,12 +62,15 @@ import type {
   MinisterProfile,
   NominalAnchorRegime,
   NominalAnchorState,
+  PgnmLimitPct,
   PolicyDecision,
   PresidentArchetypeId,
   PresidentArchetypeSpec,
+  PresidentTraitTreeState,
   PressRoomQuestion,
   ProceduralScenarioMeta,
   RateCorridorMetrics,
+  RealSolvencyMetrics,
   RofexContract,
   RofexInterventionLevel,
   SandboxShockId,
@@ -67,13 +80,19 @@ import type {
   ScenarioId,
   ScenarioProblemFocus,
   ScenarioStartMode,
+  SeasonalCycleStatus,
   SectorMessages,
   SectorRelations,
   SemestralRatingReport,
+  ShortChallengeId,
   SterilizationAuctionStrategy,
   StockTrendStance,
   StressTestParams,
   StressTestResult,
+  SwapTrancheId,
+  SwapTrancheSpec,
+  Term90DayBonusPct,
+  TraitLevel,
   TreasuryAuctionChoice,
   TreasuryAuctionEvent,
   TurnLogEntry,
@@ -150,6 +169,468 @@ export interface MaturityWallSummary {
   nextSwapAvailableMonth: number;
 }
 
+export function temToTna(tem: number): number {
+  return Math.round(safeClamp((safeFinite(tem, 3) * 365) / 30, 10, 500, 50));
+}
+
+export function computeTnaForRealSpread(
+  remInflation3m: number,
+  targetRealSpreadPp: number
+): number {
+  const safeSpread = safeClamp(targetRealSpreadPp, -5, 10, 2);
+  const targetTem = Math.max(0.85, safeClamp(remInflation3m, 0.2, 55, 3) + safeSpread);
+  return temToTna(targetTem);
+}
+
+export function resolveEffectivePassiveRateTna(
+  policy: Pick<PolicyDecision, 'policyRateTna' | 'rateCorridorMode' | 'targetRealSpreadPp'>,
+  snapshot: Pick<MacroSnapshot, 'policyRateTna' | 'remInflation3m'>
+): number {
+  if (policy.rateCorridorMode === 'real-rate-target' && policy.targetRealSpreadPp !== undefined) {
+    return computeTnaForRealSpread(snapshot.remInflation3m, policy.targetRealSpreadPp);
+  }
+  return Math.round(safeClamp(policy.policyRateTna, 10, 500, snapshot.policyRateTna));
+}
+
+export const TERM_90_DAY_BONUS_OPTIONS: readonly Term90DayBonusPct[] = [0, 5, 10, 15];
+
+export const PGNM_LIMIT_OPTIONS: readonly PgnmLimitPct[] = [0, 10, 20, 30];
+
+export interface ExportBlendSpec {
+  id: ExportBlendScheme;
+  label: string;
+  shortLabel: string;
+  officialShare: number;
+  cclShare: number;
+  reserveDeltaUsdM: number;
+  officialPurchaseUsdM: number;
+  gapReliefPp: number;
+  exportersDelta: number;
+}
+
+export const EXPORT_BLEND_SPECS: Record<ExportBlendScheme, ExportBlendSpec> = {
+  '100-0': {
+    id: '100-0',
+    label: '100% Oficial',
+    shortLabel: '100% Of.',
+    officialShare: 1.0,
+    cclShare: 0.0,
+    reserveDeltaUsdM: 0,
+    officialPurchaseUsdM: 0,
+    gapReliefPp: 0,
+    exportersDelta: 0,
+  },
+  '80-20': {
+    id: '80-20',
+    label: '80/20 Oficial/CCL',
+    shortLabel: '80 / 20',
+    officialShare: 0.8,
+    cclShare: 0.2,
+    reserveDeltaUsdM: 380,
+    officialPurchaseUsdM: 380,
+    gapReliefPp: 3.0,
+    exportersDelta: 3,
+  },
+  '70-30': {
+    id: '70-30',
+    label: '70/30 Oficial/CCL',
+    shortLabel: '70 / 30',
+    officialShare: 0.7,
+    cclShare: 0.3,
+    reserveDeltaUsdM: 240,
+    officialPurchaseUsdM: 240,
+    gapReliefPp: 5.2,
+    exportersDelta: 5,
+  },
+  '50-50': {
+    id: '50-50',
+    label: '50/50 Oficial/CCL',
+    shortLabel: '50 / 50',
+    officialShare: 0.5,
+    cclShare: 0.5,
+    reserveDeltaUsdM: -180,
+    officialPurchaseUsdM: 0,
+    gapReliefPp: 8.5,
+    exportersDelta: 7,
+  },
+};
+
+export function normalizeTerm90DayBonusPct(value: unknown): Term90DayBonusPct {
+  return value === 5 || value === 10 || value === 15 ? value : 0;
+}
+
+export function normalizeExportBlendScheme(value: unknown): ExportBlendScheme {
+  return value === '80-20' || value === '70-30' || value === '50-50' ? value : '100-0';
+}
+
+export function normalizePgnmLimitPct(value: unknown): PgnmLimitPct {
+  return value === 0 || value === 10 || value === 30 ? value : 20;
+}
+
+export const PRODUCTIVE_CREDIT_QUOTA_OPTIONS = [0, 5, 10, 15] as const;
+
+export function normalizeProductiveCreditQuotaPct(value: unknown): 0 | 5 | 10 | 15 {
+  return value === 5 || value === 10 || value === 15 ? value : 0;
+}
+
+export function normalizeFxBandWidthPct(value: unknown): FxBandWidthPct {
+  return value === 5 || value === 10 || value === 15 || value === 25 ? value : 10;
+}
+
+export function normalizeFxBandDefenseMode(value: unknown): FxBandDefenseMode {
+  return value === 'cap-400m' || value === 'informative-band' || value === 'no-spot'
+    ? value
+    : 'full-defense';
+}
+
+export interface DifferentiatedEncajeResolution {
+  usingDifferentiated: boolean;
+  sightPct: number;
+  termPct: number;
+  usdPct: number;
+  bondIntegrationPct: number;
+  productiveCreditQuotaPct: 0 | 5 | 10 | 15;
+  compositeEncajePct: number;
+  effectiveLiquidityEncajePct: number;
+  usdEncajeTargetUsdM: number;
+  activityReliefRatio: number;
+  productiveCreditBaseBoost: number;
+  productiveCreditLeakagePp: number;
+  productiveCreditMinistryDelta: number;
+  usdEncajeBanksDelta: number;
+  bondIntegrationBanksDelta: number;
+  bondIntegrationMinistryDelta: number;
+}
+
+export function computeCompositeEncajeFromParts(
+  sightPct: number,
+  termPct: number,
+  usdPct: number,
+  bondIntegrationPct = 0
+): number {
+  const safeSight = safeClamp(sightPct, 10, 70, 30);
+  const safeTerm = safeClamp(termPct, 5, 50, 18);
+  const safeUsd = safeClamp(usdPct, 10, 60, 25);
+  const safeBond = safeClamp(bondIntegrationPct, 0, 40, 0);
+  const effectiveTermPeso = safeTerm * (1 - (safeBond / 100) * 0.55);
+  return Math.round(safeClamp(0.55 * safeSight + 0.35 * effectiveTermPeso + 0.1 * safeUsd, 5, 60, 25));
+}
+
+export function resolveDifferentiatedEncajeMetrics(
+  policy: Pick<
+    PolicyDecision,
+    | 'reserveRequirementPct'
+    | 'encajePesoSightPct'
+    | 'encajePesoTermPct'
+    | 'encajeUsdPct'
+    | 'termEncajeBondIntegrationPct'
+    | 'productiveCreditQuotaPct'
+  >,
+  current: Pick<
+    MacroSnapshot,
+    | 'reserveRequirementPct'
+    | 'encajePesoSightPct'
+    | 'encajePesoTermPct'
+    | 'encajeUsdPct'
+    | 'termEncajeBondIntegrationPct'
+    | 'productiveCreditQuotaPct'
+  >
+): DifferentiatedEncajeResolution {
+  const usingDifferentiated =
+    policy.encajePesoSightPct !== undefined ||
+    policy.encajePesoTermPct !== undefined ||
+    policy.encajeUsdPct !== undefined;
+
+  const bondIntegrationPct = Math.round(
+    safeClamp(
+      policy.termEncajeBondIntegrationPct ?? current.termEncajeBondIntegrationPct ?? 0,
+      0,
+      40,
+      0
+    )
+  );
+  const productiveCreditQuotaPct = normalizeProductiveCreditQuotaPct(
+    policy.productiveCreditQuotaPct ?? current.productiveCreditQuotaPct ?? 0
+  );
+
+  const fallbackLegacyComposite = Math.round(
+    safeClamp(policy.reserveRequirementPct, 5, 60, current.reserveRequirementPct)
+  );
+  const sightPct = Math.round(
+    safeClamp(
+      policy.encajePesoSightPct ??
+        current.encajePesoSightPct ??
+        Math.round(fallbackLegacyComposite * 1.15),
+      10,
+      70,
+      30
+    )
+  );
+  const termPct = Math.round(
+    safeClamp(
+      policy.encajePesoTermPct ??
+        current.encajePesoTermPct ??
+        Math.round(fallbackLegacyComposite * 0.72),
+      5,
+      50,
+      18
+    )
+  );
+  const usdPct = Math.round(
+    safeClamp(policy.encajeUsdPct ?? current.encajeUsdPct ?? 25, 10, 60, 25)
+  );
+
+  const compositeEncajePct = usingDifferentiated
+    ? computeCompositeEncajeFromParts(sightPct, termPct, usdPct, bondIntegrationPct)
+    : fallbackLegacyComposite;
+
+  const creditEncajeDeductionPct = productiveCreditQuotaPct * 0.35;
+  const effectiveLiquidityEncajePct = round1(
+    safeClamp(compositeEncajePct - creditEncajeDeductionPct, 5, 60, compositeEncajePct)
+  );
+  const usdEncajeTargetUsdM = Math.round(
+    safeClamp(BASE_USD_ENCAJES_USD_M * (0.75 + usdPct / 100), 4500, 13000, BASE_USD_ENCAJES_USD_M)
+  );
+
+  return {
+    usingDifferentiated,
+    sightPct,
+    termPct,
+    usdPct,
+    bondIntegrationPct,
+    productiveCreditQuotaPct,
+    compositeEncajePct,
+    effectiveLiquidityEncajePct,
+    usdEncajeTargetUsdM,
+    activityReliefRatio: round2((productiveCreditQuotaPct / 15) * 0.45),
+    productiveCreditBaseBoost: round2(productiveCreditQuotaPct * 0.015),
+    productiveCreditLeakagePp: round2((productiveCreditQuotaPct / 100) * 1.8),
+    productiveCreditMinistryDelta:
+      productiveCreditQuotaPct >= 10 ? 2 : productiveCreditQuotaPct === 5 ? 1 : 0,
+    usdEncajeBanksDelta: usdPct >= 32 ? 2 : usdPct <= 14 ? -1 : 0,
+    bondIntegrationBanksDelta: bondIntegrationPct >= 30 ? -1 : 0,
+    bondIntegrationMinistryDelta: bondIntegrationPct >= 20 ? 1 : 0,
+  };
+}
+
+export const SWAP_TRANCHE_CATALOG: SwapTrancheSpec[] = [
+  {
+    id: 'pboc-tranche-1',
+    name: 'Tramo Swap China (PBOC)',
+    counterparty: 'Banco Popular de China',
+    notionalUsdM: 2500,
+    monthlyInterestUsdM: 18,
+    annualRatePct: 8.6,
+    credibilityMin: 0,
+    summary: 'Activa liquidez externa en Reservas Brutas (+USD 2.500M) sin condicionalidad fiscal.',
+  },
+  {
+    id: 'bis-repo-line',
+    name: 'Línea Repo Basilea (BIS)',
+    counterparty: 'Bank for International Settlements',
+    notionalUsdM: 1500,
+    monthlyInterestUsdM: 10,
+    annualRatePct: 8.0,
+    credibilityMin: 30,
+    summary: 'Facilidad contingente de bancos centrales (+USD 1.500M Brutas); exige Credibilidad ≥ 30%.',
+  },
+  {
+    id: 'caf-bridge',
+    name: 'Puente Liquidez CAF',
+    counterparty: 'Banco de Desarrollo CAF',
+    notionalUsdM: 1000,
+    monthlyInterestUsdM: 6,
+    annualRatePct: 7.2,
+    credibilityMin: 20,
+    summary: 'Desembolso puente regional (+USD 1.000M Brutas) para amortiguar tensión de encajes.',
+  },
+];
+
+export function getDefaultLetrasIntransferiblesUsdM(scenarioId?: ScenarioId): number {
+  switch (scenarioId) {
+    case 'herencia-critica':
+    case 'silla-caliente':
+    case 'colapso-sistemico':
+      return 38000;
+    case 'atraso-elecciones':
+      return 28000;
+    case 'estabilizacion-fragil':
+    case 'super-ciclo-commodities':
+      return 20000;
+    case 'caja-conversion':
+      return 12000;
+    case 'estabilizacion-ordenada':
+    case 'equilibrio-fragil':
+      return 15000;
+    default:
+      return 24000;
+  }
+}
+
+export function getDefaultCommercialDebtStockUsdB(
+  scenarioId: ScenarioId | undefined,
+  activeCepoLayersCount: number
+): number {
+  switch (scenarioId) {
+    case 'herencia-critica':
+    case 'silla-caliente':
+    case 'colapso-sistemico':
+      return 38.0;
+    case 'atraso-elecciones':
+      return 24.0;
+    case 'super-ciclo-commodities':
+      return 16.0;
+    case 'estabilizacion-fragil':
+    case 'estabilizacion-ordenada':
+    case 'equilibrio-fragil':
+      return 12.0;
+    case 'caja-conversion':
+      return 8.0;
+    default:
+      return activeCepoLayersCount === 0 ? 6.0 : 22.0;
+  }
+}
+
+export function computeBcraRealSolvency(
+  snapshot: Pick<
+    MacroSnapshot,
+    | 'netReservesUsdM'
+    | 'usdDepositEncajesUsdM'
+    | 'activeSwapsUsdM'
+    | 'monetaryBaseTrn'
+    | 'remuneratedLiabilitiesTrn'
+    | 'officialFx'
+    | 'boprealLiabilityUsdM'
+    | 'letrasIntransferiblesUsdM'
+    | 'scenarioId'
+  >,
+  activeRofexContracts: RofexContract[] = []
+): RealSolvencyMetrics {
+  const netReservesUsdM = Math.round(safeFinite(snapshot.netReservesUsdM, 0));
+  const usdEncajesUsdM = Math.round(
+    safeClamp(snapshot.usdDepositEncajesUsdM ?? BASE_USD_ENCAJES_USD_M, 2000, 14000, BASE_USD_ENCAJES_USD_M)
+  );
+  const activeSwapsUsdM = Math.round(safeClamp(snapshot.activeSwapsUsdM ?? 1500, 0, 25000, 1500));
+  const grossReservesUsdM = Math.max(0, Math.round(netReservesUsdM + usdEncajesUsdM + activeSwapsUsdM));
+  const letrasIntransferiblesUsdM = Math.round(
+    safeClamp(
+      snapshot.letrasIntransferiblesUsdM ?? getDefaultLetrasIntransferiblesUsdM(snapshot.scenarioId),
+      0,
+      90000,
+      24000
+    )
+  );
+  const letrasRecoverableUsdM = Math.round(letrasIntransferiblesUsdM * 0.25);
+  const safeFx = Math.max(0.5, safeFinite(snapshot.officialFx, 900));
+  const totalPesosTrn =
+    safeClamp(snapshot.monetaryBaseTrn, 1, 5000, 15) +
+    safeClamp(snapshot.remuneratedLiabilitiesTrn, 0.1, 10000, 15);
+  const monetaryLiabilitiesUsdM = Math.round((totalPesosTrn * 1_000_000) / safeFx);
+  const openRofexNotionalUsdM = Math.round(
+    activeRofexContracts.reduce((sum, c) => sum + Math.max(0, safeFinite(c.notionalUsdM, 0)), 0)
+  );
+  const futuresExposureUsdM = Math.round(openRofexNotionalUsdM * 0.22);
+  const boprealLiabilityUsdM = Math.round(safeClamp(snapshot.boprealLiabilityUsdM ?? 0, 0, 50000, 0));
+
+  const totalRealAssetsUsdM = Math.max(0, netReservesUsdM) + letrasRecoverableUsdM;
+  const totalLiabilitiesUsdM =
+    monetaryLiabilitiesUsdM +
+    Math.max(0, -netReservesUsdM) +
+    futuresExposureUsdM +
+    boprealLiabilityUsdM +
+    activeSwapsUsdM;
+  const realNetWorthUsdM = Math.round(totalRealAssetsUsdM - totalLiabilitiesUsdM);
+  const solvencyRatioPct = round1(
+    safeClamp((totalRealAssetsUsdM / Math.max(500, totalLiabilitiesUsdM)) * 100, 0, 250, 25)
+  );
+
+  const gradeLabel: RealSolvencyMetrics['gradeLabel'] =
+    solvencyRatioPct >= 75
+      ? 'Solvente'
+      : solvencyRatioPct >= 45
+        ? 'Equilibrado'
+        : solvencyRatioPct >= 22
+          ? 'Frágil'
+          : 'Insolvencia Técnica';
+  const tone: RealSolvencyMetrics['tone'] =
+    solvencyRatioPct >= 45 ? 'positive' : solvencyRatioPct >= 22 ? 'warning' : 'critical';
+
+  return {
+    solvencyRatioPct,
+    realNetWorthUsdM,
+    grossReservesUsdM,
+    netReservesUsdM,
+    letrasIntransferiblesUsdM,
+    letrasRecoverableUsdM,
+    monetaryLiabilitiesUsdM,
+    openRofexNotionalUsdM,
+    futuresExposureUsdM,
+    boprealLiabilityUsdM,
+    activeSwapsUsdM,
+    gradeLabel,
+    tone,
+  };
+}
+
+export interface ConditionalFxBuyStatus {
+  enabled: boolean;
+  quotaUsdM: number;
+  isFxBandsRegime: boolean;
+  fxGapOk: boolean;
+  inLowerBandThird: boolean;
+  lowerThirdCeilingFx: number | null;
+  triggered: boolean;
+  executedUsdM: number;
+  reason: string;
+}
+
+export function computeConditionalFxBuyStatus(
+  snap: Pick<MacroSnapshot, 'fxGap' | 'officialFx' | 'nominalAnchor'>,
+  policy: Pick<PolicyDecision, 'conditionalBuyEnabled' | 'conditionalBuyQuotaUsdM'>
+): ConditionalFxBuyStatus {
+  const enabled = Boolean(policy.conditionalBuyEnabled);
+  const quotaUsdM = Math.round(safeClamp(policy.conditionalBuyQuotaUsdM ?? 500, 0, 2000, 500));
+  const anchor = snap.nominalAnchor;
+  const isFxBandsRegime = anchor?.regime === 'fx-bands';
+  const fxGapOk = snap.fxGap < 15;
+  const lowerThirdCeilingFx = isFxBandsRegime
+    ? roundFx(anchor.bandFloorFx + (anchor.bandCeilingFx - anchor.bandFloorFx) / 3)
+    : null;
+  const inLowerBandThird =
+    isFxBandsRegime && lowerThirdCeilingFx !== null ? snap.officialFx <= lowerThirdCeilingFx : false;
+  const triggered = enabled && quotaUsdM > 0 && isFxBandsRegime && fxGapOk && inLowerBandThird;
+  const executedUsdM = triggered ? quotaUsdM : 0;
+
+  let reason = 'Desactivado';
+  if (enabled) {
+    if (!isFxBandsRegime) {
+      reason = 'Requiere ancla Bandas FX activa';
+    } else if (!fxGapOk && !inLowerBandThird) {
+      reason = `En espera: brecha ≥15% y dólar sobre tercio inferior ($${formatFx(lowerThirdCeilingFx ?? 0)})`;
+    } else if (!fxGapOk) {
+      reason = 'En espera: requiere brecha < 15%';
+    } else if (!inLowerBandThird) {
+      reason = `En espera: dólar debe operar ≤ $${formatFx(lowerThirdCeilingFx ?? 0)} (1/3 inf.)`;
+    } else if (quotaUsdM <= 0) {
+      reason = 'Cupo en USD 0M';
+    } else {
+      reason = `Condición cumplida: comprará +USD ${quotaUsdM.toLocaleString('es-AR')}M`;
+    }
+  }
+
+  return {
+    enabled,
+    quotaUsdM,
+    isFxBandsRegime,
+    fxGapOk,
+    inLowerBandThird,
+    lowerThirdCeilingFx,
+    triggered,
+    executedUsdM,
+    reason,
+  };
+}
+
 export function createInitialNominalAnchorState(
   regime: NominalAnchorRegime,
   snap: Pick<MacroSnapshot, 'monthlyInflation' | 'monetaryBaseTrn' | 'officialFx'>
@@ -157,16 +638,23 @@ export function createInitialNominalAnchorState(
   const safeInf = safeClamp(snap.monthlyInflation, 0.2, 40, 4.0);
   const safeBase = safeClamp(snap.monetaryBaseTrn, 2, 5000, 15);
   const safeFx = safeClamp(snap.officialFx, 0.5, 1_000_000, 950);
+  const bandWidthPct: FxBandWidthPct = 10;
+  const bandCrawlingPct = round1(safeClamp(safeInf * 0.45, 1.0, 10.0, 2.0));
   return {
     regime,
     inflationTargetMonthlyPct: round1(Math.max(1.2, safeInf * 0.94)),
     inflationMissStreak: 0,
     inflationHitStreak: 0,
     monetaryBaseCapTrn: round2(safeBase * 1.035),
-    bandFloorFx: roundFx(safeFx * 0.92),
-    bandCeilingFx: roundFx(safeFx * 1.1),
+    bandFloorFx: roundFx(safeFx * (1 - bandWidthPct / 100)),
+    bandCeilingFx: roundFx(safeFx * (1 + bandWidthPct / 100)),
     bandBroken: false,
     lastAnchorEvent: null,
+    bandWidthPct,
+    bandCrawlingPct,
+    bandFloorCrawlingPct: bandCrawlingPct,
+    bandCeilingCrawlingPct: bandCrawlingPct,
+    bandDefenseMode: 'full-defense',
   };
 }
 
@@ -182,9 +670,24 @@ export function normalizeNominalAnchorState(
       ? raw.regime
       : 'inflation-targeting';
   const base = createInitialNominalAnchorState(regime, fallbackSnap);
+  const bandWidthPct = normalizeFxBandWidthPct(raw.bandWidthPct);
+  const legacyCrawl =
+    raw.bandCrawlingPct !== undefined
+      ? round1(safeClamp(raw.bandCrawlingPct, 0, 15, base.bandCrawlingPct ?? 2.0))
+      : base.bandCrawlingPct ?? 2.0;
+  const bandFloorCrawlingPct =
+    raw.bandFloorCrawlingPct !== undefined
+      ? round1(safeClamp(raw.bandFloorCrawlingPct, 0, 15, legacyCrawl))
+      : legacyCrawl;
+  const bandCeilingCrawlingPct =
+    raw.bandCeilingCrawlingPct !== undefined
+      ? round1(safeClamp(raw.bandCeilingCrawlingPct, 0, 15, legacyCrawl))
+      : legacyCrawl;
+  const bandCrawlingPct = round1((bandFloorCrawlingPct + bandCeilingCrawlingPct) / 2);
+  const bandDefenseMode = normalizeFxBandDefenseMode(raw.bandDefenseMode);
   const floorFx = roundFx(safeClamp(raw.bandFloorFx, 0.4, 1_000_000, base.bandFloorFx));
   const ceilingFx = roundFx(
-    safeClamp(raw.bandCeilingFx, floorFx * 1.05, 1_500_000, Math.max(base.bandCeilingFx, floorFx * 1.15))
+    safeClamp(raw.bandCeilingFx, floorFx * 1.03, 1_500_000, Math.max(base.bandCeilingFx, floorFx * 1.1))
   );
   return {
     regime,
@@ -198,7 +701,77 @@ export function normalizeNominalAnchorState(
     bandCeilingFx: ceilingFx,
     bandBroken: Boolean(raw.bandBroken),
     lastAnchorEvent: typeof raw.lastAnchorEvent === 'string' ? raw.lastAnchorEvent : null,
+    bandWidthPct,
+    bandCrawlingPct,
+    bandFloorCrawlingPct,
+    bandCeilingCrawlingPct,
+    bandDefenseMode,
   };
+}
+
+export function updateFxBandConfig(
+  rawCurrent: MacroSnapshot,
+  patch: {
+    bandWidthPct?: FxBandWidthPct;
+    bandCrawlingPct?: number;
+    bandFloorCrawlingPct?: number;
+    bandCeilingCrawlingPct?: number;
+    bandDefenseMode?: FxBandDefenseMode;
+  }
+): MacroSnapshot {
+  const current = sanitizeSnapshot(rawCurrent);
+  const prevAnchor =
+    current.nominalAnchor ?? createInitialNominalAnchorState('fx-bands', current);
+  const nextWidth =
+    patch.bandWidthPct !== undefined
+      ? normalizeFxBandWidthPct(patch.bandWidthPct)
+      : normalizeFxBandWidthPct(prevAnchor.bandWidthPct);
+
+  const prevAvgCrawl = prevAnchor.bandCrawlingPct ?? 2.0;
+  let nextFloorCrawl = prevAnchor.bandFloorCrawlingPct ?? prevAvgCrawl;
+  let nextCeilingCrawl = prevAnchor.bandCeilingCrawlingPct ?? prevAvgCrawl;
+
+  if (patch.bandCrawlingPct !== undefined) {
+    const uniformCrawl = round1(safeClamp(patch.bandCrawlingPct, 0, 15, prevAvgCrawl));
+    nextFloorCrawl = uniformCrawl;
+    nextCeilingCrawl = uniformCrawl;
+  }
+  if (patch.bandFloorCrawlingPct !== undefined) {
+    nextFloorCrawl = round1(safeClamp(patch.bandFloorCrawlingPct, 0, 15, nextFloorCrawl));
+  }
+  if (patch.bandCeilingCrawlingPct !== undefined) {
+    nextCeilingCrawl = round1(safeClamp(patch.bandCeilingCrawlingPct, 0, 15, nextCeilingCrawl));
+  }
+  const nextCrawl = round1((nextFloorCrawl + nextCeilingCrawl) / 2);
+
+  const nextDefense =
+    patch.bandDefenseMode !== undefined
+      ? normalizeFxBandDefenseMode(patch.bandDefenseMode)
+      : normalizeFxBandDefenseMode(prevAnchor.bandDefenseMode);
+
+  const recalcBounds = patch.bandWidthPct !== undefined;
+  const safeFx = safeClamp(current.officialFx, 0.5, 1_000_000, 950);
+  const nextFloor = recalcBounds
+    ? roundFx(safeFx * (1 - nextWidth / 100))
+    : prevAnchor.bandFloorFx;
+  const nextCeiling = recalcBounds
+    ? roundFx(safeFx * (1 + nextWidth / 100))
+    : prevAnchor.bandCeilingFx;
+
+  return sanitizeSnapshot({
+    ...current,
+    nominalAnchor: {
+      ...prevAnchor,
+      regime: prevAnchor.regime,
+      bandWidthPct: nextWidth,
+      bandCrawlingPct: nextCrawl,
+      bandFloorCrawlingPct: nextFloorCrawl,
+      bandCeilingCrawlingPct: nextCeilingCrawl,
+      bandDefenseMode: nextDefense,
+      bandFloorFx: nextFloor,
+      bandCeilingFx: nextCeiling,
+    },
+  });
 }
 
 export type CurrencyBoardExitMode = 'managed-float' | 'fx-bands';
@@ -325,10 +898,23 @@ export function applyNominalAnchorSwitch(
 
   nextAnchor.lastAnchorEvent = notice;
 
+  const prevMemory = current.marketMemory;
+  const nextDistrustScore =
+    penaltyPts > 0
+      ? round2(Math.min(5, (prevMemory?.distrustScore ?? 0) + 1.5))
+      : prevMemory?.distrustScore ?? 0;
+  const nextMemory: MarketMemoryState =
+    penaltyPts > 0
+      ? buildMarketMemorySnapshot(0, nextDistrustScore, nextRegime)
+      : prevMemory
+        ? { ...prevMemory, lastAnchorRegime: nextRegime }
+        : createInitialMarketMemory(nextRegime);
+
   const updatedSnapshot = sanitizeSnapshot({
     ...current,
     credibility: Math.max(0, current.credibility - penaltyPts),
     nominalAnchor: nextAnchor,
+    marketMemory: nextMemory,
   });
 
   const milestone = createEventMilestone(
@@ -348,10 +934,10 @@ export function calculateRateCorridorMetrics(
   passiveTna: number,
   activeTna?: number
 ): RateCorridorMetrics {
-  const safePassive = Math.round(safeClamp(passiveTna, 10, 200, 40));
-  const defaultActive = Math.min(230, safePassive + 15);
+  const safePassive = Math.round(safeClamp(passiveTna, 10, 500, 40));
+  const defaultActive = Math.min(500, safePassive + 15);
   const safeActive = Math.round(
-    safeClamp(activeTna ?? defaultActive, safePassive, 230, defaultActive)
+    safeClamp(activeTna ?? defaultActive, safePassive, 500, defaultActive)
   );
   const spreadPts = Math.max(0, safeActive - safePassive);
   const callRateTna = round1(safePassive + spreadPts * 0.42);
@@ -493,21 +1079,37 @@ export function evaluateMaturityWall(
   };
 }
 
+export function getTerm90DayMigrationShare(bonusPct: Term90DayBonusPct): number {
+  if (bonusPct === 5) return 0.18;
+  if (bonusPct === 10) return 0.34;
+  if (bonusPct === 15) return 0.48;
+  return 0;
+}
+
 export function advanceMaturityWall(
   prevWall: MaturityWallState,
   sterilizedLetrasTrn: number,
   nextRemuneratedTrn: number,
   monthlyInflation: number,
-  officialDevalPct: number
+  officialDevalPct: number,
+  term90DayBonusPct: Term90DayBonusPct = 0
 ): { nextWall: MaturityWallState; indexedServiceCostTrn: number } {
   const [m1, m2, m3, m4, m5, m6] = prevWall.bucketsTrn;
-  // M+1 rolls over predominantly into short maturities (M+1..M+3), plus new sterilization inflows
+  const safeBonus = normalizeTerm90DayBonusPct(term90DayBonusPct);
+  const migrationRatio = getTerm90DayMigrationShare(safeBonus);
+  // M+1 rolls over predominantly into short maturities (M+1..M+3), while 90-day Letras term premium organically shifts short rollovers into M+3 & M+4
+  const w1 = Math.max(0.14, 0.56 - migrationRatio * 0.75);
+  const w2 = Math.max(0.18, 0.29 - migrationRatio * 0.25);
+  const shiftedShare = 0.56 - w1 + (0.29 - w2);
+  const w3 = 0.15 + shiftedShare * 0.72;
+  const w4 = shiftedShare * 0.28;
+
   const rolledAndNewShort = Math.max(0, m1 * 0.88 + Math.max(0, sterilizedLetrasTrn));
   const rawNext: [number, number, number, number, number, number] = [
-    m2 + rolledAndNewShort * 0.56,
-    m3 + rolledAndNewShort * 0.29,
-    m4 + rolledAndNewShort * 0.15,
-    m5 + m1 * 0.06,
+    m2 * (1 - migrationRatio * 0.28) + rolledAndNewShort * w1,
+    m3 + rolledAndNewShort * w2,
+    m4 + m2 * (migrationRatio * 0.28) + rolledAndNewShort * w3,
+    m5 + m1 * 0.06 + rolledAndNewShort * w4,
     m6 + m1 * 0.04,
     m1 * 0.02,
   ];
@@ -990,6 +1592,12 @@ export interface BaseTurnContext {
   cityLeakRandomFn?: () => number;
   /** Disable random City Press Leak triggers (e.g., autopilot counterfactual comparison) */
   disableRandomCityLeaks?: boolean;
+  /** Optional deterministic Congress legislative bill trigger override (used in tests/demos) */
+  forcedLegislativeBillType?: LegislativeBillType | null;
+  /** Optional random generator override for deterministic Legislative Agenda tests */
+  legislativeRandomFn?: () => number;
+  /** Disable random Legislative Agenda triggers (e.g., autopilot counterfactual comparison) */
+  disableRandomLegislativeBills?: boolean;
 }
 
 export interface BaseTurnCalculation {
@@ -1030,6 +1638,21 @@ export interface BaseTurnCalculation {
   exportDollarEvent: string | null;
   leakInconsistencyPenaltyPts: number;
   leakEvent: string | null;
+  seasonalCycle?: SeasonalCycleStatus;
+  legislativeEvent?: string | null;
+  fxBandCeilingDefenseUsdM?: number;
+  informativeBandRateHikeTna?: number;
+  conditionalBuyTriggered?: boolean;
+  conditionalBuyExecutedUsdM?: number;
+  pgnmLiquidationUsdM?: number;
+  blendReserveDeltaUsdM?: number;
+  circuitBreakerTriggered?: boolean;
+  circuitBreakerEvent?: string | null;
+  productiveCreditReliefPts?: number;
+  bondIntegrationRemuneratedReliefTrn?: number;
+  stockCepoReservesDrainUsdM?: number;
+  stockCepoGapShockPp?: number;
+  swapTranchesMonthlyCostUsdM?: number;
   prevZeroCredibilityStreak: number;
   prevZeroMinistryStreak: number;
 }
@@ -1121,11 +1744,27 @@ export function clonePolicyBaseline(
   return {
     policyRateTna: policy.policyRateTna,
     activeRepoRateTna: policy.activeRepoRateTna,
+    rateCorridorMode:
+      policy.rateCorridorMode === 'real-rate-target' ? 'real-rate-target' : 'manual-tna',
+    targetRealSpreadPp: policy.targetRealSpreadPp ?? 2.0,
+    minPlazoFijoRateTna: policy.minPlazoFijoRateTna ?? policy.policyRateTna,
+    term90DayBonusPct: normalizeTerm90DayBonusPct(policy.term90DayBonusPct),
     reserveRequirementPct: policy.reserveRequirementPct,
+    encajePesoSightPct: policy.encajePesoSightPct,
+    encajePesoTermPct: policy.encajePesoTermPct,
+    encajeUsdPct: policy.encajeUsdPct,
+    termEncajeBondIntegrationPct: policy.termEncajeBondIntegrationPct ?? 0,
+    productiveCreditQuotaPct: normalizeProductiveCreditQuotaPct(policy.productiveCreditQuotaPct),
+    pgnmLimitPct: normalizePgnmLimitPct(policy.pgnmLimitPct),
     exchangeRegime: deriveExchangeRegimeFromCepo(policy.cepoLayers),
     cepoLayers: { ...policy.cepoLayers },
+    cepoStockDebtRestriction: policy.cepoStockDebtRestriction,
     crawlingPegRatePct: policy.crawlingPegRatePct,
     fxInterventionUsdM: policy.fxInterventionUsdM,
+    conditionalBuyEnabled: Boolean(policy.conditionalBuyEnabled),
+    conditionalBuyQuotaUsdM: Math.round(safeClamp(policy.conditionalBuyQuotaUsdM ?? 500, 0, 2000, 500)),
+    fxCircuitBreakerEnabled: Boolean(policy.fxCircuitBreakerEnabled),
+    exportBlendScheme: normalizeExportBlendScheme(policy.exportBlendScheme),
     sterilizationPct: policy.sterilizationPct,
     sterilizationStrategy: normalizeSterilizationStrategy(policy.sterilizationStrategy),
     rofexIntervention: policy.rofexIntervention,
@@ -1137,13 +1776,37 @@ export function areControlsModified(
   current: PolicyDecision,
   baseline: Omit<PolicyDecision, 'statement'>
 ): boolean {
+  const currentMode = current.rateCorridorMode === 'real-rate-target' ? 'real-rate-target' : 'manual-tna';
+  const baselineMode = baseline.rateCorridorMode === 'real-rate-target' ? 'real-rate-target' : 'manual-tna';
   return (
     current.policyRateTna !== baseline.policyRateTna ||
-    (current.activeRepoRateTna ?? Math.min(230, current.policyRateTna + 15)) !==
-      (baseline.activeRepoRateTna ?? Math.min(230, baseline.policyRateTna + 15)) ||
+    (current.activeRepoRateTna ?? Math.min(500, current.policyRateTna + 15)) !==
+      (baseline.activeRepoRateTna ?? Math.min(500, baseline.policyRateTna + 15)) ||
+    currentMode !== baselineMode ||
+    (currentMode === 'real-rate-target' &&
+      (current.targetRealSpreadPp ?? 2.0) !== (baseline.targetRealSpreadPp ?? 2.0)) ||
+    (current.minPlazoFijoRateTna ?? current.policyRateTna) !==
+      (baseline.minPlazoFijoRateTna ?? baseline.policyRateTna) ||
+    normalizeTerm90DayBonusPct(current.term90DayBonusPct) !==
+      normalizeTerm90DayBonusPct(baseline.term90DayBonusPct) ||
     current.reserveRequirementPct !== baseline.reserveRequirementPct ||
+    (current.encajePesoSightPct ?? Math.round(current.reserveRequirementPct * 1.15)) !==
+      (baseline.encajePesoSightPct ?? Math.round(baseline.reserveRequirementPct * 1.15)) ||
+    (current.encajePesoTermPct ?? Math.round(current.reserveRequirementPct * 0.72)) !==
+      (baseline.encajePesoTermPct ?? Math.round(baseline.reserveRequirementPct * 0.72)) ||
+    (current.encajeUsdPct ?? 25) !== (baseline.encajeUsdPct ?? 25) ||
+    (current.termEncajeBondIntegrationPct ?? 0) !== (baseline.termEncajeBondIntegrationPct ?? 0) ||
+    normalizeProductiveCreditQuotaPct(current.productiveCreditQuotaPct) !==
+      normalizeProductiveCreditQuotaPct(baseline.productiveCreditQuotaPct) ||
+    normalizePgnmLimitPct(current.pgnmLimitPct) !== normalizePgnmLimitPct(baseline.pgnmLimitPct) ||
     current.crawlingPegRatePct !== baseline.crawlingPegRatePct ||
     current.fxInterventionUsdM !== baseline.fxInterventionUsdM ||
+    Boolean(current.conditionalBuyEnabled) !== Boolean(baseline.conditionalBuyEnabled) ||
+    (Boolean(current.conditionalBuyEnabled) &&
+      (current.conditionalBuyQuotaUsdM ?? 500) !== (baseline.conditionalBuyQuotaUsdM ?? 500)) ||
+    Boolean(current.fxCircuitBreakerEnabled) !== Boolean(baseline.fxCircuitBreakerEnabled) ||
+    normalizeExportBlendScheme(current.exportBlendScheme) !==
+      normalizeExportBlendScheme(baseline.exportBlendScheme) ||
     current.sterilizationPct !== baseline.sterilizationPct ||
     normalizeSterilizationStrategy(current.sterilizationStrategy) !==
       normalizeSterilizationStrategy(baseline.sterilizationStrategy) ||
@@ -1152,7 +1815,8 @@ export function areControlsModified(
     current.cepoLayers.importQuotas !== baseline.cepoLayers.importQuotas ||
     current.cepoLayers.financialDollarIntervention !==
       baseline.cepoLayers.financialDollarIntervention ||
-    current.cepoLayers.retailSavingsRestriction !== baseline.cepoLayers.retailSavingsRestriction
+    current.cepoLayers.retailSavingsRestriction !== baseline.cepoLayers.retailSavingsRestriction ||
+    Boolean(current.cepoStockDebtRestriction) !== Boolean(baseline.cepoStockDebtRestriction)
   );
 }
 
@@ -1258,7 +1922,7 @@ export function calculateSterilizationAuctionMetrics(
   policy: PolicyDecision
 ): SterilizationAuctionMetrics {
   const current = sanitizeSnapshot(rawCurrent);
-  const safeTna = safeClamp(policy.policyRateTna, 10, 200, current.policyRateTna);
+  const safeTna = resolveEffectivePassiveRateTna(policy, current);
   const safeFxInt = safeClamp(policy.fxInterventionUsdM, -2000, 2000, 0);
   const safeSterilPct = safeClamp(policy.sterilizationPct, 0, 100, 50);
   const strategy = normalizeSterilizationStrategy(policy.sterilizationStrategy);
@@ -1279,9 +1943,36 @@ export function calculateSterilizationAuctionMetrics(
         )
       )
     : 0;
+  const blendScheme = normalizeExportBlendScheme(policy.exportBlendScheme);
+  const blendPurchaseUsdM = EXPORT_BLEND_SPECS[blendScheme].officialPurchaseUsdM;
+  const blendBuyPesosTrn =
+    blendPurchaseUsdM > 0
+      ? round2(safeClamp((blendPurchaseUsdM * current.officialFx) / 1_000_000, 0, 80, 0))
+      : 0;
+
+  const conditionalStatus = computeConditionalFxBuyStatus(current, policy);
+  const conditionalBuyPesosTrn =
+    conditionalStatus.executedUsdM > 0
+      ? round2(safeClamp((conditionalStatus.executedUsdM * current.officialFx) / 1_000_000, 0, 80, 0))
+      : 0;
+
+  const prevPgnm = normalizePgnmLimitPct(current.pgnmLimitPct);
+  const nextPgnm = normalizePgnmLimitPct(policy.pgnmLimitPct);
+  const pgnmLiquidationUsdM = nextPgnm < prevPgnm ? ((prevPgnm - nextPgnm) / 10) * 350 : 0;
+  const pgnmBuyPesosTrn =
+    pgnmLiquidationUsdM > 0
+      ? round2(safeClamp((pgnmLiquidationUsdM * current.officialFx) / 1_000_000, 0, 80, 0))
+      : 0;
+
   const spotFxBuyPesosTrn =
     safeFxInt > 0 ? round2(safeClamp((safeFxInt * current.officialFx) / 1_000_000, 0, 100, 0)) : 0;
-  const fxBuyPesosTrn = round2(spotFxBuyPesosTrn + exportDollarBuyPesosTrn);
+  const fxBuyPesosTrn = round2(
+    spotFxBuyPesosTrn +
+      exportDollarBuyPesosTrn +
+      blendBuyPesosTrn +
+      conditionalBuyPesosTrn +
+      pgnmBuyPesosTrn
+  );
   const targetSterilizedLetrasTrn = round2(fxBuyPesosTrn * (safeSterilPct / 100));
 
   const confidenceDeficit = safeClamp((85 - current.credibility) / 85, 0, 1, 0.4);
@@ -1295,14 +1986,19 @@ export function calculateSterilizationAuctionMetrics(
   );
 
   const isPragmaticDesk = current.presidentArchetype === 'pragmatic-desk';
+  const distrustPremiumTna = current.marketMemory?.distrustPremiumTna ?? 0;
+  const distrustScore = current.marketMemory?.distrustScore ?? 0;
+  const traitMods = getActiveTraitModifiers(current.presidentTraits);
 
   if (strategy === 'absorb-quantity') {
     const basePremiumTna = safeClamp(5 + marketStress * 20, 5, 25, 10);
+    const archetypeAdj = isPragmaticDesk ? basePremiumTna * 0.65 : basePremiumTna;
+    const hawkDiscounted = archetypeAdj * (1 - traitMods.auctionPremiumDiscountPct);
     const ratePremiumTna = round1(
-      isPragmaticDesk ? safeClamp(basePremiumTna * 0.65, 3, 20, 6.5) : basePremiumTna,
+      safeClamp(hawkDiscounted + distrustPremiumTna, 3, 42, 10),
       10
     );
-    const effectiveLetrasTna = round1(safeClamp(safeTna + ratePremiumTna, 10, 225, safeTna), safeTna);
+    const effectiveLetrasTna = round1(safeClamp(safeTna + ratePremiumTna, 10, 540, safeTna), safeTna);
     return {
       strategy,
       rolloverPct: 100,
@@ -1319,13 +2015,15 @@ export function calculateSterilizationAuctionMetrics(
   // 'fix-rate': cap yield at policyRateTna; market may under-subscribe if confidence/real rate is weak
   const ratingRolloverAdj = current.creditRating ? current.creditRating.rolloverBonusPp * 0.6 : 0;
   const archetypeRolloverAdj = isPragmaticDesk ? 7 : 0;
+  const distrustRolloverPenalty = Math.min(12, distrustScore * 2.5);
   const rawRollover =
     98 -
     confidenceDeficit * 34 -
     inflationStress * 18 +
     safeClamp(realRateDiffPct * 3.5, -18, 10, 0) +
     ratingRolloverAdj +
-    archetypeRolloverAdj;
+    archetypeRolloverAdj -
+    distrustRolloverPenalty;
   const rolloverPct = Math.round(safeClamp(rawRollover, 38, 100, 80));
   const rolloverRatio = rolloverPct / 100;
 
@@ -1893,7 +2591,7 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
   const totalMonetaryStockTrn = round2(monetaryBaseTrn + remuneratedLiabilitiesTrn, 30.0);
   const activityIndex = round1(safeClamp(snapshot.activityIndex, 60.0, 130.0, 100.0), 100.0);
   const credibility = Math.round(safeClamp(snapshot.credibility, 0, 100, 50));
-  const policyRateTna = Math.round(safeClamp(snapshot.policyRateTna, 10, 200, 50));
+  const policyRateTna = Math.round(safeClamp(snapshot.policyRateTna, 10, 500, 50));
   const policyRateTem = tnaToTem(policyRateTna);
   const reserveRequirementPct = Math.round(safeClamp(snapshot.reserveRequirementPct, 5, 60, 25));
   const treasuryDeficitTrn = round2(safeClamp(snapshot.treasuryDeficitTrn, 0.1, 20.0, 1.0), 1.0);
@@ -1914,6 +2612,60 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
       : 'crawling-peg';
   const cepoLayers = normalizeCepoLayers(snapshot.cepoLayers, fallbackRegime);
   const exchangeRegime = deriveExchangeRegimeFromCepo(cepoLayers);
+
+  const encajePesoSightPct = Math.round(
+    safeClamp(
+      snapshot.encajePesoSightPct ?? Math.round(reserveRequirementPct * 1.15),
+      10,
+      70,
+      30
+    )
+  );
+  const encajePesoTermPct = Math.round(
+    safeClamp(
+      snapshot.encajePesoTermPct ?? Math.round(reserveRequirementPct * 0.72),
+      5,
+      50,
+      18
+    )
+  );
+  const encajeUsdPct = Math.round(safeClamp(snapshot.encajeUsdPct ?? 25, 10, 60, 25));
+  const termEncajeBondIntegrationPct = Math.round(
+    safeClamp(snapshot.termEncajeBondIntegrationPct ?? 0, 0, 40, 0)
+  );
+  const productiveCreditQuotaPct = normalizeProductiveCreditQuotaPct(
+    snapshot.productiveCreditQuotaPct
+  );
+  const commercialDebtStockUsdB = round1(
+    safeClamp(
+      snapshot.commercialDebtStockUsdB ??
+        getDefaultCommercialDebtStockUsdB(snapshot.scenarioId, countActiveCepoLayers(cepoLayers)),
+      0,
+      60,
+      18
+    )
+  );
+  const cepoStockDebtRestriction =
+    snapshot.cepoStockDebtRestriction !== undefined
+      ? Boolean(snapshot.cepoStockDebtRestriction)
+      : countActiveCepoLayers(cepoLayers) > 0 && commercialDebtStockUsdB > 8;
+  const boprealLiabilityUsdM = Math.round(
+    safeClamp(snapshot.boprealLiabilityUsdM ?? 0, 0, 50000, 0)
+  );
+  const activeSwapTranches: SwapTrancheId[] = Array.isArray(snapshot.activeSwapTranches)
+    ? snapshot.activeSwapTranches.filter(
+        (id): id is SwapTrancheId =>
+          id === 'pboc-tranche-1' || id === 'bis-repo-line' || id === 'caf-bridge'
+      )
+    : [];
+  const letrasIntransferiblesUsdM = Math.round(
+    safeClamp(
+      snapshot.letrasIntransferiblesUsdM ?? getDefaultLetrasIntransferiblesUsdM(snapshot.scenarioId),
+      0,
+      90000,
+      24000
+    )
+  );
 
   const rawGlobal = snapshot.globalContext ?? DEFAULT_GLOBAL_CONTEXT;
   const safeFed = round2(safeClamp(rawGlobal.fedRatePct, 1.0, 6.5, 4.5), 4.5);
@@ -1942,6 +2694,32 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
       : [],
   };
 
+  const realSolvency = computeBcraRealSolvency(
+    {
+      netReservesUsdM,
+      usdDepositEncajesUsdM,
+      activeSwapsUsdM,
+      monetaryBaseTrn,
+      remuneratedLiabilitiesTrn,
+      officialFx,
+      boprealLiabilityUsdM,
+      letrasIntransferiblesUsdM,
+      scenarioId: snapshot.scenarioId,
+    },
+    snapshot.realSolvency && snapshot.realSolvency.openRofexNotionalUsdM > 0
+      ? [
+          {
+            id: 'rofex-carry',
+            issuedMonth: 1,
+            maturityMonth: 4,
+            level: 'low',
+            notionalUsdM: snapshot.realSolvency.openRofexNotionalUsdM,
+            strikeFx: officialFx,
+          },
+        ]
+      : []
+  );
+
   return {
     ...snapshot,
     month: Math.round(safeClamp(snapshot.month, -12, 999, 1)),
@@ -1965,6 +2743,19 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
     policyRateTna,
     policyRateTem,
     reserveRequirementPct,
+    encajePesoSightPct,
+    encajePesoTermPct,
+    encajeUsdPct,
+    termEncajeBondIntegrationPct,
+    productiveCreditQuotaPct,
+    cepoStockDebtRestriction,
+    commercialDebtStockUsdB,
+    boprealLiabilityUsdM,
+    lastBoprealNotice: snapshot.lastBoprealNotice ?? null,
+    activeSwapTranches,
+    lastSwapTrancheNotice: snapshot.lastSwapTrancheNotice ?? null,
+    letrasIntransferiblesUsdM,
+    realSolvency,
     exchangeRegime,
     cepoLayers,
     globalContext,
@@ -1978,10 +2769,26 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
             safeClamp(
               snapshot.activeRepoRateTna,
               policyRateTna,
-              230,
-              Math.min(230, policyRateTna + 15)
+              500,
+              Math.min(500, policyRateTna + 15)
             )
           )
+        : undefined,
+    minPlazoFijoRateTna:
+      snapshot.minPlazoFijoRateTna !== undefined
+        ? Math.round(safeClamp(snapshot.minPlazoFijoRateTna, 10, 500, policyRateTna))
+        : undefined,
+    term90DayBonusPct:
+      snapshot.term90DayBonusPct !== undefined
+        ? normalizeTerm90DayBonusPct(snapshot.term90DayBonusPct)
+        : undefined,
+    pgnmLimitPct:
+      snapshot.pgnmLimitPct !== undefined
+        ? normalizePgnmLimitPct(snapshot.pgnmLimitPct)
+        : undefined,
+    exportBlendScheme:
+      snapshot.exportBlendScheme !== undefined
+        ? normalizeExportBlendScheme(snapshot.exportBlendScheme)
         : undefined,
     nominalAnchor: normalizeNominalAnchorState(snapshot.nominalAnchor, {
       monthlyInflation,
@@ -2013,6 +2820,18 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
       snapshot.mandateStartMonth !== undefined
         ? Math.round(safeClamp(snapshot.mandateStartMonth, 1, 999, 1))
         : undefined,
+    mandateLengthMonths:
+      snapshot.mandateLengthMonths !== undefined
+        ? Math.round(safeClamp(snapshot.mandateLengthMonths, 12, 48, TOTAL_MANDATE_MONTHS))
+        : undefined,
+    marketMemory: snapshot.marketMemory
+      ? normalizeMarketMemoryState(snapshot.marketMemory, snapshot.nominalAnchor?.regime)
+      : undefined,
+    activeLegislativeBill: snapshot.activeLegislativeBill ?? null,
+    lastLegislativeNotice: snapshot.lastLegislativeNotice ?? null,
+    presidentTraits: snapshot.presidentTraits
+      ? normalizePresidentTraitTree(snapshot.presidentTraits)
+      : undefined,
     consecutiveZeroCredibilityMonths:
       credibility <= 0
         ? Math.max(
@@ -2165,8 +2984,13 @@ export function calculateBaseTurn(
   context: BaseTurnContext
 ): BaseTurnCalculation {
   const current = sanitizeSnapshot(rawCurrent);
-  const safeTna = safeClamp(policy.policyRateTna, 10, 200, current.policyRateTna);
-  const safeEncajes = safeClamp(policy.reserveRequirementPct, 5, 60, current.reserveRequirementPct);
+  const safeTna = resolveEffectivePassiveRateTna(policy, current);
+  const depositTna =
+    policy.minPlazoFijoRateTna !== undefined
+      ? Math.round(safeClamp(policy.minPlazoFijoRateTna, 10, 500, safeTna))
+      : safeTna;
+  const encajeInfo = resolveDifferentiatedEncajeMetrics(policy, current);
+  const safeEncajes = encajeInfo.compositeEncajePct;
   const safeFxInt = safeClamp(policy.fxInterventionUsdM, -2000, 2000, 0);
   const safeSterilPct = safeClamp(policy.sterilizationPct, 0, 100, 50);
   const safeCrawlPct = safeClamp(policy.crawlingPegRatePct, 0, 15, 2.0);
@@ -2177,8 +3001,110 @@ export function calculateBaseTurn(
   const hadCepoBefore = countActiveCepoLayers(prevCepoLayers) > 0;
   const isUnifiedFloatNow = countActiveCepoLayers(cepoLayers) === 0;
 
+  const prevStockRestriction = Boolean(current.cepoStockDebtRestriction);
+  const nextStockRestriction =
+    policy.cepoStockDebtRestriction !== undefined
+      ? Boolean(policy.cepoStockDebtRestriction)
+      : prevStockRestriction;
+  const currentDebtStockUsdB = current.commercialDebtStockUsdB ?? 0;
+  const liftingStockWithBacklog =
+    prevStockRestriction && !nextStockRestriction && currentDebtStockUsdB > 8.0;
+  const cleanStockRelease =
+    prevStockRestriction && !nextStockRestriction && currentDebtStockUsdB <= 8.0;
+  const stockCepoReservesDrainUsdM = liftingStockWithBacklog
+    ? -Math.min(1200, Math.round((currentDebtStockUsdB - 8.0) * 35))
+    : 0;
+  const stockCepoGapShockPp = liftingStockWithBacklog
+    ? round1(Math.min(11.0, (currentDebtStockUsdB - 8.0) * 0.36))
+    : cleanStockRelease
+      ? -1.5
+      : 0;
+  const stockCepoCredDelta = liftingStockWithBacklog ? -3 : cleanStockRelease ? 2 : 0;
+  const stockCepoExportersDelta = cleanStockRelease ? 3 : 0;
+  const nextCommercialDebtStockUsdB = round1(
+    safeClamp(
+      liftingStockWithBacklog
+        ? currentDebtStockUsdB - Math.min(6.0, currentDebtStockUsdB * 0.25)
+        : cleanStockRelease
+          ? Math.max(0, currentDebtStockUsdB - Math.min(2.5, currentDebtStockUsdB * 0.4))
+          : nextStockRestriction && cepoLayers.importQuotas
+            ? currentDebtStockUsdB + 0.3
+            : !cepoLayers.importQuotas && current.netReservesUsdM > 0
+              ? Math.max(0, currentDebtStockUsdB - 0.2)
+              : currentDebtStockUsdB,
+      0,
+      60,
+      currentDebtStockUsdB
+    )
+  );
+
   const tem = tnaToTem(safeTna);
+  const depositTem = tnaToTem(depositTna);
   const realRateDiffPct = round2(tem - current.monthlyInflation);
+  const depositSpreadOverPolicyTem = depositTem - tem;
+  const depositGapAdjustmentPp =
+    policy.minPlazoFijoRateTna !== undefined && depositTna !== safeTna
+      ? depositTna > safeTna
+        ? -round2(safeClamp(depositSpreadOverPolicyTem * 1.1, 0, 5.5, 0))
+        : round2(safeClamp(-depositSpreadOverPolicyTem * 0.7, 0, 3.0, 0))
+      : 0;
+  const depositReserveBonusUsdM =
+    policy.minPlazoFijoRateTna !== undefined && depositTna > safeTna
+      ? Math.round(safeClamp(depositSpreadOverPolicyTem * 28, 0, 180, 0))
+      : 0;
+  const depositBanksMarginDelta =
+    policy.minPlazoFijoRateTna !== undefined && depositTna !== safeTna
+      ? depositTna - safeTna > 10
+        ? -Math.round(safeClamp((depositTna - safeTna) / 18, 0, 6, 0))
+        : safeTna - depositTna > 10
+          ? 1
+          : 0
+      : 0;
+  const term90DayBonusPct = normalizeTerm90DayBonusPct(policy.term90DayBonusPct);
+  const term90DayMigrationShare = getTerm90DayMigrationShare(term90DayBonusPct);
+  const term90DayBonusTnaCost = round2(term90DayBonusPct * term90DayMigrationShare);
+  const term90DayBanksBonus = term90DayBonusPct >= 10 ? 2 : term90DayBonusPct === 5 ? 1 : 0;
+
+  const blendScheme = normalizeExportBlendScheme(policy.exportBlendScheme);
+  const blendSpec = EXPORT_BLEND_SPECS[blendScheme];
+  const blendReserveDeltaUsdM = blendSpec.reserveDeltaUsdM;
+  const blendOfficialPurchaseUsdM = blendSpec.officialPurchaseUsdM;
+  const blendGapReliefPp = -blendSpec.gapReliefPp;
+  const blendExportersDelta = blendSpec.exportersDelta;
+  const blendPesosTrn =
+    blendOfficialPurchaseUsdM > 0
+      ? round2(safeClamp((blendOfficialPurchaseUsdM * current.officialFx) / 1_000_000, 0, 80, 0))
+      : 0;
+
+  const conditionalStatus = computeConditionalFxBuyStatus(current, policy);
+  const conditionalBuyTriggered = conditionalStatus.triggered;
+  const conditionalBuyExecutedUsdM = conditionalStatus.executedUsdM;
+  const conditionalBuyPesosTrn =
+    conditionalBuyExecutedUsdM > 0
+      ? round2(safeClamp((conditionalBuyExecutedUsdM * current.officialFx) / 1_000_000, 0, 80, 0))
+      : 0;
+
+  const prevPgnm = normalizePgnmLimitPct(current.pgnmLimitPct);
+  const nextPgnm = normalizePgnmLimitPct(policy.pgnmLimitPct);
+  const pgnmReductionSteps = nextPgnm < prevPgnm ? (prevPgnm - nextPgnm) / 10 : 0;
+  const pgnmLiquidationUsdM = pgnmReductionSteps * 350;
+  const pgnmPesosTrn =
+    pgnmLiquidationUsdM > 0
+      ? round2(safeClamp((pgnmLiquidationUsdM * current.officialFx) / 1_000_000, 0, 80, 0))
+      : 0;
+  const pgnmOngoingGapPp =
+    nextPgnm === 0 ? -2.2 : nextPgnm === 10 ? -1.0 : nextPgnm === 30 ? 1.2 : 0;
+  const pgnmBanksDelta =
+    pgnmReductionSteps > 0
+      ? -4 * pgnmReductionSteps
+      : nextPgnm === 0
+        ? -2
+        : nextPgnm === 10
+          ? -1
+          : nextPgnm === 30
+            ? 2
+            : 0;
+
   const nextMonth = current.month + 1;
 
   // Global Macro Context (fluctuates every 3 months; special 2-phase cycle in Súper Ciclo)
@@ -2333,6 +3259,23 @@ export function calculateBaseTurn(
     };
   }
 
+  // Phase 2: Market Memory (Consistencia Acumulada vs Prima de Desconfianza), Argentine Seasonality & Dynamic Traits
+  const activeMemory = current.marketMemory ?? createInitialMarketMemory(current.nominalAnchor?.regime);
+  const anchoringDiscount = activeMemory.anchoringDiscountFactor;
+  const distrustGapPp = activeMemory.distrustGapPressurePp;
+  const seasonalCycle = getArgentineSeasonalCycle(current.month);
+  const traitMods = getActiveTraitModifiers(current.presidentTraits);
+
+  // Unresolved pending Legislative Agenda bill automatically gets enacted unfavorably on turn execution
+  const unresolvedPendingBill =
+    current.activeLegislativeBill && current.activeLegislativeBill.status === 'pending'
+      ? current.activeLegislativeBill
+      : null;
+  const enactedBillCredDelta = unresolvedPendingBill ? -7 : 0;
+  const enactedBillGapPp = unresolvedPendingBill ? 4.8 : 0;
+  const enactedBillBanksDelta = unresolvedPendingBill ? -7 : 0;
+  const enactedBillDeficitDeltaTrn = unresolvedPendingBill ? 0.35 : 0;
+
   // City Press Leak: if a leak is still 'pending' when closing the turn, apply its silence cost automatically
   const unresolvedPendingLeak =
     current.activeCityLeak && current.activeCityLeak.status === 'pending'
@@ -2458,9 +3401,58 @@ export function calculateBaseTurn(
     );
   }
 
-  // Apply active Management Style FX correction risk & unresolved pending City Press Leak gap impact
-  if (styleFxAnchorGapPp !== 0 || pendingLeakGapPp !== 0) {
-    nextFxGap = safeClamp(nextFxGap + styleFxAnchorGapPp + pendingLeakGapPp, 0.5, 280, nextFxGap);
+  // Apply active Management Style FX correction risk, retail Plazo Fijo gap relief, Export Blend, PGNM, Stock Cepo, Productive Credit, Seasonality, Market Memory, Traits, Legislative & City Leak
+  const productiveCreditGapPp =
+    encajeInfo.productiveCreditQuotaPct > 0
+      ? round1((encajeInfo.productiveCreditQuotaPct / 15) * 0.4)
+      : 0;
+  const totalPhase2GapDeltaPp =
+    seasonalCycle.fxGapImpactPp +
+    distrustGapPp +
+    traitMods.fxGapDeltaPp +
+    enactedBillGapPp;
+  if (
+    styleFxAnchorGapPp !== 0 ||
+    pendingLeakGapPp !== 0 ||
+    depositGapAdjustmentPp !== 0 ||
+    blendGapReliefPp !== 0 ||
+    pgnmOngoingGapPp !== 0 ||
+    stockCepoGapShockPp !== 0 ||
+    productiveCreditGapPp !== 0 ||
+    totalPhase2GapDeltaPp !== 0
+  ) {
+    nextFxGap = safeClamp(
+      nextFxGap +
+        styleFxAnchorGapPp +
+        pendingLeakGapPp +
+        depositGapAdjustmentPp +
+        blendGapReliefPp +
+        pgnmOngoingGapPp +
+        stockCepoGapShockPp +
+        productiveCreditGapPp +
+        totalPhase2GapDeltaPp,
+      0.5,
+      280,
+      nextFxGap
+    );
+  }
+
+  // FX Volatility Circuit Breaker (±2.5% threshold flash ROFEX / tactical smoothing)
+  let circuitBreakerTriggered = false;
+  let circuitBreakerReserveCostUsdM = 0;
+  let circuitBreakerEvent: string | null = null;
+  if (policy.fxCircuitBreakerEnabled && !isCurrencyBoardActive) {
+    const gapSpikePp = Math.max(0, nextFxGap - current.fxGap);
+    if (officialDevalPct >= 3.5 || safeShockGap >= 4.0 || gapSpikePp >= 4.0 || currencyRunTriggered) {
+      circuitBreakerTriggered = true;
+      circuitBreakerReserveCostUsdM = Math.min(250, Math.round(90 + gapSpikePp * 18));
+      const trimmedGapPp = round1(safeClamp(Math.max(1.2, gapSpikePp * 0.42), 1.2, 8.5, 2.0));
+      nextFxGap = safeClamp(nextFxGap - trimmedGapPp, 0.5, 280, nextFxGap);
+      if (effectiveRegime === 'free-float' && officialDevalPct > 6) {
+        officialDevalPct = round2(officialDevalPct - Math.min(2.5, (officialDevalPct - 6) * 0.25));
+      }
+      circuitBreakerEvent = `Circuit Breaker Cambiario (±2,5%) activado: subasta relámpago ROFEX/spot (-USD ${circuitBreakerReserveCostUsdM}M) amortiguó -${formatNumber(trimmedGapPp, 1)} pp de salto cambiario.`;
+    }
   }
 
   // Verify active 2-turn official denial commitments against this turn's policy decisions
@@ -2530,7 +3522,7 @@ export function calculateBaseTurn(
   // 3. Endogenous interest emission, Rate Corridor, Maturity Wall surcharge & Sterilization Auction
   const corridorMetrics =
     policy.activeRepoRateTna !== undefined
-      ? calculateRateCorridorMetrics(safeTna, policy.activeRepoRateTna)
+      ? calculateRateCorridorMetrics(safeTna, Math.max(safeTna, policy.activeRepoRateTna))
       : null;
   const maturityWallSummary = current.maturityWall
     ? evaluateMaturityWall(current.maturityWall, current.month)
@@ -2547,13 +3539,16 @@ export function calculateBaseTurn(
   const effectiveRemuneratedTna = safeClamp(
     auctionMetrics.effectiveLetrasTna +
       maturityWallSurchargeTna +
+      term90DayBonusTnaCost +
       (corridorMetrics?.endogenousRateAdjustmentPct ?? 0),
     10,
-    245,
+    560,
     auctionMetrics.effectiveLetrasTna
   );
   const effectiveRemuneratedTem =
-    maturityWallSurchargeTna !== 0 || (corridorMetrics?.endogenousRateAdjustmentPct ?? 0) !== 0
+    maturityWallSurchargeTna !== 0 ||
+    term90DayBonusTnaCost !== 0 ||
+    (corridorMetrics?.endogenousRateAdjustmentPct ?? 0) !== 0
       ? tnaToTem(effectiveRemuneratedTna)
       : auctionMetrics.effectiveLetrasTem;
 
@@ -2574,16 +3569,35 @@ export function calculateBaseTurn(
         )
       : 0;
 
+  const bondIntegrationRemuneratedReliefTrn =
+    encajeInfo.bondIntegrationPct > 0
+      ? round2(
+          safeClamp(
+            current.remuneratedLiabilitiesTrn *
+              (encajeInfo.bondIntegrationPct / 100) *
+              (encajeInfo.termPct / 100) *
+              0.48,
+            0,
+            18,
+            0
+          )
+        )
+      : 0;
+  const effectiveInterestBaseTrn = Math.max(
+    0.1,
+    current.remuneratedLiabilitiesTrn - bondIntegrationRemuneratedReliefTrn * 0.65
+  );
+
   const endogenousEmissionTrn = round2(
     safeClamp(
-      current.remuneratedLiabilitiesTrn * (effectiveRemuneratedTem / 100) + indexedDebtServiceTrn,
+      effectiveInterestBaseTrn * (effectiveRemuneratedTem / 100) + indexedDebtServiceTrn,
       0,
       500,
       0
     )
   );
   const currentDeficitNeed = round2(
-    safeClamp(current.treasuryDeficitTrn + safeShockTreas, 0.1, 15.0, 0.8)
+    safeClamp(current.treasuryDeficitTrn + safeShockTreas + enactedBillDeficitDeltaTrn, 0.1, 15.0, 0.8)
   );
   const fiscalEmissionTrn = effectiveTreasuryAssistance ? currentDeficitNeed : 0;
 
@@ -2593,7 +3607,11 @@ export function calculateBaseTurn(
   const sterilizationRate = safeSterilPct / 100;
 
   const totalFxPurchasePesosTrn = round2(
-    (fxInterventionPesosTrn > 0 ? fxInterventionPesosTrn : 0) + exportDollarPesosTrn
+    (fxInterventionPesosTrn > 0 ? fxInterventionPesosTrn : 0) +
+      exportDollarPesosTrn +
+      blendPesosTrn +
+      conditionalBuyPesosTrn +
+      pgnmPesosTrn
   );
   const sterilizedLetrasTrn = auctionMetrics.actualSterilizedLetrasTrn;
   const directUnsterilizedFxTrn =
@@ -2606,8 +3624,8 @@ export function calculateBaseTurn(
     unsterilizedPesosTrn,
   ];
 
-  const encajeDelta = safeEncajes - current.reserveRequirementPct;
-  const encajeLiquidityFactor = (safeEncajes - 20) * 0.04;
+  const encajeDelta = encajeInfo.effectiveLiquidityEncajePct - current.reserveRequirementPct;
+  const encajeLiquidityFactor = (encajeInfo.effectiveLiquidityEncajePct - 20) * 0.04;
   const sterilizationFromEncajesTrn = round2(
     safeClamp(current.monetaryBaseTrn * (encajeDelta / 100) * 0.35, -30, 30, 0)
   );
@@ -2626,6 +3644,7 @@ export function calculateBaseTurn(
   const netLiabilitiesFlowTrn =
     endogenousEmissionTrn * effectiveRolloverPropensity +
     sterilizedLetrasTrn -
+    bondIntegrationRemuneratedReliefTrn -
     auctionMetrics.unrenewedStockLeakTrn -
     (realRateDiffPct < -2 && auctionMetrics.strategy !== 'absorb-quantity'
       ? current.remuneratedLiabilitiesTrn * 0.06
@@ -2737,19 +3756,36 @@ export function calculateBaseTurn(
     nextFxGap = safeClamp(nextFxGap + scenarioGapShockPp, 0.5, 280, nextFxGap);
   }
 
+  const activeSwapTranches = current.activeSwapTranches ?? [];
+  const swapTranchesMonthlyCostUsdM = activeSwapTranches.reduce((sum, id) => {
+    const spec = SWAP_TRANCHE_CATALOG.find((s) => s.id === id);
+    return sum + (spec ? spec.monthlyInterestUsdM : 0);
+  }, 0);
+  const nextActiveSwapsUsdM = current.activeSwapsUsdM ?? 1500;
+  const grossBufferDrainReliefMultiplier = nextActiveSwapsUsdM >= 3000 ? 0.8 : 1.0;
+
   const sectorReserveDrainUsdM =
     (bankRunActive ? -750 : 0) +
     (exporterStrikeActive ? -850 : 0) +
-    encajeMetrics.panicReserveDrainUsdM +
+    Math.round(encajeMetrics.panicReserveDrainUsdM * grossBufferDrainReliefMultiplier) +
     electoralReserveOutflowUsdM +
-    scenarioReserveShockUsdM;
+    scenarioReserveShockUsdM +
+    stockCepoReservesDrainUsdM -
+    circuitBreakerReserveCostUsdM -
+    swapTranchesMonthlyCostUsdM;
 
   let nextNetReservesUsdM = Math.round(
     safeClamp(
       current.netReservesUsdM +
         safeFxInt +
         exportDollarInflowUsdM +
+        blendReserveDeltaUsdM +
+        conditionalBuyExecutedUsdM +
+        pgnmLiquidationUsdM +
+        depositReserveBonusUsdM +
         pendingLeakReservesUsdM +
+        seasonalCycle.reservesImpactUsdM +
+        traitMods.reservesBonusUsdM +
         safeShockRes +
         gapLeakageUsdM +
         realRateCapitalFlowUsdM +
@@ -2767,21 +3803,23 @@ export function calculateBaseTurn(
     )
   );
 
-  // Private USD deposit encajes erode during encaje panic and recover slowly when Net Reserves are positive
+  // Private USD deposit encajes erode during encaje panic and adjust gradually toward USD encaje target
   const currentEncajesUsdM = current.usdDepositEncajesUsdM ?? BASE_USD_ENCAJES_USD_M;
+  const encajeDriftUsdM = Math.round(
+    safeClamp((encajeInfo.usdEncajeTargetUsdM - currentEncajesUsdM) * 0.25, -450, 450, 0)
+  );
   const nextUsdDepositEncajesUsdM = Math.round(
     safeClamp(
       encajeMetrics.isUsingEncajes
-        ? currentEncajesUsdM - encajeMetrics.depositOutflowUsdM
-        : nextNetReservesUsdM >= 0 && currentEncajesUsdM < BASE_USD_ENCAJES_USD_M
-          ? Math.min(BASE_USD_ENCAJES_USD_M, currentEncajesUsdM + 160)
-          : currentEncajesUsdM,
+        ? currentEncajesUsdM - Math.round(encajeMetrics.depositOutflowUsdM * grossBufferDrainReliefMultiplier)
+        : nextNetReservesUsdM >= 0 && currentEncajesUsdM < encajeInfo.usdEncajeTargetUsdM
+          ? Math.min(encajeInfo.usdEncajeTargetUsdM, currentEncajesUsdM + Math.max(160, encajeDriftUsdM))
+          : currentEncajesUsdM + encajeDriftUsdM,
       2000,
       14000,
       BASE_USD_ENCAJES_USD_M
     )
   );
-  const nextActiveSwapsUsdM = current.activeSwapsUsdM ?? 1500;
   const nextGrossReservesUsdM = Math.max(
     0,
     Math.round(nextNetReservesUsdM + nextUsdDepositEncajesUsdM + nextActiveSwapsUsdM)
@@ -2793,6 +3831,8 @@ export function calculateBaseTurn(
   let anchorActivityDelta = 0;
   let anchorRemDelta = 0;
   let anchorInflationDelta = 0;
+  let fxBandCeilingDefenseUsdM = 0;
+  let informativeBandRateHikeTna = 0;
   let nominalAnchorEvent: string | null = null;
   let nextNominalAnchor: NominalAnchorState | undefined = current.nominalAnchor
     ? { ...current.nominalAnchor }
@@ -2822,16 +3862,34 @@ export function calculateBaseTurn(
         lastAnchorEvent: nominalAnchorEvent,
       };
     } else if (nextNominalAnchor.regime === 'fx-bands') {
-      const bandCrawlPct = safeClamp(
-        effectiveRegime === 'crawling-peg'
-          ? safeCrawlPct
-          : Math.max(1.0, current.monthlyInflation * 0.45),
-        1.0,
-        12.0,
-        2.0
+      const bandWidthPct = normalizeFxBandWidthPct(nextNominalAnchor.bandWidthPct);
+      const bandDefenseMode = normalizeFxBandDefenseMode(nextNominalAnchor.bandDefenseMode);
+      const defaultBandCrawl =
+        nextNominalAnchor.bandCrawlingPct !== undefined
+          ? safeClamp(nextNominalAnchor.bandCrawlingPct, 0, 15, 2.0)
+          : safeClamp(
+              effectiveRegime === 'crawling-peg'
+                ? safeCrawlPct
+                : Math.max(1.0, current.monthlyInflation * 0.45),
+              1.0,
+              12.0,
+              2.0
+            );
+      const floorCrawlPct = round1(
+        nextNominalAnchor.bandFloorCrawlingPct !== undefined
+          ? safeClamp(nextNominalAnchor.bandFloorCrawlingPct, 0, 15, defaultBandCrawl)
+          : defaultBandCrawl
       );
-      const nextBandFloor = roundFx(nextNominalAnchor.bandFloorFx * (1 + bandCrawlPct / 100));
-      const nextBandCeiling = roundFx(nextNominalAnchor.bandCeilingFx * (1 + bandCrawlPct / 100));
+      const ceilingCrawlPct = round1(
+        nextNominalAnchor.bandCeilingCrawlingPct !== undefined
+          ? safeClamp(nextNominalAnchor.bandCeilingCrawlingPct, 0, 15, defaultBandCrawl)
+          : defaultBandCrawl
+      );
+      const avgBandCrawlPct = round1((floorCrawlPct + ceilingCrawlPct) / 2);
+      const nextBandFloor = roundFx(nextNominalAnchor.bandFloorFx * (1 + floorCrawlPct / 100));
+      const nextBandCeiling = roundFx(
+        Math.max(nextBandFloor * 1.03, nextNominalAnchor.bandCeilingFx * (1 + ceilingCrawlPct / 100))
+      );
       const impliedSpotStressFx = Math.max(
         finalOfficialFx,
         finalOfficialFx * (1 + Math.max(0, nextFxGap - 30) * 0.004)
@@ -2839,9 +3897,127 @@ export function calculateBaseTurn(
 
       if (!isCurrencyBoardActive && impliedSpotStressFx >= nextBandCeiling) {
         const overshootPct = ((impliedSpotStressFx - nextBandCeiling) / Math.max(0.5, nextBandCeiling)) * 100;
-        const forcedDefenseUsdM = Math.round(safeClamp(650 + overshootPct * 180, 650, 2400, 900));
-        if (nextNetReservesUsdM - forcedDefenseUsdM < -4500) {
+        const rawDefenseUsdM = Math.round(safeClamp(650 + overshootPct * 180, 650, 2400, 900));
+
+        if (bandDefenseMode === 'informative-band') {
+          fxBandCeilingDefenseUsdM = 0;
+          informativeBandRateHikeTna = 15;
+          const slideRatio = Math.min(0.11, Math.max(0.015, overshootPct * 0.006));
+          finalOfficialFx = roundFx(
+            safeClamp(
+              Math.max(finalOfficialFx, nextBandCeiling) * (1 + slideRatio),
+              0.5,
+              1_000_000,
+              finalOfficialFx
+            )
+          );
+          const slidFloor = roundFx(finalOfficialFx * (1 - bandWidthPct / 100));
+          const slidCeiling = roundFx(finalOfficialFx * (1 + bandWidthPct / 100));
+          nextFxGap = safeClamp(nextFxGap + 1.2, 0.5, 280, nextFxGap);
+          anchorCredibilityDelta -= 1;
+          anchorRemDelta -= 0.25;
+          nominalAnchorEvent = `Banda Informativa perforada ($${formatNumber(nextBandCeiling, nextBandCeiling < 20 ? 2 : 0)}): venta spot USD 0M, deslizamiento hacia $${formatNumber(slidFloor, slidFloor < 20 ? 2 : 0)}–$${formatNumber(slidCeiling, slidCeiling < 20 ? 2 : 0)} y suba automática de +15 pp TNA.`;
+          nextNominalAnchor = {
+            ...nextNominalAnchor,
+            bandWidthPct,
+            bandCrawlingPct: avgBandCrawlPct,
+            bandFloorCrawlingPct: floorCrawlPct,
+            bandCeilingCrawlingPct: ceilingCrawlPct,
+            bandDefenseMode,
+            bandFloorFx: slidFloor,
+            bandCeilingFx: slidCeiling,
+            bandBroken: false,
+            lastAnchorEvent: nominalAnchorEvent,
+          };
+        } else if (bandDefenseMode === 'no-spot') {
+          fxBandCeilingDefenseUsdM = 0;
+          const slideRatio = Math.min(0.11, Math.max(0.015, overshootPct * 0.006));
+          finalOfficialFx = roundFx(
+            safeClamp(
+              Math.max(finalOfficialFx, nextBandCeiling) * (1 + slideRatio),
+              0.5,
+              1_000_000,
+              finalOfficialFx
+            )
+          );
+          const slidFloor = roundFx(finalOfficialFx * (1 - bandWidthPct / 100));
+          const slidCeiling = roundFx(finalOfficialFx * (1 + bandWidthPct / 100));
+          nextFxGap = safeClamp(nextFxGap + 2.2, 0.5, 280, nextFxGap);
+          anchorCredibilityDelta -= 2;
+          nominalAnchorEvent = `Techo Cambiario Sin Venta Spot ($${formatNumber(nextBandCeiling, nextBandCeiling < 20 ? 2 : 0)}): el BCRA no vendió reservas (USD 0M) y permitió deslizar la banda hacia $${formatNumber(slidFloor, slidFloor < 20 ? 2 : 0)}–$${formatNumber(slidCeiling, slidCeiling < 20 ? 2 : 0)}.`;
+          nextNominalAnchor = {
+            ...nextNominalAnchor,
+            bandWidthPct,
+            bandCrawlingPct: avgBandCrawlPct,
+            bandFloorCrawlingPct: floorCrawlPct,
+            bandCeilingCrawlingPct: ceilingCrawlPct,
+            bandDefenseMode,
+            bandFloorFx: slidFloor,
+            bandCeilingFx: slidCeiling,
+            bandBroken: false,
+            lastAnchorEvent: nominalAnchorEvent,
+          };
+        } else if (bandDefenseMode === 'cap-400m') {
+          const cappedDefenseUsdM = Math.min(400, rawDefenseUsdM);
+          fxBandCeilingDefenseUsdM = cappedDefenseUsdM;
+          nextNetReservesUsdM = Math.round(
+            safeClamp(nextNetReservesUsdM - cappedDefenseUsdM, -25000, 120000, nextNetReservesUsdM)
+          );
+          if (rawDefenseUsdM > cappedDefenseUsdM) {
+            const unabsorbedRatio = safeClamp(
+              (rawDefenseUsdM - cappedDefenseUsdM) / Math.max(1, rawDefenseUsdM),
+              0.05,
+              1,
+              0.4
+            );
+            const slideRatio = unabsorbedRatio * Math.min(0.08, Math.max(0.015, overshootPct * 0.004));
+            finalOfficialFx = roundFx(
+              safeClamp(
+                Math.max(finalOfficialFx, nextBandCeiling) * (1 + slideRatio),
+                0.5,
+                1_000_000,
+                finalOfficialFx
+              )
+            );
+            const slidFloor = roundFx(finalOfficialFx * (1 - bandWidthPct / 100));
+            const slidCeiling = roundFx(finalOfficialFx * (1 + bandWidthPct / 100));
+            nextFxGap = safeClamp(nextFxGap + round1(unabsorbedRatio * 2.0), 0.5, 280, nextFxGap);
+            if (unabsorbedRatio > 0.3) {
+              anchorCredibilityDelta -= 1;
+            }
+            nominalAnchorEvent = `Tope USD 400M en Techo Cambiario: el BCRA vendió USD ${cappedDefenseUsdM.toLocaleString('es-AR')}M (límite USD 400M/mes) y dejó deslizar el excedente hacia $${formatNumber(finalOfficialFx, finalOfficialFx < 20 ? 2 : 0)}.`;
+            nextNominalAnchor = {
+              ...nextNominalAnchor,
+              bandWidthPct,
+              bandCrawlingPct: avgBandCrawlPct,
+              bandFloorCrawlingPct: floorCrawlPct,
+              bandCeilingCrawlingPct: ceilingCrawlPct,
+              bandDefenseMode,
+              bandFloorFx: slidFloor,
+              bandCeilingFx: slidCeiling,
+              bandBroken: false,
+              lastAnchorEvent: nominalAnchorEvent,
+            };
+          } else {
+            finalOfficialFx = Math.min(finalOfficialFx, nextBandCeiling);
+            nextFxGap = safeClamp(nextFxGap - 1.5, 0.5, 280, nextFxGap);
+            nominalAnchorEvent = `Defensa Acotada del Techo ($${formatNumber(nextBandCeiling, nextBandCeiling < 20 ? 2 : 0)}): venta de USD ${cappedDefenseUsdM.toLocaleString('es-AR')}M dentro del tope mensual.`;
+            nextNominalAnchor = {
+              ...nextNominalAnchor,
+              bandWidthPct,
+              bandCrawlingPct: avgBandCrawlPct,
+              bandFloorCrawlingPct: floorCrawlPct,
+              bandCeilingCrawlingPct: ceilingCrawlPct,
+              bandDefenseMode,
+              bandFloorFx: nextBandFloor,
+              bandCeilingFx: nextBandCeiling,
+              bandBroken: false,
+              lastAnchorEvent: nominalAnchorEvent,
+            };
+          }
+        } else if (nextNetReservesUsdM - rawDefenseUsdM < -4500) {
           // Band Broken: Severe currency run!
+          fxBandCeilingDefenseUsdM = 850;
           nextNetReservesUsdM = Math.round(
             safeClamp(nextNetReservesUsdM - 850, -25000, 120000, nextNetReservesUsdM)
           );
@@ -2853,21 +4029,32 @@ export function calculateBaseTurn(
           nominalAnchorEvent = `RUPTURA DE BANDA CAMBIARIA: sin reservas para defender el techo ($${formatNumber(nextBandCeiling, nextBandCeiling < 20 ? 2 : 0)}), estalla corrida (+16 pp brecha, -10 Cred.).`;
           nextNominalAnchor = {
             ...nextNominalAnchor,
-            bandFloorFx: roundFx(finalOfficialFx * 0.92),
-            bandCeilingFx: roundFx(finalOfficialFx * 1.12),
+            bandWidthPct,
+            bandCrawlingPct: avgBandCrawlPct,
+            bandFloorCrawlingPct: floorCrawlPct,
+            bandCeilingCrawlingPct: ceilingCrawlPct,
+            bandDefenseMode,
+            bandFloorFx: roundFx(finalOfficialFx * (1 - bandWidthPct / 100)),
+            bandCeilingFx: roundFx(finalOfficialFx * (1 + bandWidthPct / 100)),
             bandBroken: true,
             lastAnchorEvent: nominalAnchorEvent,
           };
         } else {
-          // Defend ceiling with forced reserve sale
+          // Defend ceiling with forced reserve sale (Defensa Total)
+          fxBandCeilingDefenseUsdM = rawDefenseUsdM;
           nextNetReservesUsdM = Math.round(
-            safeClamp(nextNetReservesUsdM - forcedDefenseUsdM, -25000, 120000, nextNetReservesUsdM)
+            safeClamp(nextNetReservesUsdM - rawDefenseUsdM, -25000, 120000, nextNetReservesUsdM)
           );
           finalOfficialFx = Math.min(finalOfficialFx, nextBandCeiling);
           nextFxGap = safeClamp(nextFxGap - 1.5, 0.5, 280, nextFxGap);
-          nominalAnchorEvent = `Defensa del Techo Cambiario ($${formatNumber(nextBandCeiling, nextBandCeiling < 20 ? 2 : 0)}): el BCRA vendió USD ${forcedDefenseUsdM.toLocaleString('es-AR')}M para sostener la banda.`;
+          nominalAnchorEvent = `Defensa Total del Techo Cambiario ($${formatNumber(nextBandCeiling, nextBandCeiling < 20 ? 2 : 0)}): el BCRA vendió USD ${rawDefenseUsdM.toLocaleString('es-AR')}M para sostener la banda.`;
           nextNominalAnchor = {
             ...nextNominalAnchor,
+            bandWidthPct,
+            bandCrawlingPct: avgBandCrawlPct,
+            bandFloorCrawlingPct: floorCrawlPct,
+            bandCeilingCrawlingPct: ceilingCrawlPct,
+            bandDefenseMode,
             bandFloorFx: nextBandFloor,
             bandCeilingFx: nextBandCeiling,
             bandBroken: false,
@@ -2882,6 +4069,11 @@ export function calculateBaseTurn(
         nominalAnchorEvent = `Flotación dentro de Banda ($${formatNumber(nextBandFloor, nextBandFloor < 20 ? 2 : 0)}–$${formatNumber(nextBandCeiling, nextBandCeiling < 20 ? 2 : 0)}): sin intervención forzosa y bono de previsibilidad comercial.`;
         nextNominalAnchor = {
           ...nextNominalAnchor,
+          bandWidthPct,
+          bandCrawlingPct: avgBandCrawlPct,
+          bandFloorCrawlingPct: floorCrawlPct,
+          bandCeilingCrawlingPct: ceilingCrawlPct,
+          bandDefenseMode,
           bandFloorFx: nextBandFloor,
           bandCeilingFx: nextBandCeiling,
           bandBroken: false,
@@ -2901,9 +4093,12 @@ export function calculateBaseTurn(
     safeClamp(finalOfficialFx * (1 + nextFxGap / 100), finalOfficialFx, 4_000_000, finalOfficialFx)
   );
   // Dynamic Pass-Through based on pre-devaluation FX gap (20-30% when gap > 60%, 65-85% when gap < 15% or unified)
+  // Market Memory anchoring + FX Architect trait dampens pass-through further
+  const passThroughDampening = (1 - anchoringDiscount * 0.65) * (1 - traitMods.passThroughDiscountPct);
   const fxPassThroughPct = round2(
     safeClamp(
-      officialDevalPct * passThroughInfo.rate + Math.max(0, nextFxGap - current.fxGap) * 0.08,
+      (officialDevalPct * passThroughInfo.rate + Math.max(0, nextFxGap - current.fxGap) * 0.08) *
+        passThroughDampening,
       -3,
       30,
       0
@@ -2911,7 +4106,9 @@ export function calculateBaseTurn(
   );
 
   // 6. Monthly Inflation Base Dynamics
-  const inertiaComponent = current.monthlyInflation * 0.76;
+  const baseInertiaComponent = current.monthlyInflation * 0.76;
+  const anchoredInertiaSavingsPp = round2(baseInertiaComponent * anchoringDiscount);
+  const inertiaComponent = baseInertiaComponent - anchoredInertiaSavingsPp;
   const monetaryPressure = Math.max(-1.2, (monetaryExpansionPct - 1.5) * 0.22);
   const fiscalPressure = effectiveTreasuryAssistance
     ? safeClamp((fiscalEmissionTrn / Math.max(5, current.monetaryBaseTrn)) * 18, 0, 12, 1.5)
@@ -2937,6 +4134,8 @@ export function calculateBaseTurn(
       itcrmInflationPressure +
       cepoImportInflationPp +
       fxPassThroughPct +
+      encajeInfo.productiveCreditLeakagePp +
+      traitMods.inflationBiasPp +
       anchorInflationDelta -
       rateBrake -
       encajeBrake -
@@ -2994,7 +4193,8 @@ export function calculateBaseTurn(
         sterilizedLetrasTrn,
         nextRemuneratedTrn,
         roundedMonthlyInflation,
-        officialDevalPct
+        officialDevalPct,
+        term90DayBonusPct
       ).nextWall
     : undefined;
 
@@ -3021,9 +4221,18 @@ export function calculateBaseTurn(
     },
     {
       label: 'Inercia y ancla de credibilidad',
-      value: round2(-current.monthlyInflation * 0.24 - credibilityAnchor),
+      value: round2(-current.monthlyInflation * 0.24 - credibilityAnchor - anchoredInertiaSavingsPp),
       unit: 'pp',
     },
+    ...(anchoredInertiaSavingsPp >= 0.05
+      ? [
+          {
+            label: 'Memoria de mercado (expectativas ancladas)',
+            value: round2(-anchoredInertiaSavingsPp),
+            unit: 'pp' as const,
+          },
+        ]
+      : []),
     {
       label: 'Shock del escenario',
       value: round2(safeShockInf),
@@ -3038,11 +4247,65 @@ export function calculateBaseTurn(
       value: Math.round(safeFxInt),
       unit: 'USD M',
     },
+    ...(seasonalCycle.reservesImpactUsdM !== 0
+      ? [
+          {
+            label: `Estacionalidad: ${seasonalCycle.label}`,
+            value: Math.round(seasonalCycle.reservesImpactUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
+    ...(fxBandCeilingDefenseUsdM > 0
+      ? [
+          {
+            label: 'Defensa Techo Banda FX',
+            value: -Math.round(fxBandCeilingDefenseUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
+    ...(depositReserveBonusUsdM > 0
+      ? [
+          {
+            label: 'Retención depósitos Plazo Fijo',
+            value: Math.round(depositReserveBonusUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
     ...(exportDollarInflowUsdM > 0
       ? [
           {
             label: 'Dólar Exportador Especial',
             value: Math.round(exportDollarInflowUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
+    ...(blendReserveDeltaUsdM !== 0
+      ? [
+          {
+            label: `Esquema Dólar Blend (${blendSpec.shortLabel})`,
+            value: Math.round(blendReserveDeltaUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
+    ...(conditionalBuyExecutedUsdM > 0
+      ? [
+          {
+            label: 'Compra programada condicionada',
+            value: Math.round(conditionalBuyExecutedUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
+    ...(pgnmLiquidationUsdM > 0
+      ? [
+          {
+            label: 'Liquidación PGNM Bancos',
+            value: Math.round(pgnmLiquidationUsdM),
             unit: 'USD M' as const,
           },
         ]
@@ -3089,11 +4352,38 @@ export function calculateBaseTurn(
           },
         ]
       : []),
+    ...(circuitBreakerReserveCostUsdM > 0
+      ? [
+          {
+            label: 'Circuit Breaker Cambiario (±2,5%)',
+            value: -Math.round(circuitBreakerReserveCostUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
+    ...(stockCepoReservesDrainUsdM !== 0
+      ? [
+          {
+            label: 'Salida Stock Deuda Comercial',
+            value: Math.round(stockCepoReservesDrainUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
+    ...(swapTranchesMonthlyCostUsdM >= 10
+      ? [
+          {
+            label: 'Interés Tramos Swap / Repo',
+            value: -Math.round(swapTranchesMonthlyCostUsdM),
+            unit: 'USD M' as const,
+          },
+        ]
+      : []),
     {
       label: encajeMetrics.isUsingEncajes
         ? 'Shock externo y fuga por uso de encajes'
         : 'Shock externo / crisis sectorial',
-      value: Math.round(safeShockRes + sectorReserveDrainUsdM),
+      value: Math.round(safeShockRes + sectorReserveDrainUsdM - stockCepoReservesDrainUsdM + circuitBreakerReserveCostUsdM + swapTranchesMonthlyCostUsdM),
       unit: 'USD M',
     },
   ];
@@ -3144,10 +4434,25 @@ export function calculateBaseTurn(
     presidentArchetype === 'monetary-hawk' && safeTna > current.policyRateTna
       ? -Math.min(0.65, (safeTna - current.policyRateTna) * 0.02)
       : 0;
-  const rateActivityDrag =
+  const rawRateActivityDrag =
     (realRateDiffPct > 0
       ? -realRateDiffPct * 0.28 * archetypeActivityRateMultiplier
       : Math.min(0.6, Math.abs(realRateDiffPct) * 0.1)) + hawkRateHikeExtraDrag;
+  const effectiveReliefRatio = Math.min(
+    0.72,
+    encajeInfo.activityReliefRatio + traitMods.activityReliefRatio
+  );
+  const productiveCreditReliefPts =
+    rawRateActivityDrag < 0 && effectiveReliefRatio > 0
+      ? round2(Math.abs(rawRateActivityDrag) * effectiveReliefRatio)
+      : 0;
+  const traitHawkExtraDrag =
+    traitMods.highRateActivityDragPp !== 0 && safeTna > 90 ? traitMods.highRateActivityDragPp : 0;
+  const rateActivityDrag =
+    rawRateActivityDrag +
+    productiveCreditReliefPts +
+    encajeInfo.productiveCreditBaseBoost +
+    traitHawkExtraDrag;
   const encajeActivityDrag = -(safeEncajes - 20) * 0.035;
   const devalActivityDrag = officialDevalPct > 12 ? -(officialDevalPct - 12) * 0.08 : 0;
   const stabilityRecovery =
@@ -3387,7 +4692,15 @@ export function calculateBaseTurn(
       ministryDelta -= Math.round(8 + (officialDevalPct - 5.0) * 1.2);
     }
   }
-  ministryDelta += activityPenaltyComponent + dutchDiseaseMinistryPenalty;
+  const traitMinistryFxPenalty =
+    nextItcrm > 118 ? traitMods.highItcrmMinistryDelta : 0;
+  ministryDelta +=
+    activityPenaltyComponent +
+    dutchDiseaseMinistryPenalty +
+    encajeInfo.productiveCreditMinistryDelta +
+    encajeInfo.bondIntegrationMinistryDelta +
+    traitMods.ministryBonusPts +
+    traitMinistryFxPenalty;
 
   // Electoral Result (Months 24 Legislative & Month 48 Presidential)
   let electionOutcome: ElectionOutcome | null = null;
@@ -3407,7 +4720,15 @@ export function calculateBaseTurn(
   }
 
   let banksDelta =
-    encajeMetrics.banksPenaltyPts + (corridorMetrics?.banksDeltaPts ?? 0) + pendingLeakBanksPts;
+    encajeMetrics.banksPenaltyPts +
+    (corridorMetrics?.banksDeltaPts ?? 0) +
+    depositBanksMarginDelta +
+    term90DayBanksBonus +
+    pgnmBanksDelta +
+    encajeInfo.usdEncajeBanksDelta +
+    encajeInfo.bondIntegrationBanksDelta +
+    pendingLeakBanksPts +
+    enactedBillBanksDelta;
   if (safeEncajes > 40) {
     banksDelta -= Math.round(9 + (safeEncajes - 40) * 0.45);
   } else if (safeEncajes <= 30) {
@@ -3424,7 +4745,14 @@ export function calculateBaseTurn(
   }
 
   let exportersDelta =
-    commoditiesExporterDelta + anchorExportersDelta + exportDollarExportersDelta;
+    commoditiesExporterDelta +
+    anchorExportersDelta +
+    exportDollarExportersDelta +
+    blendExportersDelta +
+    stockCepoExportersDelta +
+    seasonalCycle.exportersDeltaPts +
+    traitMods.exportersBonusPts -
+    (circuitBreakerTriggered ? 1 : 0);
   if (nextItcrm < 85) {
     exportersDelta -= Math.round(8 + (85 - nextItcrm) * 0.45);
   } else if (nextItcrm >= 105) {
@@ -3498,14 +4826,44 @@ export function calculateBaseTurn(
   const nextZeroMinistryStreak =
     nextSectors.economyMinistry <= 0 ? rawNextZeroMinistryStreak : 0;
 
+  const nextRealSolvency = computeBcraRealSolvency(
+    {
+      netReservesUsdM: nextNetReservesUsdM,
+      usdDepositEncajesUsdM: nextUsdDepositEncajesUsdM,
+      activeSwapsUsdM: nextActiveSwapsUsdM,
+      monetaryBaseTrn: nextMonetaryBaseTrn,
+      remuneratedLiabilitiesTrn: nextRemuneratedTrn,
+      officialFx: finalOfficialFx,
+      boprealLiabilityUsdM: current.boprealLiabilityUsdM ?? 0,
+      letrasIntransferiblesUsdM: current.letrasIntransferiblesUsdM,
+      scenarioId,
+    },
+    survivingContracts
+  );
+  const prevSolvencyRatio =
+    current.realSolvency?.solvencyRatioPct ??
+    computeBcraRealSolvency(current, context.activeRofexContracts ?? []).solvencyRatioPct;
+  const realSolvencyCredDelta =
+    nextRealSolvency.solvencyRatioPct >= 65 ||
+    nextRealSolvency.solvencyRatioPct - prevSolvencyRatio >= 6
+      ? 1
+      : nextRealSolvency.solvencyRatioPct < 18 &&
+          nextRealSolvency.solvencyRatioPct < prevSolvencyRatio
+        ? -1
+        : 0;
+
   // 11. Base Credibility & Political Tension
   let baseCredibilityDelta =
     agreementCredibilityDelta +
     cepoRetailCredibilityDelta +
     anchorCredibilityDelta +
     scenarioCredibilityDelta +
+    stockCepoCredDelta +
+    realSolvencyCredDelta +
     pendingLeakCredPts +
     leakInconsistencyPenaltyPts +
+    enactedBillCredDelta +
+    traitMods.credibilityBonusPts +
     (electionOutcome ? electionOutcome.credibilityDelta : 0);
   if (unifiedFloatBonusTriggered) baseCredibilityDelta += 15;
   if (currencyRunTriggered) baseCredibilityDelta -= 10;
@@ -3532,6 +4890,8 @@ export function calculateBaseTurn(
   // 12. REM 3-Month Market Inflation Expectation
   const orthodoxRemRelief = orthodoxFiscalSupportActive ? 0.35 : 0;
   const leakInconsistencyRemShock = leakInconsistencyPenaltyPts < 0 ? 0.6 : 0;
+  const memoryRemReliefPp = round2(anchoringDiscount * 1.4);
+  const memoryRemDistrustPp = round2(activeMemory.distrustScore * 0.18);
   const baseRem3m = round1(
     safeClamp(
       roundedMonthlyInflation * 0.84 +
@@ -3546,7 +4906,10 @@ export function calculateBaseTurn(
         pendingLeakRemPp +
         leakInconsistencyRemShock -
         rofexSpec.remReliefPp +
-        anchorRemDelta +
+        anchorRemDelta -
+        memoryRemReliefPp +
+        memoryRemDistrustPp -
+        traitMods.remReliefPp +
         (corridorMetrics?.remVolatilityPp ?? 0),
       0.4,
       46.0,
@@ -3631,6 +4994,7 @@ export function calculateBaseTurn(
       nominalAnchor: nextNominalAnchor,
       scenarioId,
       presidentArchetype,
+      realSolvencyRatioPct: nextRealSolvency.solvencyRatioPct,
     });
     nextCreditRating = ratingEval.nextRatingState;
     semestralRatingReport = ratingEval.report;
@@ -3695,6 +5059,43 @@ export function calculateBaseTurn(
       ? `Filtración sin desmentida (${unresolvedPendingLeak.headline}): el mercado descontó ${unresolvedPendingLeak.silenceCostSummary}.`
       : null);
 
+  // Evaluate Phase 2 Market Memory, Dynamic President Traits & Legislative Agenda
+  const nextMarketMemory = evaluateNextMarketMemory(current.marketMemory, {
+    realRatePositive: realRateDiffPct > 0,
+    anchorCompliant: !anchorBreachThisTurn,
+    anchorSwitched:
+      Boolean(current.marketMemory?.lastAnchorRegime) &&
+      Boolean(nextNominalAnchor?.regime) &&
+      current.marketMemory?.lastAnchorRegime !== nextNominalAnchor?.regime,
+    treasuryPrinted: effectiveTreasuryAssistance,
+    leakInconsistent: leakInconsistencyPenaltyPts < 0,
+    nextAnchorRegime: nextNominalAnchor?.regime,
+  });
+
+  const nextPresidentTraits = evolvePresidentTraitTree(current.presidentTraits, {
+    realRatePositive: realRateDiffPct > 0,
+    treasuryAssistance: effectiveTreasuryAssistance,
+    activityIndex: nextActivityIndex,
+    productiveCreditQuotaPct: encajeInfo.productiveCreditQuotaPct,
+    isUnifiedFloat: isUnifiedFloatNow,
+    fxGap: finalFxGapPostRating,
+    reservesDeltaUsdM: nextNetReservesUsdM - current.netReservesUsdM,
+  });
+
+  const nextActiveLegislativeBill = maybeTriggerLegislativeAgenda(nextMonth, current, {
+    isPreview: context.isPreview,
+    forcedLegislativeBillType: context.forcedLegislativeBillType,
+    legislativeRandomFn: context.legislativeRandomFn,
+    disableRandomLegislativeBills: context.disableRandomLegislativeBills,
+  });
+
+  const legislativeEvent = unresolvedPendingBill
+    ? `Sanción por omisión ("${unresolvedPendingBill.title}"): el proyecto fue promulgado al cerrar el mes sin defensa parlamentaria (-7 Cred., +4,8 pp brecha).`
+    : current.lastLegislativeNotice && current.activeLegislativeBill?.month === current.month
+      ? current.lastLegislativeNotice
+      : null;
+
+  const effectiveTurnEndTna = Math.min(500, safeTna + informativeBandRateHikeTna);
   const nextBaseDraft = sanitizeSnapshot({
     month: nextMonth,
     dateLabel: formatMandateDate(nextMonth),
@@ -3715,10 +5116,28 @@ export function calculateBaseTurn(
     totalMonetaryStockTrn: nextTotalStockTrn,
     activityIndex: nextActivityIndex,
     credibility: finalCredibilityPostRating,
-    policyRateTna: safeTna,
-    activeRepoRateTna: corridorMetrics ? corridorMetrics.activeTna : current.activeRepoRateTna,
-    policyRateTem: tem,
+    policyRateTna: effectiveTurnEndTna,
+    activeRepoRateTna: Math.max(
+      effectiveTurnEndTna,
+      corridorMetrics ? corridorMetrics.activeTna : current.activeRepoRateTna ?? effectiveTurnEndTna
+    ),
+    minPlazoFijoRateTna: depositTna,
+    term90DayBonusPct,
+    pgnmLimitPct: nextPgnm,
+    exportBlendScheme: blendScheme,
+    policyRateTem: tnaToTem(effectiveTurnEndTna),
     reserveRequirementPct: safeEncajes,
+    encajePesoSightPct: encajeInfo.sightPct,
+    encajePesoTermPct: encajeInfo.termPct,
+    encajeUsdPct: encajeInfo.usdPct,
+    termEncajeBondIntegrationPct: encajeInfo.bondIntegrationPct,
+    productiveCreditQuotaPct: encajeInfo.productiveCreditQuotaPct,
+    cepoStockDebtRestriction: nextStockRestriction,
+    commercialDebtStockUsdB: nextCommercialDebtStockUsdB,
+    boprealLiabilityUsdM: current.boprealLiabilityUsdM ?? 0,
+    activeSwapTranches,
+    letrasIntransferiblesUsdM: current.letrasIntransferiblesUsdM,
+    realSolvency: nextRealSolvency,
     exchangeRegime: effectiveRegime,
     cepoLayers,
     globalContext: nextGlobalContext,
@@ -3747,6 +5166,11 @@ export function calculateBaseTurn(
     lastLeakNotice: leakEvent,
     managementStyle: activeStyle,
     mandateStartMonth: current.mandateStartMonth ?? (scenarioId === 'silla-caliente' ? 22 : 1),
+    mandateLengthMonths: current.mandateLengthMonths,
+    marketMemory: nextMarketMemory,
+    activeLegislativeBill: nextActiveLegislativeBill,
+    lastLegislativeNotice: unresolvedPendingBill ? legislativeEvent : null,
+    presidentTraits: nextPresidentTraits,
     consecutiveZeroCredibilityMonths:
       finalCredibilityPostRating <= 0 ? prevZeroCredibilityStreak + 1 : 0,
     consecutiveZeroMinistryMonths: nextZeroMinistryStreak,
@@ -3758,6 +5182,7 @@ export function calculateBaseTurn(
       : activeStyle;
   const nextBaseSnapshot = sanitizeSnapshot({
     ...nextBaseDraft,
+    realSolvency: computeBcraRealSolvency(nextBaseDraft, survivingContracts),
     managementStyle: nextManagementStyle,
   });
 
@@ -3799,6 +5224,21 @@ export function calculateBaseTurn(
     exportDollarEvent,
     leakInconsistencyPenaltyPts,
     leakEvent,
+    seasonalCycle,
+    legislativeEvent,
+    fxBandCeilingDefenseUsdM,
+    informativeBandRateHikeTna,
+    conditionalBuyTriggered,
+    conditionalBuyExecutedUsdM,
+    pgnmLiquidationUsdM,
+    blendReserveDeltaUsdM,
+    circuitBreakerTriggered,
+    circuitBreakerEvent,
+    productiveCreditReliefPts,
+    bondIntegrationRemuneratedReliefTrn,
+    stockCepoReservesDrainUsdM,
+    stockCepoGapShockPp,
+    swapTranchesMonthlyCostUsdM,
     prevZeroCredibilityStreak,
     prevZeroMinistryStreak,
   };
@@ -3995,6 +5435,10 @@ export function evaluateMandateStatus(
   let victorySubtitle =
     'Completaste los 48 meses de gestión cumpliendo simultáneamente las metas de inflación (<1.5%), reservas netas positivas y actividad (>95).';
 
+  const startMonth = state.mandateStartMonth ?? (activeScenarioId === 'silla-caliente' ? 22 : 1);
+  const configuredDuration = state.mandateLengthMonths;
+  const endMonth = configuredDuration ? startMonth + configuredDuration - 1 : TOTAL_MANDATE_MONTHS;
+
   if (state.victoryTargets) {
     const vt = state.victoryTargets;
     inflationMet = state.monthlyInflation < vt.maxMonthlyInflationPct;
@@ -4003,12 +5447,19 @@ export function evaluateMandateStatus(
     inflationLabel = `Meta Inflación < ${formatNumber(vt.maxMonthlyInflationPct, 1)}%`;
     reservesLabel = `Meta Reservas ≥ ${formatUsdM(vt.minNetReservesUsdM)}`;
     activityLabel = `Meta Actividad > ${formatNumber(vt.minActivityIndex, 0)} pts`;
-    if (vt.minCredibility !== undefined) {
+    if (activeScenarioId === 'short-unify-no-reserves') {
+      const cepoCount = countActiveCepoLayers(state.cepoLayers);
+      extraMet = cepoCount === 0;
+      extraLabel = 'Salida Total del Cepo (0/3)';
+      extraValue = cepoCount === 0 ? 'Unificado (0/3)' : `${cepoCount}/3 capas activas`;
+    } else if (vt.minCredibility !== undefined) {
       extraMet = state.credibility >= vt.minCredibility;
       extraLabel = `Meta Credibilidad ≥ ${vt.minCredibility}%`;
       extraValue = `${state.credibility}%`;
     }
-    victorySubtitle = `Completaste el mandato hasta el Mes 48 cumpliendo los objetivos dinámicos adaptados a tu herencia: ${vt.summaryText}`;
+    victorySubtitle = configuredDuration
+      ? `Completaste el desafío táctico de ${configuredDuration} turnos (hasta el Mes ${endMonth}) cumpliendo todas las metas: ${vt.summaryText}`
+      : `Completaste el mandato hasta el Mes ${endMonth} cumpliendo los objetivos dinámicos adaptados a tu herencia: ${vt.summaryText}`;
   } else if (activeScenarioId === 'caja-conversion') {
     inflationMet = state.monthlyInflation < 2.5;
     reservesMet = state.netReservesUsdM > 8000;
@@ -4194,11 +5645,11 @@ export function evaluateMandateStatus(
     }
   }
 
-  if (state.month > TOTAL_MANDATE_MONTHS) {
+  if (state.month > endMonth) {
     if (allTargetsMet) {
       return {
         outcome: 'victory',
-        title: 'Mandato Histórico Completado',
+        title: configuredDuration ? `Desafío ${configuredDuration}M Completado` : 'Mandato Histórico Completado',
         subtitle: victorySubtitle,
         historicalStyle,
         historicalDescription,
@@ -4208,9 +5659,10 @@ export function evaluateMandateStatus(
 
     return {
       outcome: 'term-completed-partial',
-      title: 'Mandato Finalizado sin Metas Plenas',
-      subtitle:
-        'Completaste el mandato hasta el Mes 48 evitando el colapso, aunque quedaron metas pendientes respecto a los objetivos específicos del escenario.',
+      title: configuredDuration ? `Desafío ${configuredDuration}M Finalizado` : 'Mandato Finalizado sin Metas Plenas',
+      subtitle: configuredDuration
+        ? `Completaste los ${configuredDuration} turnos evitando el colapso, aunque quedaron metas pendientes respecto a los objetivos del desafío.`
+        : `Completaste el mandato hasta el Mes ${endMonth} evitando el colapso, aunque quedaron metas pendientes respecto a los objetivos específicos del escenario.`,
       historicalStyle,
       historicalDescription,
       targets: targetsObj,
@@ -4304,7 +5756,8 @@ export function calculateMandateScore(
 ): number {
   const initial = sanitizeSnapshot(rawInitial);
   const final = sanitizeSnapshot(rawFinal);
-  const safeDuration = safeClamp(durationMonths, 1, TOTAL_MANDATE_MONTHS, 1);
+  const targetDuration = final.mandateLengthMonths ?? TOTAL_MANDATE_MONTHS;
+  const safeDuration = safeClamp(durationMonths, 1, targetDuration, 1);
 
   const outcomePts =
     assessment.outcome === 'victory'
@@ -4334,7 +5787,7 @@ export function calculateMandateScore(
   const credibilityPts = safeClamp(final.credibility, 0, 100, 0);
 
   // Duration survived (0..60)
-  const durationPts = (safeDuration / TOTAL_MANDATE_MONTHS) * 60;
+  const durationPts = (safeDuration / targetDuration) * 60;
 
   const rawTotal =
     outcomePts + inflationPts + reservesPts + activityPts + gapPts + credibilityPts + durationPts;
@@ -4482,13 +5935,17 @@ export function calculateCityThermometer(
 ): CityThermometerMetrics {
   const current = sanitizeSnapshot(rawCurrent);
   const projected = sanitizeSnapshot(rawProjected);
-  const safeTna = safeClamp(policy.policyRateTna, 10, 200, current.policyRateTna);
+  const safeTna = resolveEffectivePassiveRateTna(policy, current);
+  const depositTna =
+    policy.minPlazoFijoRateTna !== undefined
+      ? Math.round(safeClamp(policy.minPlazoFijoRateTna, 10, 500, safeTna))
+      : safeTna;
   const safeEncajes = safeClamp(policy.reserveRequirementPct, 5, 60, current.reserveRequirementPct);
-  const tem = tnaToTem(safeTna);
+  const depositTem = tnaToTem(depositTna);
 
   // Blended inflation expectation (current + live projected)
   const expectedInflation = (current.monthlyInflation + projected.monthlyInflation) / 2;
-  const realSpread = tem - expectedInflation;
+  const realSpread = depositTem - expectedInflation;
   const encajeMetrics = calculateEncajeRunMetrics(projected.netReservesUsdM);
   const electoralCycle = getElectoralCycleState(current.month);
 
@@ -5016,11 +6473,7 @@ export function simulateBaselineAutopilot(
   shockSequence: EconomicShock[],
   scenarioConfigOverride?: ScenarioConfig
 ): AutopilotComparisonResult {
-  const cfg =
-    scenarioConfigOverride ??
-    (scenarioId in SCENARIOS
-      ? SCENARIOS[scenarioId as LegacyScenarioId]
-      : SCENARIOS['herencia-critica']);
+  const cfg = scenarioConfigOverride ?? getScenarioConfigById(scenarioId);
   const initialSnap = sanitizeSnapshot(cfg.initialState);
   const playerMandate = playerHistory
     .filter((s) => s.month >= initialSnap.month)
@@ -5070,6 +6523,7 @@ export function simulateBaselineAutopilot(
       imfWaiversUsed: 0,
       disableRandomBlackSwans: true,
       disableRandomCityLeaks: true,
+      disableRandomLegislativeBills: true,
     });
 
     // Align dateLabel & month with the corresponding player mandate point
@@ -5342,6 +6796,7 @@ export function evaluateSemestralCreditRating(
     nominalAnchor?: NominalAnchorState;
     scenarioId?: ScenarioId;
     presidentArchetype?: PresidentArchetypeId;
+    realSolvencyRatioPct?: number;
   }
 ): {
   nextRatingState: CreditRatingState;
@@ -5411,9 +6866,26 @@ export function evaluateSemestralCreditRating(
         : `Brecha cambiaria en ${formatNumber(current.fxGap, 1)}% con inflación mensual en ${formatNumber(current.monthlyInflation, 1)}%.`;
 
   const pragmaticCompositeAuditPenalty = isStricterPragmatic ? -3 : 0;
+  const solvencyAdj =
+    current.realSolvencyRatioPct === undefined
+      ? 0
+      : current.realSolvencyRatioPct >= 70
+        ? 6
+        : current.realSolvencyRatioPct >= 45
+          ? 3
+          : current.realSolvencyRatioPct < 12
+            ? -6
+            : current.realSolvencyRatioPct < 22
+              ? -3
+              : 0;
   const compositeScore = Math.round(
     safeClamp(
-      reservesScore + anchorScore + independenceScore + fxGapScore + pragmaticCompositeAuditPenalty,
+      reservesScore +
+        anchorScore +
+        independenceScore +
+        fxGapScore +
+        pragmaticCompositeAuditPenalty +
+        solvencyAdj,
       0,
       100,
       45
@@ -5749,11 +7221,12 @@ export function buildTechnicalBulletinMarkdown(params: {
   const grossUsdM = curr.grossReservesUsdM ?? Math.max(0, Math.round(curr.netReservesUsdM + encajesUsdM + swapsUsdM));
   const mandateSeries = history.filter((h) => h.month >= init.month);
 
+  const totalPeriodMonths = curr.mandateLengthMonths ?? TOTAL_MANDATE_MONTHS;
   const lines: string[] = [
     '# BANCO CENTRAL DE LA REPÚBLICA ARGENTINA (BCRA)',
     '## BOLETÍN TÉCNICO OFICIAL DE GESTIÓN MONETARIA Y BALANCE',
     '',
-    `- **Fecha de Emisión:** ${curr.dateLabel} (Mes ${curr.month}${gameMode === 'sandbox' ? ' · Modo Sandbox' : ` de ${TOTAL_MANDATE_MONTHS}`})`,
+    `- **Fecha de Emisión:** ${curr.dateLabel} (Mes ${curr.month}${gameMode === 'sandbox' ? ' · Modo Sandbox' : ` · Horizonte ${totalPeriodMonths} meses`})`,
     `- **Escenario Macroeconómico:** ${scenarioName}`,
     `- **Régimen de Ancla Nominal:** ${anchorLabel}`,
     `- **Calificación Crediticia Vigente:** ${rating.grade} (Perspectiva ${rating.outlook} · Costo Repo: ${formatNumber(rating.repoAnnualRatePct, 1)}% USD)`,
@@ -6224,7 +7697,7 @@ export function generateScenarioByDifficulty(
   }
   const policyRateTem = tnaToTem(policyRateTna);
   const initialRealRateDiffPct = round2(policyRateTem - monthlyInflation);
-  const activeRepoRateTna = Math.min(230, policyRateTna + 15);
+  const activeRepoRateTna = Math.min(500, policyRateTna + 15);
 
   // 5. Random Global Environment (Fed 2.0%..5.75% in 0.25 steps, Commodities 80..135 pts)
   const fedStepIdx = Math.floor(drawBetween(rng, 0, 16)); // 0..15 -> 2.00..5.75
@@ -7984,6 +9457,1070 @@ export function evaluateManagementStyle(history: MacroSnapshot[]): ManagementSty
 
   return null;
 }
+
+export function hashSeedToUint32(seedStr: string): number {
+  const normalized = seedStr.trim().toUpperCase();
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) || 1;
+}
+
+export function createSeededTurnRng(
+  seedStr: string,
+  channel: string,
+  month: number
+): () => number {
+  const combined = `${seedStr.trim().toUpperCase()}::${channel}::M${month}`;
+  return createSeededRng(hashSeedToUint32(combined));
+}
+
+interface CompetitiveShockTemplate {
+  title: string;
+  category: EconomicShock['category'];
+  severity: EconomicShock['severity'];
+  description: string;
+  inflationPressure: number;
+  reservesImpactUsdM: number;
+  fxGapPressure: number;
+  activityImpact: number;
+  treasuryNeedDeltaBn: number;
+}
+
+const COMPETITIVE_SHOCK_POOL: CompetitiveShockTemplate[] = [
+  {
+    title: 'Suba de Tasas de los Bonos del Tesoro (EE.UU.)',
+    category: 'Externo',
+    severity: 'negative',
+    description:
+      'El rendimiento del bono a 10 años en EE.UU. repunta con fuerza, fortaleciendo al dólar global y reduciendo apetito por deuda emergente.',
+    inflationPressure: 0.3,
+    reservesImpactUsdM: -320,
+    fxGapPressure: 4.2,
+    activityImpact: -0.3,
+    treasuryNeedDeltaBn: 0.1,
+  },
+  {
+    title: 'Liquidación Acelerada de Divisas del Agro',
+    category: 'Externo',
+    severity: 'positive',
+    description:
+      'Mejora climática y buenos precios FOB impulsan un ingreso extraordinario de dólares comerciales en la plaza local.',
+    inflationPressure: -0.2,
+    reservesImpactUsdM: 480,
+    fxGapPressure: -3.5,
+    activityImpact: 0.5,
+    treasuryNeedDeltaBn: -0.15,
+  },
+  {
+    title: 'Demanda de Paritarias y Reapertura Gremial',
+    category: 'Político',
+    severity: 'negative',
+    description:
+      'Gremios líderes adelantan cláusulas de revisión salarial presionando los costos laborales y las expectativas de inflación núcleo.',
+    inflationPressure: 0.6,
+    reservesImpactUsdM: -100,
+    fxGapPressure: 2.0,
+    activityImpact: 0.2,
+    treasuryNeedDeltaBn: 0.25,
+  },
+  {
+    title: 'Tensión Fiscal por Subsidios Energéticos',
+    category: 'Fiscal',
+    severity: 'negative',
+    description:
+      'El aumento estacional del costo de importación de GNL amplía las necesidades de caja del Tesoro Nacional.',
+    inflationPressure: 0.3,
+    reservesImpactUsdM: -260,
+    fxGapPressure: 2.8,
+    activityImpact: -0.2,
+    treasuryNeedDeltaBn: 0.45,
+  },
+  {
+    title: 'Repunte de la Demanda de Dinero Transaccional',
+    category: 'Financiero',
+    severity: 'positive',
+    description:
+      'Mayor volumen de operaciones reales y calma cambiaria fortalecen los saldos reales demandados en pesos.',
+    inflationPressure: -0.3,
+    reservesImpactUsdM: 220,
+    fxGapPressure: -2.4,
+    activityImpact: 0.4,
+    treasuryNeedDeltaBn: -0.1,
+  },
+  {
+    title: 'Turbulencia en Monedas Regionales',
+    category: 'Externo',
+    severity: 'negative',
+    description:
+      'Debilidad cambiaria en socios comerciales de la región encarece las importaciones relativas y presiona el dólar financiero.',
+    inflationPressure: 0.25,
+    reservesImpactUsdM: -240,
+    fxGapPressure: 3.4,
+    activityImpact: -0.35,
+  treasuryNeedDeltaBn: 0.1,
+  },
+  {
+    title: 'Acuerdo Legislativo para Consolidación Fiscal',
+    category: 'Fiscal',
+    severity: 'positive',
+    description:
+      'Avance parlamentario en metas de equilibrio primario descomprime expectativas de emisión futura.',
+    inflationPressure: -0.25,
+    reservesImpactUsdM: 260,
+    fxGapPressure: -3.0,
+    activityImpact: 0.25,
+    treasuryNeedDeltaBn: -0.3,
+  },
+  {
+    title: 'Cuello de Botella Logístico e Insumos Industriales',
+    category: 'Sector Real',
+    severity: 'negative',
+    description:
+      'Demoras portuarias y costos de fletes internacionales presionan los márgenes mayoristas del sector manufacturero.',
+    inflationPressure: 0.45,
+    reservesImpactUsdM: -180,
+    fxGapPressure: 1.8,
+    activityImpact: -0.45,
+    treasuryNeedDeltaBn: 0.12,
+  },
+  {
+    title: 'Ingreso de Capitales hacia Deuda Corporativa Local',
+    category: 'Financiero',
+    severity: 'positive',
+    description:
+      'Empresas energéticas y mineras colocan obligaciones negociables en dólares e ingresan divisas al mercado oficial.',
+    inflationPressure: -0.15,
+    reservesImpactUsdM: 420,
+    fxGapPressure: -2.8,
+    activityImpact: 0.45,
+    treasuryNeedDeltaBn: -0.08,
+  },
+  {
+    title: 'Dolarización Preventiva de Carteras Institucionales',
+    category: 'Financiero',
+    severity: 'critical',
+    description:
+      'Fondos locales cubren posiciones ante incertidumbre macroeconómica, recalentando los dólares bursátiles.',
+    inflationPressure: 0.4,
+    reservesImpactUsdM: -360,
+    fxGapPressure: 5.0,
+    activityImpact: -0.35,
+    treasuryNeedDeltaBn: 0.2,
+  },
+];
+
+export function generateDeterministicCompetitiveShock(
+  seedStr: string,
+  month: number,
+  scenarioId?: ScenarioId
+): EconomicShock {
+  const rng = createSeededTurnRng(seedStr, `shock-${scenarioId ?? 'std'}`, month);
+  const idx = Math.floor(rng() * COMPETITIVE_SHOCK_POOL.length);
+  const template = COMPETITIVE_SHOCK_POOL[Math.min(COMPETITIVE_SHOCK_POOL.length - 1, idx)];
+  const jitter = 0.85 + rng() * 0.3;
+
+  return {
+    id: `seed-${hashSeedToUint32(seedStr)}-m${month}`,
+    title: template.title,
+    category: template.category,
+    severity: template.severity,
+    description: template.description,
+    inflationPressure: round1(template.inflationPressure * jitter),
+    reservesImpactUsdM: Math.round(template.reservesImpactUsdM * jitter),
+    fxGapPressure: round1(template.fxGapPressure * jitter),
+    activityImpact: round1(template.activityImpact * jitter),
+    treasuryNeedDeltaBn: round2(template.treasuryNeedDeltaBn * jitter),
+  };
+}
+
+/**
+ * Subasta intrames de Notas Dólar-Linked (LELINK):
+ * Absorbe liquidez de Base Monetaria sin gastar reservas físicas y comprime brecha/REM
+ * fuera de la ventana de canje trimestral.
+ */
+export function executeLelinkAuction(
+  rawCurrent: MacroSnapshot,
+  amountTrn: number
+): {
+  updatedSnapshot: MacroSnapshot;
+  absorbedTrn: number;
+  executed: boolean;
+  notice: string;
+} {
+  const current = sanitizeSnapshot(rawCurrent);
+  const maxAbsorbable = Math.max(0, round2(current.monetaryBaseTrn - 2.0));
+  const safeRequested = round2(safeClamp(amountTrn, 0.2, 4.0, 1.0));
+  const absorbedTrn = round2(Math.min(safeRequested, maxAbsorbable));
+
+  if (absorbedTrn < 0.15) {
+    const notice = 'Base Monetaria en piso mínimo ($2,00 B): no hay liquidez excedente para subastar LELINK.';
+    return {
+      updatedSnapshot: sanitizeSnapshot({ ...current, lastLelinkNotice: notice }),
+      absorbedTrn: 0,
+      executed: false,
+      notice,
+    };
+  }
+
+  const wall = current.maturityWall ?? createInitialMaturityWall(current.remuneratedLiabilitiesTrn);
+  const nextIndexedStock = round2(wall.indexedLongTermDebtTrn + absorbedTrn);
+  const gapReliefPp = round1(safeClamp(absorbedTrn * 2.2, 0.5, 6.5, 1.2));
+  const remReliefPp = round1(safeClamp(absorbedTrn * 0.25, 0.1, 0.9, 0.2));
+  const nextFxGap = round1(safeClamp(current.fxGap - gapReliefPp, 0.5, 280, current.fxGap));
+  const nextFinancialFx = roundFx(current.officialFx * (1 + nextFxGap / 100));
+  const nextBase = round2(Math.max(2.0, current.monetaryBaseTrn - absorbedTrn));
+  const credDelta = nextIndexedStock > 20 ? -1 : 0;
+
+  const notice = `Subasta LELINK ejecutada: -$${formatNumber(absorbedTrn, 2)} B de Base Monetaria hacia deuda Dólar-Linked ($${formatNumber(nextIndexedStock, 2)} B totales), brecha -${formatNumber(gapReliefPp, 1)} pp sin gastar reservas.`;
+
+  const updatedSnapshot = sanitizeSnapshot({
+    ...current,
+    monetaryBaseTrn: nextBase,
+    totalMonetaryStockTrn: round2(nextBase + current.remuneratedLiabilitiesTrn),
+    fxGap: nextFxGap,
+    financialFx: nextFinancialFx,
+    remInflation3m: round1(safeClamp(current.remInflation3m - remReliefPp, 0.3, 55, current.remInflation3m)),
+    credibility: Math.round(safeClamp(current.credibility + credDelta, 0, 100, current.credibility)),
+    sectors: {
+      ...current.sectors,
+      banks: Math.round(safeClamp(current.sectors.banks + 1, 0, 100, current.sectors.banks)),
+    },
+    maturityWall: {
+      ...wall,
+      indexedLongTermDebtTrn: nextIndexedStock,
+      indexedType: 'dollar-linked',
+    },
+    lastLelinkNotice: notice,
+  });
+
+  return {
+    updatedSnapshot,
+    absorbedTrn,
+    executed: true,
+    notice,
+  };
+}
+
+/**
+ * Operaciones de Mercado Abierto (OMA) intrames:
+ * Compra o venta de bonos en pesos en el mercado secundario para regular liquidez y riesgo país.
+ */
+export function executeOpenMarketOperation(
+  rawCurrent: MacroSnapshot,
+  direction: 'buy-bonds' | 'sell-bonds',
+  amountTrn: number
+): {
+  updatedSnapshot: MacroSnapshot;
+  executedTrn: number;
+  executed: boolean;
+  notice: string;
+} {
+  const current = sanitizeSnapshot(rawCurrent);
+  const safeRequested = round2(safeClamp(amountTrn, 0.2, 3.0, 0.6));
+  const capMarkets = current.capitalMarkets;
+
+  if (direction === 'buy-bonds') {
+    const executedTrn = safeRequested;
+    const nextBase = round2(current.monetaryBaseTrn + executedTrn);
+    const riskDropBps = Math.round(safeClamp(executedTrn * 38, 8, 120, 20));
+    const parityGainUsd = round2(safeClamp(executedTrn * 1.4, 0.2, 5.0, 0.8));
+    const gapBumpPp = round1(safeClamp(executedTrn * 0.9, 0.2, 3.2, 0.5));
+    const remBumpPp = round1(safeClamp(executedTrn * 0.18, 0.05, 0.7, 0.1));
+    const credDelta = executedTrn >= 1.0 ? -1 : 0;
+
+    const nextFxGap = round1(safeClamp(current.fxGap + gapBumpPp, 0.5, 280, current.fxGap));
+    const notice = `OMA · Compra de Bonos: +$${formatNumber(executedTrn, 2)} B de liquidez intrames, Riesgo País -${riskDropBps} bps (${capMarkets ? `${Math.max(180, capMarkets.countryRiskBps - riskDropBps)} pts` : 'comprimido'}).`;
+
+    const updatedSnapshot = sanitizeSnapshot({
+      ...current,
+      monetaryBaseTrn: nextBase,
+      totalMonetaryStockTrn: round2(nextBase + current.remuneratedLiabilitiesTrn),
+      fxGap: nextFxGap,
+      financialFx: roundFx(current.officialFx * (1 + nextFxGap / 100)),
+      remInflation3m: round1(safeClamp(current.remInflation3m + remBumpPp, 0.3, 55, current.remInflation3m)),
+      credibility: Math.round(safeClamp(current.credibility + credDelta, 0, 100, current.credibility)),
+      sectors: {
+        ...current.sectors,
+        economyMinistry: Math.round(safeClamp(current.sectors.economyMinistry + 3, 0, 100, current.sectors.economyMinistry)),
+        banks: Math.round(safeClamp(current.sectors.banks + 2, 0, 100, current.sectors.banks)),
+      },
+      capitalMarkets: capMarkets
+        ? {
+            ...capMarkets,
+            countryRiskBps: Math.round(safeClamp(capMarkets.countryRiskBps - riskDropBps, 180, 4500, capMarkets.countryRiskBps)),
+            countryRiskDeltaBps: Math.round(capMarkets.countryRiskDeltaBps - riskDropBps),
+            al30dParityUsd: round2(safeClamp(capMarkets.al30dParityUsd + parityGainUsd, 14, 105, capMarkets.al30dParityUsd)),
+          }
+        : undefined,
+      lastOmaNotice: notice,
+    });
+
+    return {
+      updatedSnapshot,
+      executedTrn,
+      executed: true,
+      notice,
+    };
+  }
+
+  const maxAbsorbable = Math.max(0, round2(current.monetaryBaseTrn - 2.0));
+  const executedTrn = round2(Math.min(safeRequested, maxAbsorbable));
+  if (executedTrn < 0.15) {
+    const notice = 'Base Monetaria en piso mínimo ($2,00 B): no hay margen para vender bonos en OMA.';
+    return {
+      updatedSnapshot: sanitizeSnapshot({ ...current, lastOmaNotice: notice }),
+      executedTrn: 0,
+      executed: false,
+      notice,
+    };
+  }
+
+  const nextBase = round2(Math.max(2.0, current.monetaryBaseTrn - executedTrn));
+  const gapReliefPp = round1(safeClamp(executedTrn * 1.8, 0.3, 5.2, 0.9));
+  const remReliefPp = round1(safeClamp(executedTrn * 0.25, 0.05, 0.8, 0.15));
+  const riskBumpBps = Math.round(safeClamp(executedTrn * 18, 4, 65, 10));
+  const parityDropUsd = round2(safeClamp(executedTrn * 0.65, 0.1, 2.4, 0.4));
+  const nextFxGap = round1(safeClamp(current.fxGap - gapReliefPp, 0.5, 280, current.fxGap));
+
+  const notice = `OMA · Venta de Bonos: absorbidos -$${formatNumber(executedTrn, 2)} B intrames, brecha -${formatNumber(gapReliefPp, 1)} pp (+${riskBumpBps} bps riesgo país).`;
+
+  const updatedSnapshot = sanitizeSnapshot({
+    ...current,
+    monetaryBaseTrn: nextBase,
+    totalMonetaryStockTrn: round2(nextBase + current.remuneratedLiabilitiesTrn),
+    fxGap: nextFxGap,
+    financialFx: roundFx(current.officialFx * (1 + nextFxGap / 100)),
+    remInflation3m: round1(safeClamp(current.remInflation3m - remReliefPp, 0.3, 55, current.remInflation3m)),
+    credibility: Math.round(safeClamp(current.credibility + 1, 0, 100, current.credibility)),
+    sectors: {
+      ...current.sectors,
+      economyMinistry: Math.round(safeClamp(current.sectors.economyMinistry - 2, 0, 100, current.sectors.economyMinistry)),
+      banks: Math.round(safeClamp(current.sectors.banks - 1, 0, 100, current.sectors.banks)),
+    },
+    capitalMarkets: capMarkets
+      ? {
+          ...capMarkets,
+          countryRiskBps: Math.round(safeClamp(capMarkets.countryRiskBps + riskBumpBps, 180, 4500, capMarkets.countryRiskBps)),
+          al30dParityUsd: round2(safeClamp(capMarkets.al30dParityUsd - parityDropUsd, 14, 105, capMarkets.al30dParityUsd)),
+        }
+      : undefined,
+    lastOmaNotice: notice,
+  });
+
+  return {
+    updatedSnapshot,
+    executedTrn,
+    executed: true,
+    notice,
+  };
+}
+
+/**
+ * Emisión intrames de Bono BOPREAL para absorber pesos líquidos y sanear
+ * el stock de deuda comercial atrasada sin drenar reservas internacionales hoy.
+ */
+export function executeBoprealAuction(
+  rawCurrent: MacroSnapshot,
+  notionalUsdM: number
+): {
+  updatedSnapshot: MacroSnapshot;
+  settledUsdM: number;
+  absorbedPesosTrn: number;
+  executed: boolean;
+  notice: string;
+} {
+  const current = sanitizeSnapshot(rawCurrent);
+  const currentDebtB = current.commercialDebtStockUsdB ?? 0;
+  if (currentDebtB < 0.5) {
+    const notice = 'El stock de deuda comercial atrasada ya está saneado (< USD 0,5B): no requiere BOPREAL.';
+    return {
+      updatedSnapshot: sanitizeSnapshot({ ...current, lastBoprealNotice: notice }),
+      settledUsdM: 0,
+      absorbedPesosTrn: 0,
+      executed: false,
+      notice,
+    };
+  }
+
+  const maxAbsorbablePesosTrn = Math.max(0, round2(current.monetaryBaseTrn - 2.0));
+  if (maxAbsorbablePesosTrn < 0.2) {
+    const notice = 'Base Monetaria en piso mínimo ($2,00 B): sin liquidez suficiente para suscribir BOPREAL.';
+    return {
+      updatedSnapshot: sanitizeSnapshot({ ...current, lastBoprealNotice: notice }),
+      settledUsdM: 0,
+      absorbedPesosTrn: 0,
+      executed: false,
+      notice,
+    };
+  }
+
+  const requestedUsdM = Math.round(safeClamp(notionalUsdM, 500, 4000, 1500));
+  const settledUsdM = Math.min(requestedUsdM, Math.round(currentDebtB * 1000));
+  const rawPesoEquivalentTrn = round2((settledUsdM * 0.52 * current.officialFx) / 1_000_000);
+  const absorbedPesosTrn = round2(Math.min(maxAbsorbablePesosTrn, Math.max(0.25, rawPesoEquivalentTrn)));
+  const nextBase = round2(Math.max(2.0, current.monetaryBaseTrn - absorbedPesosTrn));
+  const nextDebtStockUsdB = round1(Math.max(0, currentDebtB - settledUsdM / 1000));
+  const nextBoprealLiabilityUsdM = Math.round((current.boprealLiabilityUsdM ?? 0) + settledUsdM);
+  const gapReliefPp = round1(safeClamp((settledUsdM / 1000) * 1.4, 1.0, 5.0, 2.0));
+  const nextFxGap = round1(safeClamp(current.fxGap - gapReliefPp, 0.5, 280, current.fxGap));
+
+  const notice = `BOPREAL adjudicado (+${formatUsdM(settledUsdM)}): absorbió -$${formatNumber(absorbedPesosTrn, 2)} B de Base, redujo stock comercial a USD ${formatNumber(nextDebtStockUsdB, 1)}B y comprimió brecha -${formatNumber(gapReliefPp, 1)} pp.`;
+
+  const updatedSnapshot = sanitizeSnapshot({
+    ...current,
+    monetaryBaseTrn: nextBase,
+    totalMonetaryStockTrn: round2(nextBase + current.remuneratedLiabilitiesTrn),
+    commercialDebtStockUsdB: nextDebtStockUsdB,
+    boprealLiabilityUsdM: nextBoprealLiabilityUsdM,
+    fxGap: nextFxGap,
+    financialFx: roundFx(current.officialFx * (1 + nextFxGap / 100)),
+    remInflation3m: round1(safeClamp(current.remInflation3m - 0.2, 0.3, 55, current.remInflation3m)),
+    credibility: Math.round(safeClamp(current.credibility + 1, 0, 100, current.credibility)),
+    sectors: {
+      ...current.sectors,
+      exporters: Math.round(safeClamp(current.sectors.exporters + 2, 0, 100, current.sectors.exporters)),
+    },
+    lastBoprealNotice: notice,
+  });
+
+  return {
+    updatedSnapshot,
+    settledUsdM,
+    absorbedPesosTrn,
+    executed: true,
+    notice,
+  };
+}
+
+/**
+ * Activación o cancelación discrecional de tramos de Swap / Líneas Repo internacionales.
+ * Impacta directamente en Reservas Brutas, costo mensual en dólares y Solvencia Patrimonial Real.
+ */
+export function toggleSwapTranche(
+  rawCurrent: MacroSnapshot,
+  trancheId: SwapTrancheId,
+  action: 'activate' | 'repay'
+): {
+  updatedSnapshot: MacroSnapshot;
+  executed: boolean;
+  notice: string;
+} {
+  const current = sanitizeSnapshot(rawCurrent);
+  const spec = SWAP_TRANCHE_CATALOG.find((s) => s.id === trancheId);
+  if (!spec) {
+    return {
+      updatedSnapshot: current,
+      executed: false,
+      notice: 'Tramo de liquidez internacional no encontrado.',
+    };
+  }
+
+  const activeList = current.activeSwapTranches ?? [];
+  const isActive = activeList.includes(trancheId);
+  const currentSwapsUsdM = current.activeSwapsUsdM ?? 1500;
+
+  if (action === 'activate') {
+    if (isActive) {
+      const notice = `${spec.name} ya se encuentra activado en el balance.`;
+      return {
+        updatedSnapshot: sanitizeSnapshot({ ...current, lastSwapTrancheNotice: notice }),
+        executed: false,
+        notice,
+      };
+    }
+    if (current.credibility < spec.credibilityMin) {
+      const notice = `${spec.name} rechazado: requiere al menos ${spec.credibilityMin}% de Credibilidad (actual ${current.credibility}%).`;
+      return {
+        updatedSnapshot: sanitizeSnapshot({ ...current, lastSwapTrancheNotice: notice }),
+        executed: false,
+        notice,
+      };
+    }
+    const nextSwapsUsdM = Math.round(currentSwapsUsdM + spec.notionalUsdM);
+    const nextList: SwapTrancheId[] = [...activeList, trancheId];
+    const notice = `${spec.name} activado: +${formatUsdM(spec.notionalUsdM)} en Reservas Brutas (costo USD ${spec.monthlyInterestUsdM}M/mes).`;
+    const updatedSnapshot = sanitizeSnapshot({
+      ...current,
+      activeSwapTranches: nextList,
+      activeSwapsUsdM: nextSwapsUsdM,
+      sectors: {
+        ...current.sectors,
+        banks: Math.round(safeClamp(current.sectors.banks + 1, 0, 100, current.sectors.banks)),
+      },
+      lastSwapTrancheNotice: notice,
+    });
+    return {
+      updatedSnapshot,
+      executed: true,
+      notice,
+    };
+  }
+
+  if (!isActive) {
+    const notice = `${spec.name} no está activado actualmente.`;
+    return {
+      updatedSnapshot: sanitizeSnapshot({ ...current, lastSwapTrancheNotice: notice }),
+      executed: false,
+      notice,
+    };
+  }
+
+  const nextSwapsUsdM = Math.max(0, Math.round(currentSwapsUsdM - spec.notionalUsdM));
+  const nextList = activeList.filter((id) => id !== trancheId);
+  const notice = `${spec.name} cancelado: -${formatUsdM(spec.notionalUsdM)} en pasivos externos (+1 Credibilidad por desendeudamiento).`;
+  const updatedSnapshot = sanitizeSnapshot({
+    ...current,
+    activeSwapTranches: nextList,
+    activeSwapsUsdM: nextSwapsUsdM,
+    credibility: Math.round(safeClamp(current.credibility + 1, 0, 100, current.credibility)),
+    lastSwapTrancheNotice: notice,
+  });
+
+  return {
+    updatedSnapshot,
+    executed: true,
+    notice,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase 2: Argentine Seasonal Cycle, Market Memory, Legislative Agenda & Dynamic Trait Tree
+// ─────────────────────────────────────────────────────────────────────────────
+
+const CALENDAR_MONTH_NAMES_ES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+
+/**
+ * Returns real Argentine balance-of-payments seasonality for the given mandate month index:
+ * - Abril–Junio: Cosecha Gruesa (+USD 480M agro liquidation, -1.4 pp FX gap, +2 Exporters)
+ * - Julio–Septiembre: Invierno Energético (-USD 420M gas imports, +1.5 pp FX gap, -1 Exporters)
+ * - Octubre–Marzo: Temporada Neutra
+ */
+export function getArgentineSeasonalCycle(monthIndex: number): SeasonalCycleStatus {
+  const safeMonth = Math.round(safeFinite(monthIndex, 1));
+  const calIdx = (((safeMonth - 1) % 12) + 12) % 12; // 0 = Enero .. 11 = Diciembre
+  const calendarMonthName = CALENDAR_MONTH_NAMES_ES[calIdx] ?? 'Enero';
+
+  if (calIdx >= 3 && calIdx <= 5) {
+    return {
+      id: 'cosecha-gruesa',
+      label: 'Cosecha Gruesa (Abr–Jun)',
+      calendarMonthName,
+      reservesImpactUsdM: 480,
+      fxGapImpactPp: -1.4,
+      exportersDeltaPts: 2,
+      tone: 'positive',
+      summary: `${calendarMonthName}: pico estacional de liquidación agroexportadora (+USD 480M/mes y compresión de brecha).`,
+    };
+  }
+
+  if (calIdx >= 6 && calIdx <= 8) {
+    return {
+      id: 'invierno-energetico',
+      label: 'Invierno Energético (Jul–Sep)',
+      calendarMonthName,
+      reservesImpactUsdM: -420,
+      fxGapImpactPp: 1.5,
+      exportersDeltaPts: -1,
+      tone: 'negative',
+      summary: `${calendarMonthName}: mayor demanda de divisas por importación energética (-USD 420M/mes) y menor oferta del agro.`,
+    };
+  }
+
+  return {
+    id: 'neutral',
+    label: 'Temporada Neutra',
+    calendarMonthName,
+    reservesImpactUsdM: 0,
+    fxGapImpactPp: 0,
+    exportersDeltaPts: 0,
+    tone: 'neutral',
+    summary: `${calendarMonthName}: flujo comercial estacional equilibrado sin picos de cosecha ni invierno energético.`,
+  };
+}
+
+export function buildMarketMemorySnapshot(
+  consistencyStreak: number,
+  distrustScore: number,
+  lastAnchorRegime?: NominalAnchorRegime
+): MarketMemoryState {
+  const safeStreak = Math.max(0, Math.round(safeFinite(consistencyStreak, 0)));
+  const safeDistrust = round2(safeClamp(distrustScore, 0, 5, 0));
+  const anchoringDiscountFactor =
+    safeStreak >= 4 ? round2(Math.min(0.3, 0.08 + (safeStreak - 4) * 0.045)) : 0;
+  const distrustPremiumTna = safeDistrust >= 1 ? round1(Math.min(18, safeDistrust * 3.0)) : 0;
+  const distrustGapPressurePp = safeDistrust >= 1 ? round1(Math.min(7.5, safeDistrust * 1.1)) : 0;
+
+  let statusLabel: MarketMemoryState['statusLabel'] = 'Neutral';
+  let summary = 'Sin historial suficiente aún: sostené tasa real positiva y cumplí el ancla 4 turnos seguidos para anclar expectativas.';
+
+  if (anchoringDiscountFactor > 0) {
+    statusLabel = 'Expectativas Ancladas';
+    summary = `${safeStreak} turnos consistentes: -${Math.round(anchoringDiscountFactor * 100)}% de inercia inflacionaria y menor traslado cambiario.`;
+  } else if (safeDistrust >= 1) {
+    statusLabel = 'Prima de Desconfianza';
+    summary = `Inconsistencias acumuladas elevan +${formatNumber(distrustPremiumTna, 1)}% TNA en licitaciones y +${formatNumber(distrustGapPressurePp, 1)} pp en brecha.`;
+  } else if (safeStreak >= 1) {
+    statusLabel = 'En Construcción';
+    summary = `Racha de consistencia: ${safeStreak}/4 turnos para activar el anclaje estructural de expectativas.`;
+  }
+
+  return {
+    consistencyStreak: safeStreak,
+    anchoringDiscountFactor,
+    distrustScore: safeDistrust,
+    distrustPremiumTna,
+    distrustGapPressurePp,
+    lastAnchorRegime,
+    statusLabel,
+    summary,
+  };
+}
+
+export function createInitialMarketMemory(lastAnchorRegime?: NominalAnchorRegime): MarketMemoryState {
+  return buildMarketMemorySnapshot(0, 0, lastAnchorRegime);
+}
+
+export function normalizeMarketMemoryState(
+  raw: Partial<MarketMemoryState>,
+  fallbackRegime?: NominalAnchorRegime
+): MarketMemoryState {
+  return buildMarketMemorySnapshot(
+    raw.consistencyStreak ?? 0,
+    raw.distrustScore ?? 0,
+    raw.lastAnchorRegime ?? fallbackRegime
+  );
+}
+
+export function evaluateNextMarketMemory(
+  prev: MarketMemoryState | undefined,
+  params: {
+    realRatePositive: boolean;
+    anchorCompliant: boolean;
+    anchorSwitched: boolean;
+    treasuryPrinted: boolean;
+    leakInconsistent: boolean;
+    nextAnchorRegime?: NominalAnchorRegime;
+  }
+): MarketMemoryState {
+  const base = prev ?? createInitialMarketMemory(params.nextAnchorRegime);
+  let nextStreak = base.consistencyStreak;
+  let nextDistrust = base.distrustScore;
+
+  if (
+    params.anchorSwitched ||
+    params.treasuryPrinted ||
+    params.leakInconsistent ||
+    !params.anchorCompliant
+  ) {
+    nextStreak = 0;
+    if (params.anchorSwitched) nextDistrust += 1.5;
+    if (params.treasuryPrinted) nextDistrust += 1.5;
+    if (params.leakInconsistent) nextDistrust += 2.0;
+    if (!params.anchorCompliant) nextDistrust += 1.0;
+  } else if (params.realRatePositive) {
+    nextStreak = base.consistencyStreak + 1;
+    nextDistrust = Math.max(0, round2(base.distrustScore - 0.75));
+  } else {
+    nextStreak = 0;
+    nextDistrust = Math.max(0, round2(base.distrustScore - 0.25));
+  }
+
+  return buildMarketMemorySnapshot(
+    nextStreak,
+    safeClamp(nextDistrust, 0, 5, 0),
+    params.nextAnchorRegime ?? base.lastAnchorRegime
+  );
+}
+
+export const DYNAMIC_TRAIT_SPECS: Record<
+  DynamicPresidentTraitId,
+  {
+    name: string;
+    tone: DynamicPresidentTrait['tone'];
+    criteriaSummary: string;
+    lv1Bonus: string;
+    lv2Bonus: string;
+    tradeoffSummary: string;
+  }
+> = {
+  'monetary-hawk': {
+    name: 'Halcón Monetario',
+    tone: 'cyan',
+    criteriaSummary: 'Tasa real mensual positiva sin asistencia monetaria al Tesoro (3 / 6 turnos).',
+    lv1Bonus: '+1 Credibilidad/mes y -0,25 pp REM.',
+    lv2Bonus: '+2 Credibilidad/mes, -0,50 pp REM y -15% sobretasa en Letras.',
+    tradeoffSummary: 'Actividad -0,12 pts extra cuando la TNA supera 90%.',
+  },
+  'pragmatic-developer': {
+    name: 'Desarrollista Pragmático',
+    tone: 'emerald',
+    criteriaSummary: 'Actividad ≥ 98 pts con Cupo Productivo PyME ≥ 5% (3 / 6 turnos).',
+    lv1Bonus: 'Amortigua 18% el freno de tasas y +1 Economía/mes.',
+    lv2Bonus: 'Amortigua 32% el freno de tasas, +2 Economía y +1 Exportadores.',
+    tradeoffSummary: '+0,15 pp de sesgo inflacionario por expansión crediticia.',
+  },
+  'fx-architect': {
+    name: 'Arquitecto Cambiario',
+    tone: 'amber',
+    criteriaSummary: 'Dólar unificado o brecha < 15% acumulando reservas netas (3 / 6 turnos).',
+    lv1Bonus: '-1,2 pp brecha/mes y +USD 120M flujos.',
+    lv2Bonus: '-2,4 pp brecha/mes, +USD 260M flujos y -10% pass-through.',
+    tradeoffSummary: '-1 relación Economía/mes si el ITCRM supera 118 pts.',
+  },
+};
+
+function buildDynamicTrait(id: DynamicPresidentTraitId, progressTurns: number): DynamicPresidentTrait {
+  const spec = DYNAMIC_TRAIT_SPECS[id];
+  const safeTurns = Math.max(0, Math.round(safeFinite(progressTurns, 0)));
+  const level: TraitLevel = safeTurns >= 6 ? 2 : safeTurns >= 3 ? 1 : 0;
+  return {
+    id,
+    name: spec.name,
+    level,
+    progressTurns: safeTurns,
+    nextLevelTurns: level === 0 ? 3 : 6,
+    bonusSummary: level === 2 ? spec.lv2Bonus : spec.lv1Bonus,
+    tradeoffSummary: spec.tradeoffSummary,
+    criteriaSummary: spec.criteriaSummary,
+    tone: spec.tone,
+  };
+}
+
+export function createInitialPresidentTraitTree(): PresidentTraitTreeState {
+  return {
+    traits: [
+      buildDynamicTrait('monetary-hawk', 0),
+      buildDynamicTrait('pragmatic-developer', 0),
+      buildDynamicTrait('fx-architect', 0),
+    ],
+    dominantTraitId: null,
+    summaryLabel: 'Sin rasgos desbloqueados aún',
+  };
+}
+
+export function normalizePresidentTraitTree(
+  raw: Partial<PresidentTraitTreeState>
+): PresidentTraitTreeState {
+  const byId = new Map<DynamicPresidentTraitId, number>();
+  for (const t of raw.traits ?? []) {
+    if (
+      t &&
+      (t.id === 'monetary-hawk' || t.id === 'pragmatic-developer' || t.id === 'fx-architect')
+    ) {
+      byId.set(t.id, Math.max(0, Math.round(safeFinite(t.progressTurns, 0))));
+    }
+  }
+  const traits: DynamicPresidentTrait[] = [
+    buildDynamicTrait('monetary-hawk', byId.get('monetary-hawk') ?? 0),
+    buildDynamicTrait('pragmatic-developer', byId.get('pragmatic-developer') ?? 0),
+    buildDynamicTrait('fx-architect', byId.get('fx-architect') ?? 0),
+  ];
+  const unlocked = traits
+    .filter((t) => t.level > 0)
+    .sort((a, b) => b.level - a.level || b.progressTurns - a.progressTurns);
+  const dominant = unlocked[0] ?? null;
+  return {
+    traits,
+    dominantTraitId: dominant ? dominant.id : null,
+    summaryLabel: dominant
+      ? `${dominant.name} Nv.${dominant.level === 2 ? 'II' : 'I'}`
+      : 'Sin rasgos desbloqueados aún',
+  };
+}
+
+export function evolvePresidentTraitTree(
+  prev: PresidentTraitTreeState | undefined,
+  metrics: {
+    realRatePositive: boolean;
+    treasuryAssistance: boolean;
+    activityIndex: number;
+    productiveCreditQuotaPct: number;
+    isUnifiedFloat: boolean;
+    fxGap: number;
+    reservesDeltaUsdM: number;
+  }
+): PresidentTraitTreeState {
+  const base = prev ? normalizePresidentTraitTree(prev) : createInitialPresidentTraitTree();
+  const prevMap = new Map(base.traits.map((t) => [t.id, t.progressTurns]));
+
+  const hawkQualified = metrics.realRatePositive && !metrics.treasuryAssistance;
+  const devQualified = metrics.activityIndex >= 98 && metrics.productiveCreditQuotaPct >= 5;
+  const fxQualified =
+    (metrics.isUnifiedFloat || metrics.fxGap < 15) && metrics.reservesDeltaUsdM >= 0;
+
+  return normalizePresidentTraitTree({
+    traits: [
+      buildDynamicTrait('monetary-hawk', (prevMap.get('monetary-hawk') ?? 0) + (hawkQualified ? 1 : 0)),
+      buildDynamicTrait(
+        'pragmatic-developer',
+        (prevMap.get('pragmatic-developer') ?? 0) + (devQualified ? 1 : 0)
+      ),
+      buildDynamicTrait('fx-architect', (prevMap.get('fx-architect') ?? 0) + (fxQualified ? 1 : 0)),
+    ],
+  });
+}
+
+export function getActiveTraitModifiers(tree: PresidentTraitTreeState | undefined): {
+  credibilityBonusPts: number;
+  remReliefPp: number;
+  auctionPremiumDiscountPct: number;
+  highRateActivityDragPp: number;
+  activityReliefRatio: number;
+  ministryBonusPts: number;
+  exportersBonusPts: number;
+  inflationBiasPp: number;
+  fxGapDeltaPp: number;
+  reservesBonusUsdM: number;
+  passThroughDiscountPct: number;
+  highItcrmMinistryDelta: number;
+} {
+  const mods = {
+    credibilityBonusPts: 0,
+    remReliefPp: 0,
+    auctionPremiumDiscountPct: 0,
+    highRateActivityDragPp: 0,
+    activityReliefRatio: 0,
+    ministryBonusPts: 0,
+    exportersBonusPts: 0,
+    inflationBiasPp: 0,
+    fxGapDeltaPp: 0,
+    reservesBonusUsdM: 0,
+    passThroughDiscountPct: 0,
+    highItcrmMinistryDelta: 0,
+  };
+  if (!tree) return mods;
+
+  for (const trait of tree.traits) {
+    if (trait.level === 0) continue;
+    if (trait.id === 'monetary-hawk') {
+      mods.credibilityBonusPts += trait.level === 2 ? 2 : 1;
+      mods.remReliefPp += trait.level === 2 ? 0.5 : 0.25;
+      if (trait.level === 2) {
+        mods.auctionPremiumDiscountPct += 0.15;
+        mods.highRateActivityDragPp -= 0.12;
+      }
+    } else if (trait.id === 'pragmatic-developer') {
+      mods.activityReliefRatio += trait.level === 2 ? 0.32 : 0.18;
+      mods.ministryBonusPts += trait.level === 2 ? 2 : 1;
+      if (trait.level === 2) {
+        mods.exportersBonusPts += 1;
+        mods.inflationBiasPp += 0.15;
+      }
+    } else if (trait.id === 'fx-architect') {
+      mods.fxGapDeltaPp -= trait.level === 2 ? 2.4 : 1.2;
+      mods.reservesBonusUsdM += trait.level === 2 ? 260 : 120;
+      if (trait.level === 2) {
+        mods.passThroughDiscountPct += 0.1;
+        mods.highItcrmMinistryDelta -= 1;
+      }
+    }
+  }
+  return mods;
+}
+
+export const LEGISLATIVE_BILL_CATALOG: Record<
+  LegislativeBillType,
+  Omit<LegislativeAgendaEvent, 'id' | 'month' | 'status'>
+> = {
+  'treasury-advances-cap': {
+    type: 'treasury-advances-cap',
+    title: 'Proyecto de Ley: Ampliación de Adelantos Transitorios al Tesoro',
+    sponsorLabel: 'Comisión de Presupuesto · Congreso Nacional',
+    description:
+      'Legisladores oficialistas y gobernadores impulsan duplicar el límite legal de financiamiento monetario directo al Tesoro Nacional para cubrir déficit provincial y obra pública.',
+    impactIfEnactedSummary: '-7 Credibilidad · +4,8 pp Brecha FX · +$0,35B presión fiscal mensual',
+  },
+  'interest-rate-ceiling': {
+    type: 'interest-rate-ceiling',
+    title: 'Dictamen Parlamentario: Tope Legal a Tasas de Interés',
+    sponsorLabel: 'Bloque PyME e Industria · Cámara de Diputados',
+    description:
+      'Un dictamen multipartidario busca fijar un techo estatutario a las tasas de Pases y Letras del BCRA por debajo de la inflación proyectada para abaratar el crédito.',
+    impactIfEnactedSummary: '-7 Credibilidad · -7 pts Bancos · +4,8 pp Brecha FX',
+  },
+  'board-autonomy-reform': {
+    type: 'board-autonomy-reform',
+    title: 'Reforma de la Carta Orgánica: Intervención en el Directorio',
+    sponsorLabel: 'Comisión de Finanzas · Senado de la Nación',
+    description:
+      'Senadores proponen modificar el artículo 3° de la Carta Orgánica para supeditar las decisiones cambiarias y de encajes a dictamen previo del Ministerio de Economía.',
+    impactIfEnactedSummary: '-7 Credibilidad · -7 pts Bancos · Pérdida de autarquía monetaria',
+  },
+};
+
+export function createLegislativeAgendaEvent(
+  type: LegislativeBillType,
+  month: number
+): LegislativeAgendaEvent {
+  const tpl = LEGISLATIVE_BILL_CATALOG[type];
+  return {
+    id: `leg-bill-${type}-m${month}`,
+    type: tpl.type,
+    month,
+    title: tpl.title,
+    sponsorLabel: tpl.sponsorLabel,
+    description: tpl.description,
+    impactIfEnactedSummary: tpl.impactIfEnactedSummary,
+    status: 'pending',
+  };
+}
+
+export function maybeTriggerLegislativeAgenda(
+  nextMonth: number,
+  current: MacroSnapshot,
+  options?: {
+    isPreview?: boolean;
+    forcedLegislativeBillType?: LegislativeBillType | null;
+    legislativeRandomFn?: () => number;
+    disableRandomLegislativeBills?: boolean;
+  }
+): LegislativeAgendaEvent | null {
+  if (options?.forcedLegislativeBillType) {
+    return createLegislativeAgendaEvent(options.forcedLegislativeBillType, nextMonth);
+  }
+  if (options?.isPreview || options?.disableRandomLegislativeBills) {
+    return null;
+  }
+  if (nextMonth < 4) {
+    return null;
+  }
+  // Never spam consecutive legislative bills within 4 months of a previous bill
+  const prevBillMonth = current.activeLegislativeBill?.month ?? -10;
+  if (nextMonth - prevBillMonth < 5) {
+    return null;
+  }
+
+  const rng = options?.legislativeRandomFn ?? Math.random;
+  const roll = rng();
+  const prob = current.sectors.economyMinistry < 40 || current.policyRateTna > 100 ? 0.34 : 0.22;
+  if (roll >= prob) {
+    return null;
+  }
+
+  const pool: LegislativeBillType[] = [
+    'treasury-advances-cap',
+    'interest-rate-ceiling',
+    'board-autonomy-reform',
+  ];
+  const pickIdx = Math.min(pool.length - 1, Math.floor((roll / prob) * pool.length));
+  return createLegislativeAgendaEvent(pool[pickIdx] ?? 'treasury-advances-cap', nextMonth);
+}
+
+export function resolveLegislativeAgendaEvent(
+  rawCurrent: MacroSnapshot,
+  choice: LegislativeDefenseChoice
+): {
+  updatedSnapshot: MacroSnapshot;
+  notice: string;
+  milestone: Milestone | null;
+} {
+  const current = sanitizeSnapshot(rawCurrent);
+  const bill = current.activeLegislativeBill;
+  if (!bill || bill.status !== 'pending') {
+    return {
+      updatedSnapshot: current,
+      notice: 'No hay un proyecto legislativo pendiente en el Congreso este mes.',
+      milestone: null,
+    };
+  }
+
+  if (choice === 'negotiate-chambers') {
+    const notice = `Respaldo sectorial logrado ante el Congreso ("${bill.title}"): cámaras empresarias y ADEBA/ABA frenaron el dictamen (+4 Credibilidad, +3 Bancos, +2 Exportadores, -3 Economía).`;
+    const updatedSnapshot = sanitizeSnapshot({
+      ...current,
+      credibility: Math.min(100, current.credibility + 4),
+      sectors: {
+        ...current.sectors,
+        economyMinistry: Math.max(0, current.sectors.economyMinistry - 3),
+        banks: Math.min(100, current.sectors.banks + 3),
+        exporters: Math.min(100, current.sectors.exporters + 2),
+      },
+      activeLegislativeBill: { ...bill, status: 'blocked' },
+      lastLegislativeNotice: notice,
+    });
+    return {
+      updatedSnapshot,
+      notice,
+      milestone: createEventMilestone(
+        `leg-blocked-${bill.id}`,
+        'Carta Orgánica Defendida (Acuerdo Sectorial)',
+        notice,
+        'political',
+        updatedSnapshot
+      ),
+    };
+  }
+
+  if (choice === 'technical-pronouncement') {
+    const ministryCost = current.credibility >= 55 ? -3 : -5;
+    const notice = `Pronunciamiento técnico del Directorio bloqueó "${bill.title}": ratificaste la autarquía monetaria (+5 Credibilidad, ${ministryCost} Economía).`;
+    const updatedSnapshot = sanitizeSnapshot({
+      ...current,
+      credibility: Math.min(100, current.credibility + 5),
+      sectors: {
+        ...current.sectors,
+        economyMinistry: Math.max(0, current.sectors.economyMinistry + ministryCost),
+      },
+      activeLegislativeBill: { ...bill, status: 'blocked' },
+      lastLegislativeNotice: notice,
+    });
+    return {
+      updatedSnapshot,
+      notice,
+      milestone: createEventMilestone(
+        `leg-tech-${bill.id}`,
+        'Defensa Técnica de la Carta Orgánica',
+        notice,
+        'positive',
+        updatedSnapshot
+      ),
+    };
+  }
+
+  // concede-compromise
+  const nextFxGap = round1(safeClamp(current.fxGap + 1.8, 0.5, 280, current.fxGap));
+  const notice = `Acuerdo político parcial en "${bill.title}": evitaste la reforma de fondo cediendo margen limitado (+6 Economía, -3 Credibilidad, +1,8 pp brecha).`;
+  const updatedSnapshot = sanitizeSnapshot({
+    ...current,
+    credibility: Math.max(0, current.credibility - 3),
+    fxGap: nextFxGap,
+    financialFx: roundFx(current.officialFx * (1 + nextFxGap / 100)),
+    treasuryDeficitTrn: round2(safeClamp(current.treasuryDeficitTrn + 0.18, 0.1, 15, current.treasuryDeficitTrn)),
+    sectors: {
+      ...current.sectors,
+      economyMinistry: Math.min(100, current.sectors.economyMinistry + 6),
+    },
+    activeLegislativeBill: { ...bill, status: 'compromised' },
+    lastLegislativeNotice: notice,
+  });
+  return {
+    updatedSnapshot,
+    notice,
+    milestone: null,
+  };
+}
+
+export function createShortChallengeScenario(
+  challengeId: ShortChallengeId,
+  archetypeId: PresidentArchetypeId = DEFAULT_PRESIDENT_ARCHETYPE
+): ScenarioConfig {
+  const baseCfg = getScenarioConfigById(challengeId);
+  const initialState = applyPresidentArchetypeToSnapshot(baseCfg.initialState, archetypeId);
+  return {
+    ...baseCfg,
+    initialState,
+    mandateLengthMonths: 12,
+  };
+}
+
+
+
 
 
 

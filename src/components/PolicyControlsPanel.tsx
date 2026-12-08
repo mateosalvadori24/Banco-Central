@@ -1,30 +1,47 @@
+import { useState } from 'react';
 import { AlertTriangle, Anchor, CheckCircle2, Coins, Flame, FlaskConical, Globe2, Lock, TrendingUp, Zap } from 'lucide-react';
 import {
   calculateDynamicPassThroughRate,
   calculateEncajeRunMetrics,
   calculateRateCorridorMetrics,
   calculateSterilizationAuctionMetrics,
+  computeCompositeEncajeFromParts,
+  computeConditionalFxBuyStatus,
+  computeTnaForRealSpread,
   countActiveCepoLayers,
   CRITICAL_NET_RESERVES_LIMIT_USD_M,
   type CurrencyBoardExitMode,
-  estimateExportDollarInflowUsdM,
-  EXPORT_DOLLAR_COOLDOWN_MONTHS,
-  EXPORT_DOLLAR_DURATION_TURNS,
-  EXPORT_DOLLAR_FX_PREMIUM_MULTIPLIER,
+  EXPORT_BLEND_SPECS,
+  getTerm90DayMigrationShare,
   MAX_IMF_WAIVERS,
   NOMINAL_ANCHOR_META,
   NOMINAL_ANCHOR_SWITCH_PENALTY_PTS,
+  normalizeExportBlendScheme,
+  normalizeFxBandDefenseMode,
+  normalizeFxBandWidthPct,
+  normalizePgnmLimitPct,
+  normalizeProductiveCreditQuotaPct,
+  normalizeTerm90DayBonusPct,
+  PGNM_LIMIT_OPTIONS,
+  PRODUCTIVE_CREDIT_QUOTA_OPTIONS,
+  resolveDifferentiatedEncajeMetrics,
+  resolveEffectivePassiveRateTna,
   ROFEX_SPECS,
   SANDBOX_SHOCK_PRESETS,
+  TERM_90_DAY_BONUS_OPTIONS,
 } from '../engine/macroEngine';
 import { tnaToTem } from '../simulation/scenarios';
 import type {
   CepoLayers,
+  ExportBlendScheme,
+  FxBandDefenseMode,
+  FxBandWidthPct,
   GameMode,
   LiquidityAgreement,
   MacroSnapshot,
   NominalAnchorRegime,
   PolicyDecision,
+  RateCorridorMode,
   RofexContract,
   RofexInterventionLevel,
   SandboxShockId,
@@ -46,13 +63,25 @@ interface PolicyControlsPanelProps {
   onToggleCepoLayer: (layerKey: keyof CepoLayers) => void;
   onOpenSwapModal: () => void;
   onSwitchNominalAnchor?: (regime: NominalAnchorRegime) => void;
+  onUpdateFxBandConfig?: (patch: {
+    bandWidthPct?: FxBandWidthPct;
+    bandCrawlingPct?: number;
+    bandFloorCrawlingPct?: number;
+    bandCeilingCrawlingPct?: number;
+    bandDefenseMode?: FxBandDefenseMode;
+  }) => void;
+  liveCeilingDefenseUsdM?: number;
   lastAnchorNotice?: string | null;
   onExitCurrencyBoard?: (mode: CurrencyBoardExitMode) => void;
   lastScenarioNotice?: string | null;
   onInjectSandboxShock?: (shockId: SandboxShockId) => void;
   lastSandboxNotice?: string | null;
-  onActivateExportDollar?: () => void;
-  lastExportDollarNotice?: string | null;
+  onExecuteLelinkAuction?: (amountTrn: number) => void;
+  lastLelinkNotice?: string | null;
+  onExecuteOma?: (direction: 'buy-bonds' | 'sell-bonds', amountTrn: number) => void;
+  lastOmaNotice?: string | null;
+  onExecuteBopreal?: (notionalUsdM: number) => void;
+  lastBoprealNotice?: string | null;
 }
 
 const CEPO_LAYER_ITEMS: Array<{
@@ -99,52 +128,87 @@ export function PolicyControlsPanel({
   onToggleCepoLayer,
   onOpenSwapModal,
   onSwitchNominalAnchor,
+  onUpdateFxBandConfig,
+  liveCeilingDefenseUsdM,
   lastAnchorNotice,
   onExitCurrencyBoard,
   lastScenarioNotice,
   onInjectSandboxShock,
   lastSandboxNotice,
-  onActivateExportDollar,
-  lastExportDollarNotice,
+  onExecuteLelinkAuction,
+  lastLelinkNotice,
+  onExecuteOma,
+  lastOmaNotice,
+  onExecuteBopreal,
+  lastBoprealNotice,
 }: PolicyControlsPanelProps) {
-  const tem = tnaToTem(policy.policyRateTna);
+  const [lelinkAmountTrn, setLelinkAmountTrn] = useState<number>(1.0);
+  const [omaAmountTrn, setOmaAmountTrn] = useState<number>(0.6);
+
+  const rateMode: RateCorridorMode =
+    policy.rateCorridorMode === 'real-rate-target' ? 'real-rate-target' : 'manual-tna';
+  const targetRealSpreadPp = policy.targetRealSpreadPp ?? 2.0;
+  const effectivePassiveTna = resolveEffectivePassiveRateTna(policy, current);
+  const tem = tnaToTem(effectivePassiveTna);
   const realSpread = Number((tem - current.monthlyInflation).toFixed(2));
+  const realSpreadRem = Number((tem - current.remInflation3m).toFixed(2));
   const activeRepoTna = Math.max(
-    policy.policyRateTna,
-    policy.activeRepoRateTna ?? Math.min(230, policy.policyRateTna + 15)
+    effectivePassiveTna,
+    policy.activeRepoRateTna ?? Math.min(500, effectivePassiveTna + 15)
   );
-  const corridor = calculateRateCorridorMetrics(policy.policyRateTna, activeRepoTna);
+  const corridor = calculateRateCorridorMetrics(effectivePassiveTna, activeRepoTna);
+  const minPlazoFijoTna = Math.round(policy.minPlazoFijoRateTna ?? effectivePassiveTna);
+  const depositTem = tnaToTem(minPlazoFijoTna);
+  const depositRealSpreadRem = Number((depositTem - current.remInflation3m).toFixed(2));
+  const term90DayBonusPct = normalizeTerm90DayBonusPct(policy.term90DayBonusPct);
+  const term90MigrationShare = getTerm90DayMigrationShare(term90DayBonusPct);
+  const term90EffectiveCostTna = Number((term90DayBonusPct * term90MigrationShare).toFixed(1));
+
+  const encajeInfo = resolveDifferentiatedEncajeMetrics(policy, current);
+  const productiveCreditQuotaPct = normalizeProductiveCreditQuotaPct(
+    policy.productiveCreditQuotaPct ?? current.productiveCreditQuotaPct ?? 0
+  );
+  const stockCepoRestricted =
+    policy.cepoStockDebtRestriction !== undefined
+      ? Boolean(policy.cepoStockDebtRestriction)
+      : Boolean(current.cepoStockDebtRestriction);
+  const commercialDebtStockUsdB = current.commercialDebtStockUsdB ?? 0;
+  const boprealLiabilityUsdM = current.boprealLiabilityUsdM ?? 0;
+
+  const prevPgnmLimitPct = normalizePgnmLimitPct(current.pgnmLimitPct);
+  const nextPgnmLimitPct = normalizePgnmLimitPct(policy.pgnmLimitPct);
+  const pgnmReductionSteps =
+    nextPgnmLimitPct < prevPgnmLimitPct ? (prevPgnmLimitPct - nextPgnmLimitPct) / 10 : 0;
+  const pgnmLiquidationUsdM = pgnmReductionSteps * 350;
+
   const activeAnchor = current.nominalAnchor;
   const activeAnchorRegime: NominalAnchorRegime = activeAnchor?.regime ?? 'inflation-targeting';
+  const bandWidthPct = normalizeFxBandWidthPct(activeAnchor?.bandWidthPct);
+  const bandFloorCrawlingPct = activeAnchor?.bandFloorCrawlingPct ?? activeAnchor?.bandCrawlingPct ?? 2.0;
+  const bandCeilingCrawlingPct =
+    activeAnchor?.bandCeilingCrawlingPct ?? activeAnchor?.bandCrawlingPct ?? 2.0;
+  const bandDefenseMode = normalizeFxBandDefenseMode(activeAnchor?.bandDefenseMode);
   const anchorSwitchHasPenalty = current.month > 2;
   const auctionMetrics = calculateSterilizationAuctionMetrics(current, policy);
   const estEndogenousTrn = Number(
     (current.remuneratedLiabilitiesTrn * (auctionMetrics.effectiveLetrasTem / 100)).toFixed(2)
   );
 
-  const exportDollarState = current.exportDollar ?? {
-    remainingTurns: 0,
-    cooldownMonthsRemaining: 0,
-    usesCount: 0,
-    lastActivatedMonth: null,
-    lastInflowUsdM: 0,
-  };
-  const isExportDollarActive = exportDollarState.remainingTurns > 0;
-  const isExportDollarCooldown = !isExportDollarActive && exportDollarState.cooldownMonthsRemaining > 0;
-  const estExportDollarInflowUsdM = estimateExportDollarInflowUsdM(current);
-  const estExportDollarPesosTrn = Number(
-    (
-      (estExportDollarInflowUsdM * current.officialFx * EXPORT_DOLLAR_FX_PREMIUM_MULTIPLIER) /
-      1_000_000
-    ).toFixed(2)
+  const blendScheme = normalizeExportBlendScheme(policy.exportBlendScheme);
+  const blendSpec = EXPORT_BLEND_SPECS[blendScheme];
+  const blendPesosTrn = Number(((blendSpec.officialPurchaseUsdM * current.officialFx) / 1_000_000).toFixed(2));
+  const conditionalBuyStatus = computeConditionalFxBuyStatus(current, policy);
+  const conditionalBuyPesosTrn = Number(
+    ((conditionalBuyStatus.executedUsdM * current.officialFx) / 1_000_000).toFixed(2)
   );
+  const pgnmPesosTrn = Number(((pgnmLiquidationUsdM * current.officialFx) / 1_000_000).toFixed(2));
 
   const spotFxBuyPesosTrn =
     policy.fxInterventionUsdM > 0
       ? (policy.fxInterventionUsdM * current.officialFx) / 1_000_000
       : 0;
   const fxBuyPesosTrn = Number(
-    (spotFxBuyPesosTrn + (isExportDollarActive ? estExportDollarPesosTrn : 0)).toFixed(2)
+    (spotFxBuyPesosTrn + blendPesosTrn + conditionalBuyPesosTrn + pgnmPesosTrn).toFixed(2)
   );
   const estSterilizedTrn = auctionMetrics.actualSterilizedLetrasTrn;
   const estUnsterilizedTrn = Number(
@@ -450,6 +514,144 @@ export function PolicyControlsPanel({
               )}
             </div>
 
+            {activeAnchorRegime === 'fx-bands' && onUpdateFxBandConfig && (
+              <div
+                data-testid="fx-bands-config-panel"
+                className="p-2 rounded bg-[#0B0E14] border border-[#1E2636] space-y-2"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1 text-[10px] font-mono">
+                    <span className="text-slate-300 font-medium">Amplitud de Banda</span>
+                    <span className="text-amber-300 font-semibold">±{bandWidthPct}%</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {([5, 10, 15, 25] as FxBandWidthPct[]).map((width) => {
+                      const active = bandWidthPct === width;
+                      return (
+                        <button
+                          key={width}
+                          type="button"
+                          disabled={disabled}
+                          data-testid={`fx-band-width-${width}`}
+                          aria-pressed={active}
+                          onClick={() => onUpdateFxBandConfig({ bandWidthPct: width })}
+                          className={`py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                            active
+                              ? 'bg-amber-500/20 border-amber-500/70 text-amber-300'
+                              : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-100'
+                          }`}
+                        >
+                          ±{width}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1 text-[10px] font-mono">
+                      <label htmlFor="fx-band-floor-crawl-slider" className="text-slate-300 font-medium cursor-pointer">
+                        Crawling Piso
+                      </label>
+                      <span className="text-emerald-300 font-semibold tabular-nums">
+                        {formatNumber(bandFloorCrawlingPct, 1)}%
+                      </span>
+                    </div>
+                    <input
+                      id="fx-band-floor-crawl-slider"
+                      data-testid="fx-band-floor-crawl-slider"
+                      type="range"
+                      min={0}
+                      max={15}
+                      step={0.5}
+                      disabled={disabled}
+                      value={bandFloorCrawlingPct}
+                      onChange={(e) => onUpdateFxBandConfig({ bandFloorCrawlingPct: Number(e.target.value) })}
+                      className="terminal-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1 text-[10px] font-mono">
+                      <label htmlFor="fx-band-ceiling-crawl-slider" className="text-slate-300 font-medium cursor-pointer">
+                        Crawling Techo
+                      </label>
+                      <span className="text-amber-300 font-semibold tabular-nums">
+                        {formatNumber(bandCeilingCrawlingPct, 1)}%
+                      </span>
+                    </div>
+                    <input
+                      id="fx-band-ceiling-crawl-slider"
+                      data-testid="fx-band-ceiling-crawl-slider"
+                      type="range"
+                      min={0}
+                      max={15}
+                      step={0.5}
+                      disabled={disabled}
+                      value={bandCeilingCrawlingPct}
+                      onChange={(e) => onUpdateFxBandConfig({ bandCeilingCrawlingPct: Number(e.target.value) })}
+                      className="terminal-slider"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1 text-[10px] font-mono">
+                    <span className="text-slate-300 font-medium">Defensa del Techo</span>
+                    <span className="text-slate-400">
+                      {bandDefenseMode === 'full-defense'
+                        ? 'Ilimitada'
+                        : bandDefenseMode === 'cap-400m'
+                          ? 'Máx 400M/turno'
+                          : bandDefenseMode === 'informative-band'
+                            ? '0M (+15% TNA)'
+                            : 'USD 0M'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'full-defense', label: 'Defensa Total' },
+                        { id: 'cap-400m', label: 'Tope 400M' },
+                        { id: 'informative-band', label: 'Banda Inf.' },
+                      ] as Array<{ id: FxBandDefenseMode; label: string }>
+                    ).map((opt) => {
+                      const active = bandDefenseMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={disabled}
+                          data-testid={`fx-band-defense-${opt.id}`}
+                          aria-pressed={active}
+                          onClick={() => onUpdateFxBandConfig({ bandDefenseMode: opt.id })}
+                          className={`px-1 py-1 rounded text-[10px] font-mono font-semibold border transition-colors whitespace-nowrap truncate cursor-pointer disabled:opacity-50 ${
+                            active
+                              ? 'bg-sky-500/20 border-sky-500/70 text-sky-200'
+                              : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {liveCeilingDefenseUsdM !== undefined && (
+                  <div
+                    data-testid="fx-band-ceiling-defense-readout"
+                    className="pt-1 border-t border-[#1A2230] flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums"
+                  >
+                    <span className="text-slate-400">Venta techo proyectada</span>
+                    <span className={liveCeilingDefenseUsdM > 0 ? 'text-amber-300 font-semibold' : 'text-emerald-400'}>
+                      {liveCeilingDefenseUsdM > 0 ? `-${formatUsdM(liveCeilingDefenseUsdM)}` : 'USD 0M'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
             {(lastAnchorNotice || activeAnchor.lastAnchorEvent) && (
               <p
                 data-testid="policy-anchor-notice"
@@ -483,6 +685,94 @@ export function PolicyControlsPanel({
             </span>
           </div>
 
+          {/* Corridor Mode Toggle: Manual TNA vs Real Spread Target over REM */}
+          <div
+            role="radiogroup"
+            aria-label="Modo del Corredor de Tasas"
+            data-testid="rate-corridor-mode-toggle"
+            className="grid grid-cols-2 gap-1 p-1 bg-[#0B0E14] border border-[#1E2636] rounded-md"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={rateMode === 'manual-tna'}
+              data-testid="rate-mode-manual-btn"
+              disabled={disabled}
+              onClick={() => onChange({ rateCorridorMode: 'manual-tna' })}
+              className={`py-1 px-2 rounded text-[10.5px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                rateMode === 'manual-tna'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-[#171E2C]'
+              }`}
+            >
+              TNA Manual
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={rateMode === 'real-rate-target'}
+              data-testid="rate-mode-real-spread-btn"
+              disabled={disabled}
+              onClick={() => {
+                const autoTna = computeTnaForRealSpread(current.remInflation3m, targetRealSpreadPp);
+                onChange({
+                  rateCorridorMode: 'real-rate-target',
+                  targetRealSpreadPp,
+                  policyRateTna: autoTna,
+                  activeRepoRateTna: Math.max(autoTna, activeRepoTna),
+                });
+              }}
+              className={`py-1 px-2 rounded text-[10.5px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                rateMode === 'real-rate-target'
+                  ? 'bg-sky-500 text-slate-950 font-semibold'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-[#171E2C]'
+              }`}
+            >
+              Spread Real (REM)
+            </button>
+          </div>
+
+          {rateMode === 'real-rate-target' && (
+            <div className="p-2 rounded bg-[#0E131D] border border-sky-500/40 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="target-real-spread-slider"
+                  className="text-[11px] font-medium text-sky-200 cursor-pointer"
+                >
+                  Spread Real Objetivo (sobre REM)
+                </label>
+                <span className="font-mono tabular-nums text-xs font-semibold text-sky-300 shrink-0">
+                  {targetRealSpreadPp >= 0 ? `+${formatNumber(targetRealSpreadPp, 1)}` : formatNumber(targetRealSpreadPp, 1)} pp
+                </span>
+              </div>
+              <input
+                id="target-real-spread-slider"
+                data-testid="slider-target-real-spread"
+                type="range"
+                min={-5}
+                max={10}
+                step={0.5}
+                disabled={disabled}
+                value={targetRealSpreadPp}
+                onChange={(e) => {
+                  const nextSpread = Number(e.target.value);
+                  const autoTna = computeTnaForRealSpread(current.remInflation3m, nextSpread);
+                  onChange({
+                    rateCorridorMode: 'real-rate-target',
+                    targetRealSpreadPp: nextSpread,
+                    policyRateTna: autoTna,
+                    activeRepoRateTna: Math.max(autoTna, activeRepoTna),
+                  });
+                }}
+                className="terminal-slider"
+              />
+              <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400">
+                <span>REM 3M: {formatNumber(current.remInflation3m, 1)}%</span>
+                <span className="text-sky-300 font-semibold">Auto: {effectivePassiveTna}% TNA</span>
+              </div>
+            </div>
+          )}
+
           {/* Floor: Pases Pasivos */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
@@ -492,7 +782,7 @@ export function PolicyControlsPanel({
                 </label>
               </MacroTooltip>
               <span className="font-mono tabular-nums text-xs font-semibold text-amber-400 shrink-0">
-                {policy.policyRateTna}%
+                {effectivePassiveTna}%
               </span>
             </div>
 
@@ -501,10 +791,10 @@ export function PolicyControlsPanel({
               data-testid="slider-pases-pasivos"
               type="range"
               min={10}
-              max={200}
+              max={500}
               step={1}
-              disabled={disabled}
-              value={policy.policyRateTna}
+              disabled={disabled || rateMode === 'real-rate-target'}
+              value={effectivePassiveTna}
               onChange={(e) => {
                 const nextPassive = Number(e.target.value);
                 const nextActive = Math.max(nextPassive, activeRepoTna);
@@ -532,17 +822,107 @@ export function PolicyControlsPanel({
               id="active-repo-slider"
               data-testid="slider-pases-activos"
               type="range"
-              min={policy.policyRateTna}
-              max={230}
+              min={effectivePassiveTna}
+              max={500}
               step={1}
               disabled={disabled}
               value={activeRepoTna}
               onChange={(e) => {
-                const nextActive = Math.max(policy.policyRateTna, Number(e.target.value));
+                const nextActive = Math.max(effectivePassiveTna, Number(e.target.value));
                 onChange({ activeRepoRateTna: nextActive });
               }}
               className="terminal-slider"
             />
+          </div>
+
+          {/* Independent Retail Time Deposit Floor (Plazo Fijo Minorista) */}
+          <div className="pt-1.5 border-t border-[#1A2230]">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label
+                htmlFor="min-plazo-fijo-slider"
+                className="text-[11px] font-medium text-slate-200 cursor-pointer"
+              >
+                Tasa Mínima Plazo Fijo Minorista
+              </label>
+              <span
+                data-testid="min-plazo-fijo-value"
+                className="font-mono tabular-nums text-xs font-semibold text-emerald-400 shrink-0"
+              >
+                {minPlazoFijoTna}%
+              </span>
+            </div>
+
+            <input
+              id="min-plazo-fijo-slider"
+              data-testid="slider-min-plazo-fijo"
+              type="range"
+              min={10}
+              max={500}
+              step={1}
+              disabled={disabled}
+              value={minPlazoFijoTna}
+              onChange={(e) => onChange({ minPlazoFijoRateTna: Number(e.target.value) })}
+              className="terminal-slider"
+            />
+
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-slate-400">
+              <span>
+                TEM {formatNumber(depositTem, 2)}% (vs REM{' '}
+                {depositRealSpreadRem >= 0
+                  ? `+${formatNumber(depositRealSpreadRem, 2)}`
+                  : formatNumber(depositRealSpreadRem, 2)}{' '}
+                pp)
+              </span>
+              <span className="text-emerald-400/90 shrink-0">Sin emisión Letras</span>
+            </div>
+          </div>
+
+          {/* 90-day Term Premium (Premio por Plazo a 90 días) */}
+          <div className="pt-1.5 border-t border-[#1A2230]" data-testid="term-90d-bonus-section">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <MacroTooltip tooltipKey="term90DayBonus" preferredPlacement="right">
+                <span className="text-[11px] font-medium text-slate-200">
+                  Premio por Plazo a 90 días
+                </span>
+              </MacroTooltip>
+              <span className="font-mono tabular-nums text-[10.5px] font-semibold text-sky-300 shrink-0">
+                {term90DayBonusPct > 0 ? `+${term90DayBonusPct}% (+${formatNumber(term90EffectiveCostTna, 1)} ef.)` : '0% (1D)'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1">
+              {TERM_90_DAY_BONUS_OPTIONS.map((pct) => {
+                const active = term90DayBonusPct === pct;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    disabled={disabled}
+                    data-testid={`term-90d-bonus-${pct}`}
+                    aria-pressed={active}
+                    onClick={() => onChange({ term90DayBonusPct: pct })}
+                    className={`py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                      active
+                        ? 'bg-sky-500/20 border-sky-500/70 text-sky-200'
+                        : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {pct === 0 ? '0%' : `+${pct}%`}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+              <span>
+                {term90DayBonusPct > 0
+                  ? `Migra ${Math.round(term90MigrationShare * 100)}% de Pases 1D a 90D`
+                  : '100% concentración en Pases 1D'}
+              </span>
+              <span className={term90DayBonusPct > 0 ? 'text-emerald-400 shrink-0' : 'text-slate-500 shrink-0'}>
+                {term90DayBonusPct > 0 ? 'Descomprime M+1' : 'Sin premio'}
+              </span>
+            </div>
           </div>
 
           <div
@@ -556,9 +936,10 @@ export function PolicyControlsPanel({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400">Spread real vs IPC</span>
+              <span className="text-slate-400">Spread real vs IPC / REM</span>
               <span className={realSpread >= 0 ? 'text-emerald-400 font-medium' : 'text-red-400 font-medium'}>
-                {realSpread >= 0 ? `+${formatNumber(realSpread, 2)}` : formatNumber(realSpread, 2)} pp
+                {realSpread >= 0 ? `+${formatNumber(realSpread, 2)}` : formatNumber(realSpread, 2)} /{' '}
+                {realSpreadRem >= 0 ? `+${formatNumber(realSpreadRem, 2)}` : formatNumber(realSpreadRem, 2)} pp
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 text-[10px]">
@@ -574,49 +955,280 @@ export function PolicyControlsPanel({
           </div>
         </section>
 
-        {/* 2. Reserve Requirements Slider (Encajes) */}
-        <section className="pt-3 border-t border-[#1E2636]">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <MacroTooltip tooltipKey="reserveRequirement" preferredPlacement="right">
-              <label htmlFor="encajes-slider" className="text-xs font-medium text-slate-200 cursor-pointer">
-                Encajes Bancarios
-              </label>
+        {/* 2. Differentiated Reserve Requirements & Productive Credit */}
+        <section className="pt-3 border-t border-[#1E2636] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <MacroTooltip tooltipKey="differentiatedEncajes" preferredPlacement="right">
+              <span className="text-xs font-medium text-slate-200 cursor-pointer">
+                Encajes Diferenciados
+              </span>
             </MacroTooltip>
             <span
-              className={`font-mono tabular-nums text-sm font-semibold shrink-0 ${
-                policy.reserveRequirementPct > 40 ? 'text-red-400' : 'text-slate-100'
+              data-testid="encaje-composite-value"
+              className={`font-mono tabular-nums text-xs font-semibold shrink-0 ${
+                encajeInfo.compositeEncajePct > 40 ? 'text-red-400' : 'text-slate-100'
               }`}
             >
-              {policy.reserveRequirementPct}%
+              {encajeInfo.compositeEncajePct}% prom.
             </span>
           </div>
 
-          <input
-            id="encajes-slider"
-            type="range"
-            min={5}
-            max={60}
-            step={1}
-            disabled={disabled}
-            value={policy.reserveRequirementPct}
-            onChange={(e) => onChange({ reserveRequirementPct: Number(e.target.value) })}
-            className="terminal-slider"
-          />
+          <div className="p-2 rounded bg-[#0E131D] border border-[#222B3B] space-y-2">
+            {/* Vista Pesos */}
+            <div>
+              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                <label htmlFor="encaje-vista-slider" className="text-slate-300 cursor-pointer">
+                  Encaje Pesos Vista
+                </label>
+                <span className="font-mono tabular-nums text-amber-300 font-semibold">
+                  {encajeInfo.sightPct}%
+                </span>
+              </div>
+              <input
+                id="encaje-vista-slider"
+                data-testid="slider-encaje-vista"
+                type="range"
+                min={10}
+                max={70}
+                step={1}
+                disabled={disabled}
+                value={encajeInfo.sightPct}
+                onChange={(e) => {
+                  const nextSight = Number(e.target.value);
+                  onChange({
+                    encajePesoSightPct: nextSight,
+                    encajePesoTermPct: encajeInfo.termPct,
+                    encajeUsdPct: encajeInfo.usdPct,
+                    reserveRequirementPct: computeCompositeEncajeFromParts(
+                      nextSight,
+                      encajeInfo.termPct,
+                      encajeInfo.usdPct,
+                      encajeInfo.bondIntegrationPct
+                    ),
+                  });
+                }}
+                className="terminal-slider"
+              />
+            </div>
 
-          <div className="mt-1 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400">
-            <span>5%</span>
-            <span className={policy.reserveRequirementPct > 40 ? 'text-red-400' : 'text-slate-500'}>
-              {policy.reserveRequirementPct > 40 ? 'Alerta ADEBA (>40%)' : 'Zona bancaria normal'}
-            </span>
-            <span>60%</span>
+            {/* Plazo Fijo Pesos + Treasury Bond Integration */}
+            <div>
+              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                <label htmlFor="encaje-plazo-slider" className="text-slate-300 cursor-pointer">
+                  Encaje Pesos Plazo Fijo
+                </label>
+                <span className="font-mono tabular-nums text-sky-300 font-semibold">
+                  {encajeInfo.termPct}%
+                </span>
+              </div>
+              <input
+                id="encaje-plazo-slider"
+                data-testid="slider-encaje-plazo"
+                type="range"
+                min={5}
+                max={50}
+                step={1}
+                disabled={disabled}
+                value={encajeInfo.termPct}
+                onChange={(e) => {
+                  const nextTerm = Number(e.target.value);
+                  onChange({
+                    encajePesoSightPct: encajeInfo.sightPct,
+                    encajePesoTermPct: nextTerm,
+                    encajeUsdPct: encajeInfo.usdPct,
+                    reserveRequirementPct: computeCompositeEncajeFromParts(
+                      encajeInfo.sightPct,
+                      nextTerm,
+                      encajeInfo.usdPct,
+                      encajeInfo.bondIntegrationPct
+                    ),
+                  });
+                }}
+                className="terminal-slider"
+              />
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px]">
+                <label htmlFor="encaje-bond-integration" className="text-slate-400 cursor-pointer">
+                  Integración Títulos Tesoro
+                </label>
+                <span className="font-mono tabular-nums text-emerald-300 font-semibold">
+                  {encajeInfo.bondIntegrationPct}%
+                </span>
+              </div>
+              <input
+                id="encaje-bond-integration"
+                data-testid="slider-encaje-bond-integration"
+                type="range"
+                min={0}
+                max={40}
+                step={5}
+                disabled={disabled}
+                value={encajeInfo.bondIntegrationPct}
+                onChange={(e) => {
+                  const nextBond = Number(e.target.value);
+                  onChange({
+                    encajePesoSightPct: encajeInfo.sightPct,
+                    encajePesoTermPct: encajeInfo.termPct,
+                    encajeUsdPct: encajeInfo.usdPct,
+                    termEncajeBondIntegrationPct: nextBond,
+                    reserveRequirementPct: computeCompositeEncajeFromParts(
+                      encajeInfo.sightPct,
+                      encajeInfo.termPct,
+                      encajeInfo.usdPct,
+                      nextBond
+                    ),
+                  });
+                }}
+                className="terminal-slider"
+              />
+            </div>
+
+            {/* Encaje Dólares */}
+            <div>
+              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                <label htmlFor="encaje-usd-slider" className="text-slate-300 cursor-pointer">
+                  Encaje Dólares
+                </label>
+                <span className="font-mono tabular-nums text-emerald-300 font-semibold">
+                  {encajeInfo.usdPct}%
+                </span>
+              </div>
+              <input
+                id="encaje-usd-slider"
+                data-testid="slider-encaje-usd"
+                type="range"
+                min={10}
+                max={60}
+                step={1}
+                disabled={disabled}
+                value={encajeInfo.usdPct}
+                onChange={(e) => {
+                  const nextUsd = Number(e.target.value);
+                  onChange({
+                    encajePesoSightPct: encajeInfo.sightPct,
+                    encajePesoTermPct: encajeInfo.termPct,
+                    encajeUsdPct: nextUsd,
+                    reserveRequirementPct: computeCompositeEncajeFromParts(
+                      encajeInfo.sightPct,
+                      encajeInfo.termPct,
+                      nextUsd,
+                      encajeInfo.bondIntegrationPct
+                    ),
+                  });
+                }}
+                className="terminal-slider"
+              />
+            </div>
+
+            <div className="pt-1 border-t border-[#1A2230] flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400">
+              <span>Encaje efectivo: {encajeInfo.effectiveLiquidityEncajePct}%</span>
+              <span className={encajeInfo.compositeEncajePct > 40 ? 'text-red-400' : 'text-slate-400'}>
+                {encajeInfo.compositeEncajePct > 40 ? 'Alerta ADEBA (>40%)' : `Colchón USD ${formatUsdM(encajeInfo.usdEncajeTargetUsdM)}`}
+              </span>
+            </div>
+          </div>
+
+          {/* Cupo de Crédito Productivo / PyME */}
+          <div className="pt-1 border-t border-[#1A2230]" data-testid="productive-credit-section">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <MacroTooltip tooltipKey="productiveCreditQuota" preferredPlacement="right">
+                <span className="text-[11px] font-medium text-slate-200 whitespace-nowrap">
+                  Cupo Crédito Productivo / PyME
+                </span>
+              </MacroTooltip>
+              <span className="font-mono tabular-nums text-[10.5px] font-semibold text-emerald-300 shrink-0">
+                {productiveCreditQuotaPct}%
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {PRODUCTIVE_CREDIT_QUOTA_OPTIONS.map((pct) => {
+                const active = productiveCreditQuotaPct === pct;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    disabled={disabled}
+                    data-testid={`productive-credit-${pct}`}
+                    aria-pressed={active}
+                    onClick={() => onChange({ productiveCreditQuotaPct: pct })}
+                    className={`py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                      active
+                        ? 'bg-emerald-500/20 border-emerald-500/70 text-emerald-300'
+                        : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400 tabular-nums">
+              <span>
+                {productiveCreditQuotaPct > 0
+                  ? `Amortigua -${Math.round(encajeInfo.activityReliefRatio * 100)}% freno por tasa`
+                  : 'Sin deducción condicionada'}
+              </span>
+              {productiveCreditQuotaPct > 0 && (
+                <span className="text-emerald-400 shrink-0">
+                  Min. +{encajeInfo.productiveCreditMinistryDelta}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Bank FX Position Cap (Límite PGNM Bancos) */}
+          <div className="pt-2 border-t border-[#1A2230]" data-testid="pgnm-limit-section">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <MacroTooltip tooltipKey="pgnmLimit" preferredPlacement="right">
+                <span className="text-[11px] font-medium text-slate-200">
+                  Límite PGNM Bancos
+                </span>
+              </MacroTooltip>
+              <span className="font-mono tabular-nums text-[10.5px] font-semibold text-amber-300 shrink-0">
+                {nextPgnmLimitPct}% patrim.
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {PGNM_LIMIT_OPTIONS.map((pct) => {
+                const active = nextPgnmLimitPct === pct;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    disabled={disabled}
+                    data-testid={`pgnm-limit-${pct}`}
+                    aria-pressed={active}
+                    onClick={() => onChange({ pgnmLimitPct: pct })}
+                    className={`py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-500/70 text-amber-300'
+                        : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400 tabular-nums">
+              <span>
+                {pgnmLiquidationUsdM > 0
+                  ? `Liquida +${formatUsdM(pgnmLiquidationUsdM)} al MULC`
+                  : nextPgnmLimitPct > prevPgnmLimitPct
+                    ? 'Amplía tenencia FX (+2 Bancos)'
+                    : `Tope vigente (${prevPgnmLimitPct}%)`}
+              </span>
+              {pgnmLiquidationUsdM > 0 && (
+                <span className="text-red-400 shrink-0">Bancos -{pgnmReductionSteps * 4}</span>
+              )}
+            </div>
           </div>
         </section>
 
-        {/* 3. Layered Exchange Controls (Cepo por Capas) */}
+        {/* 3. Surgical Cepo Unwinding (Flujo Corriente vs Stock Acumulado + BOPREAL) */}
         <section className="pt-3 border-t border-[#1E2636]">
           <div className="flex items-center justify-between gap-2 mb-2">
             <MacroTooltip tooltipKey="exchangeRegime" preferredPlacement="right">
-              <span className="text-xs font-medium text-slate-200">Cepo por Capas</span>
+              <span className="text-xs font-medium text-slate-200">Desarme del Cepo</span>
             </MacroTooltip>
             <span
               data-testid="cepo-regime-status"
@@ -636,6 +1248,9 @@ export function PolicyControlsPanel({
             </span>
           </div>
 
+          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1.5">
+            Flujo Corriente (3 Capas)
+          </div>
           <div className="space-y-1.5">
             {CEPO_LAYER_ITEMS.map((item) => {
               const checked = policy.cepoLayers[item.key];
@@ -681,6 +1296,114 @@ export function PolicyControlsPanel({
                 </div>
               );
             })}
+          </div>
+
+          {/* Stock Acumulado + BOPREAL */}
+          <div
+            data-testid="cepo-stock-panel"
+            className="mt-2.5 p-2.5 rounded-md border border-[#222B3B] bg-[#0E131D] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <MacroTooltip tooltipKey="cepoStockDebt" preferredPlacement="right">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-300 font-semibold">
+                  Stock Acumulado (Deuda / Div.)
+                </span>
+              </MacroTooltip>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={stockCepoRestricted}
+                aria-label="Restricción Stock Deuda Comercial y Dividendos"
+                data-testid="cepo-switch-stock"
+                disabled={disabled}
+                onClick={() => onChange({ cepoStockDebtRestriction: !stockCepoRestricted })}
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors cursor-pointer disabled:opacity-50 ${
+                  stockCepoRestricted
+                    ? 'bg-amber-500/90 border-amber-400'
+                    : 'bg-[#171E2C] border-[#2C384E]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-xs transition-transform ${
+                    stockCepoRestricted ? 'translate-x-4.5 bg-slate-950' : 'translate-x-0.5 bg-slate-300'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono tabular-nums">
+              <span className="text-slate-400">Deuda comercial atrasada</span>
+              <span
+                data-testid="commercial-debt-stock-value"
+                className={
+                  commercialDebtStockUsdB > 15
+                    ? 'text-red-400 font-semibold'
+                    : commercialDebtStockUsdB > 8
+                      ? 'text-amber-300 font-semibold'
+                      : 'text-emerald-400 font-semibold'
+                }
+              >
+                USD {formatNumber(commercialDebtStockUsdB, 1)}B
+              </span>
+            </div>
+            {boprealLiabilityUsdM > 0 && (
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-slate-400">
+                <span>Stock BOPREAL emitido</span>
+                <span className="text-sky-300">{formatUsdM(boprealLiabilityUsdM)}</span>
+              </div>
+            )}
+
+            {Boolean(current.cepoStockDebtRestriction) &&
+              !stockCepoRestricted &&
+              commercialDebtStockUsdB > 8 && (
+                <div
+                  data-testid="cepo-stock-backlog-warning"
+                  className="p-1.5 rounded bg-red-950/45 border border-red-700/50 text-[10px] text-red-200 leading-snug"
+                >
+                  Alerta: liberar stock &gt; USD 8B sin licitar BOPREAL drenará reservas al MULC.
+                </div>
+              )}
+
+            {onExecuteBopreal && (
+              <div className="pt-1.5 border-t border-[#1A2230] space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <MacroTooltip tooltipKey="boprealBond" preferredPlacement="right">
+                    <span className="text-[10.5px] font-medium text-slate-200">
+                      Emitir Bono BOPREAL
+                    </span>
+                  </MacroTooltip>
+                  <span className="text-[9.5px] font-mono text-slate-400">Absorbe pesos</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={disabled || commercialDebtStockUsdB < 0.5}
+                    data-testid="bopreal-issue-1500"
+                    onClick={() => onExecuteBopreal(1500)}
+                    className="py-1 px-2 rounded text-[10px] font-mono font-semibold bg-[#131A27] hover:bg-sky-500/20 border border-[#263247] hover:border-sky-500/60 text-sky-300 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    Licitar USD 1.500M
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled || commercialDebtStockUsdB < 0.5}
+                    data-testid="bopreal-issue-3000"
+                    onClick={() => onExecuteBopreal(3000)}
+                    className="py-1 px-2 rounded text-[10px] font-mono font-semibold bg-[#131A27] hover:bg-sky-500/20 border border-[#263247] hover:border-sky-500/60 text-sky-300 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    Licitar USD 3.000M
+                  </button>
+                </div>
+                {(lastBoprealNotice || current.lastBoprealNotice) && (
+                  <p
+                    data-testid="bopreal-auction-notice"
+                    className="text-[10px] text-emerald-300 leading-snug"
+                  >
+                    {lastBoprealNotice || current.lastBoprealNotice}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Unified Free Float Callout / Currency Run Warning */}
@@ -833,103 +1556,227 @@ export function PolicyControlsPanel({
             </div>
           )}
 
-          {/* 4b. Temporary Differential FX Regime (Dólar Exportador Especial) */}
-          {onActivateExportDollar && (
-            <div
-              data-testid="export-dollar-panel"
-              className={`mt-3 p-2.5 rounded-md border space-y-2 ${
-                isExportDollarActive
-                  ? 'bg-emerald-950/30 border-emerald-500/55'
-                  : isExportDollarCooldown
-                    ? 'bg-[#0E131D] border-[#222B3B]'
-                    : 'bg-[#0E131D] border-amber-500/35'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Coins
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      isExportDollarActive ? 'text-emerald-400' : 'text-amber-400'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <MacroTooltip tooltipKey="exportDollar" preferredPlacement="right">
-                    <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap">
-                      Dólar Exportador
-                    </span>
-                  </MacroTooltip>
-                </div>
-                <span
-                  data-testid="export-dollar-status"
-                  className={`text-[10px] font-mono font-semibold whitespace-nowrap shrink-0 ${
-                    isExportDollarActive
-                      ? 'text-emerald-400'
-                      : isExportDollarCooldown
-                        ? 'text-slate-400'
-                        : 'text-amber-300'
-                  }`}
-                >
-                  {isExportDollarActive
-                    ? `Activo · ${exportDollarState.remainingTurns}/${EXPORT_DOLLAR_DURATION_TURNS} turnos`
-                    : isExportDollarCooldown
-                      ? `Enfriamiento · ${exportDollarState.cooldownMonthsRemaining}m`
-                      : `Listo (CD ${EXPORT_DOLLAR_COOLDOWN_MONTHS}m)`}
+          {/* 4a. Conditional Scheduled FX Purchases (Compras Programadas Condicionadas) */}
+          <div
+            data-testid="conditional-fx-buy-panel"
+            className={`mt-3 p-2.5 rounded-md border space-y-2 ${
+              conditionalBuyStatus.triggered
+                ? 'bg-emerald-950/30 border-emerald-500/55'
+                : 'bg-[#0E131D] border-[#222B3B]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <MacroTooltip tooltipKey="conditionalFxBuy" preferredPlacement="right">
+                <span className="text-[11px] font-semibold text-slate-100">
+                  Compras Programadas Condicionadas
                 </span>
-              </div>
-
+              </MacroTooltip>
               <button
                 type="button"
-                disabled={disabled || isExportDollarActive || isExportDollarCooldown}
-                data-testid="activate-export-dollar-btn"
-                onClick={onActivateExportDollar}
-                className={`w-full inline-flex items-center justify-center gap-1 px-2 py-2 rounded text-[10.5px] font-semibold border transition-colors whitespace-nowrap ${
-                  isExportDollarActive
-                    ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300 cursor-default'
-                    : isExportDollarCooldown
-                      ? 'bg-[#131926] border-[#222B3B] text-slate-500 cursor-not-allowed'
-                      : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/55 text-amber-200 hover:text-amber-100 cursor-pointer disabled:opacity-50'
+                role="switch"
+                aria-checked={conditionalBuyStatus.enabled}
+                aria-label="Activar Compras Programadas Condicionadas"
+                data-testid="conditional-buy-toggle"
+                disabled={disabled}
+                onClick={() =>
+                  onChange({
+                    conditionalBuyEnabled: !conditionalBuyStatus.enabled,
+                    conditionalBuyQuotaUsdM: policy.conditionalBuyQuotaUsdM ?? 500,
+                  })
+                }
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors cursor-pointer disabled:opacity-50 ${
+                  conditionalBuyStatus.enabled
+                    ? 'bg-emerald-500/90 border-emerald-400'
+                    : 'bg-[#171E2C] border-[#2C384E]'
                 }`}
               >
-                <Coins className="w-3 h-3 shrink-0" aria-hidden="true" />
-                <span>
-                  {isExportDollarActive
-                    ? `Vigente · Restan ${exportDollarState.remainingTurns} ${exportDollarState.remainingTurns === 1 ? 'turno' : 'turnos'}`
-                    : isExportDollarCooldown
-                      ? `Disponible en ${exportDollarState.cooldownMonthsRemaining} ${exportDollarState.cooldownMonthsRemaining === 1 ? 'mes' : 'meses'}`
-                      : 'Activar Dólar Exportador Especial (2 turnos)'}
-                </span>
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-xs transition-transform ${
+                    conditionalBuyStatus.enabled ? 'translate-x-4.5 bg-slate-950' : 'translate-x-0.5 bg-slate-300'
+                  }`}
+                />
               </button>
-
-              <div className="px-2 py-1.5 rounded bg-[#141B29] text-[10px] font-mono tabular-nums space-y-0.5 text-slate-300">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400">Liquidación extra est.</span>
-                  <span className="text-emerald-400 font-semibold">
-                    +{formatUsdM(estExportDollarInflowUsdM)} / turno
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400">Emisión pesos a esterilizar</span>
-                  <span className="text-amber-300 font-medium">
-                    +${formatNumber(estExportDollarPesosTrn, 2)} B
-                  </span>
-                </div>
-                {exportDollarState.usesCount >= 1 && !isExportDollarActive && (
-                  <div className="pt-0.5 text-amber-400/90 font-sans">
-                    Uso reiterado (#{exportDollarState.usesCount + 1}): penalización FMI (-3 Cred.{activeAgreement?.type === 'imf-facility' ? ' y +USD 300M meta' : ''}).
-                  </div>
-                )}
-              </div>
-
-              {lastExportDollarNotice && (
-                <p
-                  data-testid="export-dollar-notice"
-                  className="text-[10px] text-emerald-200/95 leading-snug pt-1 border-t border-emerald-800/40"
-                >
-                  {lastExportDollarNotice}
-                </p>
-              )}
             </div>
-          )}
+
+            {conditionalBuyStatus.enabled && (
+              <>
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1 text-[10px] font-mono tabular-nums">
+                    <label htmlFor="conditional-buy-quota-slider" className="text-slate-300 cursor-pointer">
+                      Cupo máximo condicional
+                    </label>
+                    <span className="text-emerald-300 font-semibold">
+                      USD {formatInteger(conditionalBuyStatus.quotaUsdM)}M
+                    </span>
+                  </div>
+                  <input
+                    id="conditional-buy-quota-slider"
+                    data-testid="conditional-buy-quota-slider"
+                    type="range"
+                    min={100}
+                    max={2000}
+                    step={50}
+                    disabled={disabled}
+                    value={conditionalBuyStatus.quotaUsdM}
+                    onChange={(e) => onChange({ conditionalBuyQuotaUsdM: Number(e.target.value) })}
+                    className="terminal-slider"
+                  />
+                </div>
+                <div
+                  data-testid="conditional-buy-status"
+                  className={`text-[10px] font-mono leading-snug ${
+                    conditionalBuyStatus.triggered ? 'text-emerald-300 font-semibold' : 'text-amber-300/90'
+                  }`}
+                >
+                  {conditionalBuyStatus.reason}
+                </div>
+              </>
+            )}
+            {!conditionalBuyStatus.enabled && (
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Compra automática solo si brecha &lt;15% y dólar en el 1/3 inferior de la banda.
+              </p>
+            )}
+          </div>
+
+          {/* 4a-bis. FX Volatility Circuit Breaker (±2.5% threshold) */}
+          <div
+            data-testid="fx-circuit-breaker-panel"
+            className={`mt-2.5 p-2.5 rounded-md border ${
+              policy.fxCircuitBreakerEnabled
+                ? 'bg-sky-950/25 border-sky-500/50'
+                : 'bg-[#0E131D] border-[#222B3B]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <MacroTooltip tooltipKey="fxCircuitBreaker" preferredPlacement="right">
+                <span className="text-[11px] font-semibold text-slate-100">
+                  Circuit Breaker Cambiario (±2,5%)
+                </span>
+              </MacroTooltip>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(policy.fxCircuitBreakerEnabled)}
+                aria-label="Activar Circuit Breaker Cambiario"
+                data-testid="fx-circuit-breaker-toggle"
+                disabled={disabled}
+                onClick={() =>
+                  onChange({ fxCircuitBreakerEnabled: !policy.fxCircuitBreakerEnabled })
+                }
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors cursor-pointer disabled:opacity-50 ${
+                  policy.fxCircuitBreakerEnabled
+                    ? 'bg-sky-500/90 border-sky-400'
+                    : 'bg-[#171E2C] border-[#2C384E]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-xs transition-transform ${
+                    policy.fxCircuitBreakerEnabled
+                      ? 'translate-x-4.5 bg-slate-950'
+                      : 'translate-x-0.5 bg-slate-300'
+                  }`}
+                />
+              </button>
+            </div>
+            <p className="mt-1 text-[10px] text-slate-400 leading-snug">
+              Dispara subastas relámpago ROFEX/spot (≤ USD 250M) ante saltos cambiarios bruscos sin defender precio fijo.
+            </p>
+          </div>
+
+          {/* 4b. Configurable Export Blend Scheme (Esquema Dólar Blend — Slider + Steps) */}
+          <div
+            data-testid="export-blend-panel"
+            className="mt-3 p-2.5 rounded-md border bg-[#0E131D] border-[#222B3B] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                <MacroTooltip tooltipKey="exportBlend" preferredPlacement="right">
+                  <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap">
+                    Esquema Dólar Blend
+                  </span>
+                </MacroTooltip>
+              </div>
+              <span
+                data-testid="export-blend-status"
+                className="text-[10px] font-mono font-semibold text-amber-300 whitespace-nowrap shrink-0"
+              >
+                {blendSpec.label}
+              </span>
+            </div>
+
+            <input
+              id="export-blend-slider"
+              data-testid="export-blend-slider"
+              aria-label="Slider Esquema Dólar Blend"
+              type="range"
+              min={0}
+              max={3}
+              step={1}
+              disabled={disabled}
+              value={(['100-0', '80-20', '70-30', '50-50'] as ExportBlendScheme[]).indexOf(blendScheme)}
+              onChange={(e) => {
+                const schemes: ExportBlendScheme[] = ['100-0', '80-20', '70-30', '50-50'];
+                const next = schemes[Number(e.target.value)] ?? '100-0';
+                onChange({ exportBlendScheme: next });
+              }}
+              className="terminal-slider"
+            />
+
+            <div className="grid grid-cols-4 gap-1">
+              {(['100-0', '80-20', '70-30', '50-50'] as ExportBlendScheme[]).map((schemeId) => {
+                const opt = EXPORT_BLEND_SPECS[schemeId];
+                const active = blendScheme === schemeId;
+                return (
+                  <button
+                    key={schemeId}
+                    type="button"
+                    disabled={disabled}
+                    data-testid={`export-blend-${schemeId}`}
+                    aria-pressed={active}
+                    onClick={() => onChange({ exportBlendScheme: schemeId })}
+                    className={`py-1 rounded text-[10px] font-mono font-semibold border transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-500/70 text-amber-300'
+                        : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="px-2 py-1.5 rounded bg-[#141B29] text-[10px] font-mono tabular-nums space-y-0.5 text-slate-300">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Reservas netas est.</span>
+                <span
+                  className={
+                    blendSpec.reserveDeltaUsdM > 0
+                      ? 'text-emerald-400 font-semibold'
+                      : blendSpec.reserveDeltaUsdM < 0
+                        ? 'text-red-400 font-semibold'
+                        : 'text-slate-300'
+                  }
+                >
+                  {blendSpec.reserveDeltaUsdM > 0
+                    ? `+${formatUsdM(blendSpec.reserveDeltaUsdM)}`
+                    : formatUsdM(blendSpec.reserveDeltaUsdM)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Compresión brecha (CCL)</span>
+                <span className={blendSpec.gapReliefPp > 0 ? 'text-sky-300 font-semibold' : 'text-slate-400'}>
+                  {blendSpec.gapReliefPp > 0 ? `-${formatNumber(blendSpec.gapReliefPp, 1)} pp` : '0,0 pp'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Pesos a esterilizar</span>
+                <span className="text-amber-300 font-medium">+${formatNumber(blendPesosTrn, 2)} B</span>
+              </div>
+            </div>
+          </div>
         </section>
 
         {/* 5. Monetary Sterilization Slider (0-100%) & Letras Auction Strategy */}
@@ -1067,6 +1914,121 @@ export function PolicyControlsPanel({
               )}
             </div>
           </div>
+
+          {/* Intramonth Liquidity Operations: LELINK Dollar-Linked Auctions & OMA Bond Desk */}
+          {(onExecuteLelinkAuction || onExecuteOma) && (
+            <div className="mt-2.5 space-y-2">
+              {onExecuteLelinkAuction && (
+                <div
+                  data-testid="lelink-auction-panel"
+                  className="p-2.5 rounded-md bg-[#0E131D] border border-[#222B3B] space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <MacroTooltip tooltipKey="lelinkAuction" preferredPlacement="right">
+                      <span className="text-[11px] font-semibold text-slate-100">
+                        Subastas Dólar-Linked (LELINK)
+                      </span>
+                    </MacroTooltip>
+                    <span className="text-[10px] font-mono text-sky-300 shrink-0">Intrames</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {[0.5, 1.0, 2.0].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setLelinkAmountTrn(amt)}
+                        className={`px-2 py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer ${
+                          lelinkAmountTrn === amt
+                            ? 'bg-sky-500/20 border-sky-500/70 text-sky-200'
+                            : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-100'
+                        }`}
+                      >
+                        ${formatNumber(amt, 1)}B
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      data-testid="execute-lelink-btn"
+                      onClick={() => onExecuteLelinkAuction(lelinkAmountTrn)}
+                      className="flex-1 py-1 px-2 rounded text-[10.5px] font-semibold border border-sky-500/60 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      Subastar LELINK
+                    </button>
+                  </div>
+                  {lastLelinkNotice && (
+                    <p
+                      data-testid="lelink-notice"
+                      className="text-[10px] font-mono text-sky-200 leading-snug pt-1 border-t border-[#1E2636]"
+                    >
+                      {lastLelinkNotice}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {onExecuteOma && (
+                <div
+                  data-testid="oma-operations-panel"
+                  className="p-2.5 rounded-md bg-[#0E131D] border border-[#222B3B] space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <MacroTooltip tooltipKey="omaOperations" preferredPlacement="right">
+                      <span className="text-[11px] font-semibold text-slate-100">
+                        Operaciones de Mercado Abierto (OMA)
+                      </span>
+                    </MacroTooltip>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {[0.4, 0.8].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => setOmaAmountTrn(amt)}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors cursor-pointer ${
+                            omaAmountTrn === amt
+                              ? 'bg-amber-500/20 border-amber-500/70 text-amber-300'
+                              : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-100'
+                          }`}
+                        >
+                          ${formatNumber(amt, 1)}B
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      data-testid="oma-buy-bonds-btn"
+                      onClick={() => onExecuteOma('buy-bonds', omaAmountTrn)}
+                      className="py-1.5 px-2 rounded text-[10.5px] font-semibold border border-emerald-600/50 bg-emerald-950/35 hover:bg-emerald-900/45 text-emerald-200 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      Comprar Bonos (-EMBI)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      data-testid="oma-sell-bonds-btn"
+                      onClick={() => onExecuteOma('sell-bonds', omaAmountTrn)}
+                      className="py-1.5 px-2 rounded text-[10.5px] font-semibold border border-amber-600/50 bg-amber-950/35 hover:bg-amber-900/45 text-amber-200 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      Vender Bonos (-Pesos)
+                    </button>
+                  </div>
+                  {lastOmaNotice && (
+                    <p
+                      data-testid="oma-notice"
+                      className="text-[10px] font-mono text-amber-200 leading-snug pt-1 border-t border-[#1E2636]"
+                    >
+                      {lastOmaNotice}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* 6. NEW: ROFEX 3-Month Dollar Futures Intervention */}
