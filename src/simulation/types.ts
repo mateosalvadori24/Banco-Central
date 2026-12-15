@@ -172,10 +172,49 @@ export type LiquidityAgreementType = 'imf-facility' | 'bank-repo';
 
 export type MinisterProfile = 'orthodox-fiscal' | 'pro-consumption' | 'pragmatic-emergency';
 
+export type RealMinisterId =
+  | 'luis-caputo'
+  | 'federico-sturzenegger'
+  | 'hernan-lacunza'
+  | 'alfonso-prat-gay'
+  | 'martin-guzman'
+  | 'sergio-massa'
+  | 'ricardo-lopez-murphy';
+
+export type PoliticalPartyId = 'lla' | 'pro' | 'uxp' | 'ucr-federal';
+
+export interface PoliticalPartyState {
+  id: PoliticalPartyId;
+  name: string;
+  shortName: string;
+  seatSharePct: number;
+  role: 'oficialismo' | 'aliado' | 'dialoguista' | 'oposicion';
+  economicStance: string;
+  reactionSummary: string;
+}
+
+export interface CongressionalBalanceState {
+  parties: PoliticalPartyState[];
+  rulingCoalitionIds: PoliticalPartyId[];
+  governingSupportPct: number;
+  summary: string;
+  lastUpdatedMonth: number;
+}
+
+export interface TreasurySurplusAllocation {
+  surplusTrn: number;
+  letrasBuybackUsdM: number;
+  fxBufferUsdM: number;
+  summary: string;
+}
+
 export interface EconomyMinisterState {
+  id?: RealMinisterId;
   name: string;
   profile: MinisterProfile;
   profileLabel: string;
+  partyAffiliation?: PoliticalPartyId;
+  specialty?: string;
   mandateSummary: string;
   /** Consecutive months with alignment (sectors.economyMinistry) below 15% */
   lowAlignmentStreak: number;
@@ -215,6 +254,8 @@ export interface ImfAuditEvent {
   agreementName: string;
   scheduledDisbursementUsdM: number;
   waiverDisbursementUsdM: number;
+  advanceDisbursementUsdM?: number;
+  correctiveHorizonMonths?: number;
   waiversUsed: number;
   maxWaivers: number;
   reservesTargetUsdM: number;
@@ -226,7 +267,7 @@ export interface ImfAuditEvent {
   missedReasons: string[];
 }
 
-export type ImfAuditChoice = 'request-waiver' | 'suspend-agreement';
+export type ImfAuditChoice = 'request-waiver' | 'advance-disbursement' | 'suspend-agreement';
 
 export type GameMode = 'standard' | 'sandbox';
 
@@ -625,6 +666,73 @@ export interface PresidentTraitTreeState {
   summaryLabel: string;
 }
 
+export type FiscalPactType =
+  | 'primary-surplus-rate-anchor'
+  | 'letras-buyback-negotiation'
+  | 'hacienda-auction-coordination';
+
+export interface ActiveFiscalPact {
+  id: string;
+  type: FiscalPactType;
+  title: string;
+  signedMonth: number;
+  expiresMonth: number;
+  commitmentSummary: string;
+  benefitSummary: string;
+  status: 'active' | 'fulfilled' | 'breached';
+}
+
+export type ProfitDistributionChoice = 'transfer-to-treasury' | 'capitalize-bcra';
+
+export interface ProfitDistributionEvent {
+  month: number;
+  dateLabel: string;
+  accountingProfitTrn: number;
+  fxRevaluationGainTrn: number;
+  letrasSpreadProfitTrn: number;
+  transferEmissionTrn: number;
+  solvencyGainPct: number;
+  title: string;
+  description: string;
+}
+
+export interface ChinaSwapFreeUseState {
+  active: boolean;
+  activatedMonth: number | null;
+  expiresMonth: number | null;
+  notionalUsdM: number;
+  monthlyImportShieldUsdM: number;
+  renewalsCount: number;
+  lastNotice: string | null;
+}
+
+export interface BilateralSmlBrazilState {
+  active: boolean;
+  activatedMonth: number | null;
+  monthlyUsdSavingsUsdM: number;
+  fxGapReliefPp: number;
+  lastNotice: string | null;
+}
+
+export interface InvestorRoadshowState {
+  lastExecutedMonth: number | null;
+  cooldownMonthsRemaining: number;
+  countryRiskBonusBps: number;
+  ratingScoreBonusPts: number;
+  lastOutcomeTone: 'positive' | 'negative' | null;
+  lastNotice: string | null;
+}
+
+export type MultilateralInstitutionId = 'bid' | 'world-bank' | 'caf';
+
+export interface MultilateralCreditState {
+  disbursedIds: MultilateralInstitutionId[];
+  totalDisbursedUsdM: number;
+  monthlyDebtServiceUsdM: number;
+  lastCooldownByInstitution: Partial<Record<MultilateralInstitutionId, number>>;
+  lastNotice: string | null;
+}
+
 export interface CepoLayers {
   /** Cupo a Importadores (SIRA / Plazos) */
   importQuotas: boolean;
@@ -705,6 +813,11 @@ export interface LiquidityAgreement {
   requirePositiveRealRate?: boolean;
   waiversUsed?: number;
   reviewsPassed?: number;
+  /** 2-turn corrective commitment window attached to a Waiver */
+  correctivePlanTurnsRemaining?: number;
+  correctiveTargetSummary?: string;
+  /** Number of front-loaded IMF disbursements negotiated */
+  advanceDisbursementsUsed?: number;
 }
 
 export interface TreasuryAuctionEvent {
@@ -946,6 +1059,32 @@ export interface MacroSnapshot {
   lastLegislativeNotice?: string | null;
   /** Dynamic cumulative traits unlocked during the President's tenure */
   presidentTraits?: PresidentTraitTreeState;
+  /** Treasury Current Account balance deposited at BCRA (Trillions ARS) — absorbs or injects Base Money */
+  treasuryAccountBalanceTrn?: number;
+  /** Latest monthly net liquidity impact of Treasury Current Account (+ = absorbed from street, - = injected into street) */
+  lastTreasuryAccountFlowTrn?: number;
+  /** Active monthly Fiscal-Monetary Coordination Pact with Economy Ministry */
+  activeFiscalPact?: ActiveFiscalPact | null;
+  /** Latest resolution/feedback notice from Fiscal-Monetary Coordination panel */
+  lastFiscalCoordinationNotice?: string | null;
+  /** Latest outcome notice from Annual BCRA Accounting Profit Distribution */
+  lastProfitDistributionNotice?: string | null;
+  /** Bilateral PBOC China Swap free-use tranche state for import settlements */
+  chinaSwapFreeUse?: ChinaSwapFreeUseState;
+  /** Bilateral Brazil BCB SML local-currency trade system state */
+  smlBrazil?: BilateralSmlBrazilState;
+  /** Semestral Investor Roadshow (Wall Street / London) state compressing Country Risk */
+  investorRoadshow?: InvestorRoadshowState;
+  /** Multilateral development credits (BID / World Bank / CAF) state */
+  multilateralCredits?: MultilateralCreditState;
+  /** Consecutive turns maintaining zero Treasury printing + coordinated monetary policy */
+  fiscalDisciplineStreak?: number;
+  /** Latest allocation of Treasury primary surplus (Letras buyback + FX debt buffer) */
+  lastTreasurySurplusAllocation?: TreasurySurplusAllocation | null;
+  /** Accumulated USD cushion purchased by Treasury out of primary fiscal surplus */
+  treasuryFxBufferUsdM?: number;
+  /** Active Argentine Congressional political party composition & reactions */
+  congress?: CongressionalBalanceState;
 }
 
 export interface MarketEvaluation {
@@ -1001,6 +1140,8 @@ export interface TurnLogEntry {
   electionEvent?: string | null;
   leakEvent?: string | null;
   legislativeEvent?: string | null;
+  fiscalPactEvent?: string | null;
+  diplomacyEvent?: string | null;
   exportDollarEvent?: string | null;
   monthlyInflationResult: number;
   netReservesResultUsdM: number;

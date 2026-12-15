@@ -17,11 +17,13 @@ import {
   Sparkles,
   Vote,
 } from 'lucide-react';
+import { POLITICAL_PARTY_CATALOG } from '../engine/macroEngine';
 import type {
   CityLeakChoice,
   CityLeakDenialCommitment,
   CityLeakEvent,
   CommunicationRequirement,
+  CongressionalBalanceState,
   EconomicShock,
   EconomyMinisterState,
   ElectionOutcome,
@@ -41,6 +43,7 @@ interface PodiumPanelProps {
   currentShock: EconomicShock;
   sectors: SectorRelations;
   minister?: EconomyMinisterState;
+  congress?: CongressionalBalanceState;
   lastCabinetEvent?: string | null;
   lastElectionOutcome?: ElectionOutcome | null;
   latestImfNotice?: string | null;
@@ -147,6 +150,7 @@ export function PodiumPanel({
   currentShock,
   sectors,
   minister,
+  congress,
   lastCabinetEvent,
   lastElectionOutcome,
   latestImfNotice,
@@ -464,18 +468,28 @@ export function PodiumPanel({
 
               {minister && (
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                  <span
-                    data-testid="economy-minister-profile"
-                    className={`px-1.5 py-0.5 rounded-xs border ${
-                      minister.profile === 'orthodox-fiscal'
-                        ? 'bg-sky-950/60 border-sky-500/40 text-sky-300'
-                        : minister.profile === 'pro-consumption'
-                          ? 'bg-amber-950/55 border-amber-500/40 text-amber-300'
-                          : 'bg-slate-800/80 border-slate-600/60 text-slate-200'
-                    }`}
-                  >
-                    {minister.profileLabel}
-                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      data-testid="economy-minister-profile"
+                      className={`px-1.5 py-0.5 rounded-xs border truncate ${
+                        minister.profile === 'orthodox-fiscal'
+                          ? 'bg-sky-950/60 border-sky-500/40 text-sky-300'
+                          : minister.profile === 'pro-consumption'
+                            ? 'bg-amber-950/55 border-amber-500/40 text-amber-300'
+                            : 'bg-slate-800/80 border-slate-600/60 text-slate-200'
+                      }`}
+                    >
+                      {minister.profileLabel}
+                    </span>
+                    {minister.partyAffiliation && (
+                      <span
+                        data-testid="economy-minister-party"
+                        className="text-slate-300 font-semibold shrink-0"
+                      >
+                        {POLITICAL_PARTY_CATALOG[minister.partyAffiliation].shortName}
+                      </span>
+                    )}
+                  </div>
                   <span className="text-slate-500 tabular-nums shrink-0">
                     {minister.lowAlignmentStreak >= 1
                       ? '⚠ Riesgo de recambio'
@@ -500,10 +514,17 @@ export function PodiumPanel({
               </div>
 
               {minister && (
-                <p className="text-[10px] text-slate-400 leading-snug">
-                  <span className="text-slate-300 font-medium">Agenda: </span>
-                  {minister.mandateSummary}
-                </p>
+                <div className="space-y-0.5 text-[10px] text-slate-400 leading-snug">
+                  {minister.specialty && (
+                    <div className="text-sky-300/90 font-mono truncate">
+                      {minister.specialty}
+                    </div>
+                  )}
+                  <p>
+                    <span className="text-slate-300 font-medium">Agenda: </span>
+                    {minister.mandateSummary}
+                  </p>
+                </div>
               )}
 
               <p className="text-[11px] text-slate-400 leading-snug">
@@ -532,6 +553,104 @@ export function PodiumPanel({
             />
           </div>
         </section>
+
+        {/* 1a. National Congress Political Parties Balance */}
+        {congress && (
+          <section
+            aria-label="Congreso Nacional y Partidos Políticos"
+            data-testid="congress-parties-panel"
+            className="space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <MacroTooltip tooltipKey="politicalParties" preferredPlacement="left">
+                <h3 className="font-display text-xs font-semibold text-slate-200">
+                  Congreso Nacional · Bloques
+                </h3>
+              </MacroTooltip>
+              <span
+                data-testid="congress-governing-support"
+                className={`font-mono tabular-nums text-[11px] font-semibold ${
+                  congress.governingSupportPct >= 50
+                    ? 'text-emerald-400'
+                    : congress.governingSupportPct >= 35
+                      ? 'text-amber-300'
+                      : 'text-red-400'
+                }`}
+              >
+                Respaldo {congress.governingSupportPct}%
+              </span>
+            </div>
+
+            <div className="p-2.5 bg-[#0E131D] border border-[#222B3B] rounded-md space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+                <span className="text-slate-300 leading-snug">{congress.summary}</span>
+                <span className="shrink-0 tabular-nums">100%</span>
+              </div>
+
+              {/* Seat Share Distribution Strip */}
+              <div className="h-1.5 w-full rounded-xs overflow-hidden flex bg-[#1C2434]">
+                {congress.parties.map((party) => {
+                  const color =
+                    party.id === 'lla'
+                      ? 'bg-violet-500'
+                      : party.id === 'pro'
+                        ? 'bg-amber-400'
+                        : party.id === 'ucr-federal'
+                          ? 'bg-rose-400'
+                          : 'bg-sky-500';
+                  return (
+                    <div
+                      key={party.id}
+                      style={{ width: `${party.seatSharePct}%` }}
+                      className={`h-full ${color}`}
+                      title={`${party.name}: ${party.seatSharePct}%`}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5">
+                {congress.parties.map((party) => {
+                  const roleLabel =
+                    party.role === 'oficialismo'
+                      ? 'Oficialismo'
+                      : party.role === 'aliado'
+                        ? 'Aliado'
+                        : party.role === 'dialoguista'
+                          ? 'Dialoguista'
+                          : 'Oposición';
+                  const roleTone =
+                    party.role === 'oficialismo'
+                      ? 'text-violet-300'
+                      : party.role === 'aliado'
+                        ? 'text-emerald-300'
+                        : party.role === 'dialoguista'
+                          ? 'text-amber-300'
+                          : 'text-red-300';
+                  return (
+                    <div
+                      key={party.id}
+                      data-testid={`congress-party-${party.id}`}
+                      className="pt-1.5 border-t border-[#1A2230] first:pt-0 first:border-t-0 space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                        <span className="font-medium text-slate-200 truncate">{party.name}</span>
+                        <span className="font-mono tabular-nums shrink-0 text-slate-300">
+                          <span className={roleTone}>{roleLabel}</span>
+                          {' · '}
+                          <strong className="text-slate-100">{party.seatSharePct}%</strong>
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 leading-snug">
+                        {party.reactionSummary}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* 1b. Dynamic President Trait Tree & Market Credibility Memory */}
         {presidentTraits && (
@@ -774,12 +893,30 @@ export function PodiumPanel({
                 latestTurn.exportDollarEvent ||
                 latestTurn.leakEvent ||
                 latestTurn.legislativeEvent ||
+                latestTurn.fiscalPactEvent ||
+                latestTurn.diplomacyEvent ||
                 latestTurn.usedLocalFallback ||
                 latestTurn.fastSilentTurn) && (
                 <div className="pt-1.5 border-t border-[#1A2230] space-y-1 text-[11px]">
                   {latestTurn.exportDollarEvent && (
                     <div className="text-emerald-300 font-mono text-[10px]">
                       {latestTurn.exportDollarEvent}
+                    </div>
+                  )}
+                  {latestTurn.fiscalPactEvent && (
+                    <div
+                      className={
+                        latestTurn.fiscalPactEvent.includes('Incumplimiento')
+                          ? 'text-red-300 font-medium'
+                          : 'text-sky-300 font-mono text-[10px]'
+                      }
+                    >
+                      {latestTurn.fiscalPactEvent}
+                    </div>
+                  )}
+                  {latestTurn.diplomacyEvent && (
+                    <div className="text-sky-200 font-mono text-[10px]">
+                      {latestTurn.diplomacyEvent}
                     </div>
                   )}
                   {latestTurn.legislativeEvent && (

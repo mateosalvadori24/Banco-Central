@@ -75,7 +75,16 @@ export type MacroTooltipKey =
   | 'seasonalCycle'
   | 'legislativeDefense'
   | 'presidentTraits'
-  | 'shortChallenges';
+  | 'shortChallenges'
+  | 'treasuryCoordination'
+  | 'treasuryAccount'
+  | 'profitDistribution'
+  | 'chinaSwapFreeUse'
+  | 'smlBrazil'
+  | 'investorRoadshow'
+  | 'multilateralCredits'
+  | 'treasurySurplusDynamics'
+  | 'politicalParties';
 
 export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
   policyRate: {
@@ -707,6 +716,87 @@ export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
       'Permiten partidas intensas de 10–15 minutos comparando puntajes exactos con amigos bajo las mismas condiciones iniciales y shocks aleatorios.',
     risks:
       'El margen temporal de 12 meses no admite demoras: cada error de ancla o pérdida de reservas tiene alto peso en la evaluación final.',
+  },
+  treasuryCoordination: {
+    title: 'Coordinación Fiscal-Monetaria con Economía',
+    definition:
+      'Mesa mensual de acuerdos operativos entre el BCRA y el Ministerio de Economía para alinear superávit primario, tasa de interés y recompra de Letras Intransferibles.',
+    positiveEffects:
+      'Comprometer ancla de tasa o absorción permite lograr recortes reales de déficit fiscal, mayor depósito en Hacienda y saneamiento patrimonial mediante bonos negociables.',
+    risks:
+      'Incumplir la meta monetaria comprometida rompe el pacto con Economía y penaliza tanto la relación política como la credibilidad.',
+  },
+  treasuryAccount: {
+    title: 'Cuenta Corriente del Tesoro en el BCRA',
+    definition:
+      'Saldo en pesos que el Tesoro Nacional mantiene depositado en el Banco Central según el resultado neto de sus licitaciones de deuda en el mercado local.',
+    positiveEffects:
+      'Cuando Hacienda coloca deuda por encima de sus vencimientos (rollover >100%), el excedente ingresa a esta cuenta y absorbe Base Monetaria sin emitir pasivos del BCRA.',
+    risks:
+      'Si las licitaciones de Hacienda quedan sub-suscriptas, el Tesoro gira pesos desde su cuenta corriente hacia la calle, inyectando liquidez expansiva.',
+  },
+  profitDistribution: {
+    title: 'Distribución de Utilidades Contables del BCRA',
+    definition:
+      'Decisión anual sobre el destino de los resultados contables generados por revaluación cambiaria de reservas y activos del Banco Central.',
+    positiveEffects:
+      'Capitalizar el BCRA fortalece la solvencia patrimonial real y eleva la credibilidad institucional. Girar utilidades al Tesoro distiende la relación con Economía.',
+    risks:
+      'Girar utilidades contables al Tesoro crea emisión monetaria pura que debe esterilizarse para no presionar la inflación y la brecha.',
+  },
+  chinaSwapFreeUse: {
+    title: 'Swap con China (PBOC · Libre Disponibilidad)',
+    definition:
+      'Activación o renovación del tramo de libre disponibilidad en yuanes (RMB) con el Banco Popular de China para cancelar importaciones comerciales sin utilizar dólares líquidos.',
+    positiveEffects:
+      'Ahorra reservas netas en dólares mes a mes durante la vigencia del tramo y refuerza el stock de reservas brutas.',
+    risks:
+      'Incrementa los pasivos en divisas en el balance patrimonial y genera sensibilidad geopolítica en la auditoría del FMI.',
+  },
+  smlBrazil: {
+    title: 'Sistema SML con Brasil (Banco Central do Brasil)',
+    definition:
+      'Mecanismo bilateral de Pagos en Moneda Local (ARS/BRL) que liquida el comercio exterior con el principal socio del Mercosur sin pasar por el dólar.',
+    positiveEffects:
+      'Reduce estructuralmente la demanda mensual de dólares comerciales, comprime la brecha cambiaria y mejora el vínculo con exportadores y Economía.',
+    risks:
+      'Exige sostener competitividad cambiaria (ITCRM ≥ 78) y evitar cierres extremos de importaciones.',
+  },
+  investorRoadshow: {
+    title: 'Roadshow con Inversores (Wall Street / Londres)',
+    definition:
+      'Gira financiera semestral previa a la revisión de calificadoras para presentar el programa monetario ante fondos internacionales de deuda emergente.',
+    positiveEffects:
+      'Si los fundamentos acompañan (cero emisión al Tesoro, brecha contenida y reservas firmes), comprime el Riesgo País (EMBI+), mejora el AL30D y suma puntos ante las agencias.',
+    risks:
+      'Hacer un roadshow con emisión fiscal activa o brecha desbordada produce efecto boomerang y amplía el spread soberano.',
+  },
+  multilateralCredits: {
+    title: 'Organismos Multilaterales (BID · Banco Mundial · CAF)',
+    definition:
+      'Desembolsos de crédito concesional de largo plazo orientados a infraestructura, energía y estabilidad macroeconómica que ingresan directo a Reservas Netas.',
+    positiveEffects:
+      'Refuerzan reservas netas y brutas con tasas muy inferiores al mercado privado y fortalecen el Riesgo País.',
+    risks:
+      'Exigen cumplir condicionalidades previas de estabilidad cambiaria (brecha acotada) y apertura comercial (reducción de cepo importador).',
+  },
+  treasurySurplusDynamics: {
+    title: 'Balance Fiscal Dinámico y Superávit Primario del Tesoro',
+    definition:
+      'El resultado fiscal mensual del Tesoro evoluciona según la disciplina fiscal sostenida (emisión cero y coordinación monetaria por 2+ turnos con perfil ortodoxo o reformista) y el ciclo de recaudación ligado a la actividad económica.',
+    positiveEffects:
+      'Al alcanzar Superávit Primario, el Tesoro destina automáticamente pesos excedentes a recomprar Letras Intransferibles del BCRA (mejorando la Solvencia Real) y comprar divisas para cubrir vencimientos externos sin drenar reservas.',
+    risks:
+      'Una recesión profunda (<88 pts de actividad) desploma la recaudación impositiva y vuelve a presionar el resultado hacia el déficit primario.',
+  },
+  politicalParties: {
+    title: 'Composición Parlamentaria y Partidos Políticos',
+    definition:
+      'Representa la correlación de fuerzas en el Congreso Nacional entre La Libertad Avanza, PRO, Unión por la Patria y UCR / Bloque Federal, que reaccionan en tiempo real a inflación, tasas, cepo y actividad.',
+    positiveEffects:
+      'Una coalición oficialista sólida (≥50% de bancas) estabiliza al Ministerio de Economía, frena proyectos contra la Carta Orgánica y mejora la previsibilidad en licitaciones.',
+    risks:
+      'Perder peso legislativo en las elecciones de Mes 24 o provocar malestar en bloques dialoguistas eleva la frecuencia de proyectos de ley hostiles al BCRA.',
   },
 };
 

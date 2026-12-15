@@ -12,6 +12,7 @@ import { MacroChartsPanel } from './components/MacroChartsPanel';
 import { MandateOutcomeModal } from './components/MandateOutcomeModal';
 import { PodiumPanel } from './components/PodiumPanel';
 import { PolicyControlsPanel } from './components/PolicyControlsPanel';
+import { ProfitDistributionModal } from './components/ProfitDistributionModal';
 import { QuarterlyStaffReportModal } from './components/QuarterlyStaffReportModal';
 import { ScenarioSelector } from './components/ScenarioSelector';
 import { SemestralRatingModal } from './components/SemestralRatingModal';
@@ -24,14 +25,17 @@ import {
   type StaffReportStamp,
 } from './utils/visualEnhancements';
 import {
+  applyEconomyMinisterToSnapshot,
   applyImfAuditDecision,
   applyMarketEvaluation,
   applyNominalAnchorSwitch,
   applyPresidentArchetypeToSnapshot,
+  applyProfitDistributionChoice,
   applySandboxManualShock,
   applyTreasuryAuctionDecision,
   areControlsModified,
   buildPressRoomQuestion,
+  calculateAnnualProfitDistribution,
   calculateBaseTurn,
   calculateCityThermometer,
   calculateMandateScore,
@@ -50,10 +54,12 @@ import {
   DEFAULT_PRESIDENT_ARCHETYPE,
   deriveExchangeRegimeFromCepo,
   detectTurnMilestones,
+  disburseMultilateralLoan,
   evaluateManagementStyle,
   evaluateMandateStatus,
   evaluateSemestralCreditRating,
   executeBoprealAuction,
+  executeInvestorRoadshow,
   executeLelinkAuction,
   executeOpenMarketOperation,
   executeVoluntaryDebtSwap,
@@ -63,14 +69,18 @@ import {
   hashSeedToUint32,
   MANAGEMENT_STYLE_CATALOG,
   MAX_IMF_WAIVERS,
+  negotiateFiscalMonetaryPact,
   NOMINAL_ANCHOR_META,
   normalizePresidentArchetype,
   PRESIDENT_ARCHETYPES,
+  requestProactiveImfAdvance,
   resolveCityLeakChoice,
   resolveEffectivePassiveRateTna,
   resolveLegislativeAgendaEvent,
   sanitizeSnapshot,
   simulateBaselineAutopilot,
+  toggleBilateralSmlBrazil,
+  toggleChinaSwapFreeUse,
   toggleSwapTranche,
   updateFxBandConfig,
 } from './engine/macroEngine';
@@ -105,6 +115,7 @@ import type {
   DebtSwapIndexation,
   EconomicShock,
   FinalReportData,
+  FiscalPactType,
   FxBandDefenseMode,
   FxBandWidthPct,
   GameMode,
@@ -119,9 +130,13 @@ import type {
   MandateHistoryRecord,
   MarketEvaluation,
   Milestone,
+  MultilateralInstitutionId,
   NominalAnchorRegime,
   PolicyDecision,
   PresidentArchetypeId,
+  ProfitDistributionChoice,
+  ProfitDistributionEvent,
+  RealMinisterId,
   RofexContract,
   SandboxShockId,
   ScenarioConfig,
@@ -141,6 +156,7 @@ interface ActiveSession {
   gameMode: GameMode;
   competitiveSeed: string | null;
   presidentArchetype: PresidentArchetypeId;
+  ministerId?: RealMinisterId | null;
   history: MacroSnapshot[];
   trailingInflations: number[];
   unsterilizedLagQueueTrn: number[];
@@ -150,10 +166,12 @@ interface ActiveSession {
   imfWaiversUsed: number;
   latestImfNotice: string | null;
   pendingAuction: TreasuryAuctionEvent | null;
+  pendingProfitDistribution: ProfitDistributionEvent | null;
   pendingRatingReport: SemestralRatingReport | null;
   pendingStaffReport: QuarterlyStaffReportData | null;
   latestStaffReport: QuarterlyStaffReportData | null;
   resolvedAuctionMonths: number[];
+  resolvedProfitDistributionMonths: number[];
   latestAuctionNotice: string | null;
   currentShock: EconomicShock;
   sectorMessages: SectorMessages;
@@ -171,6 +189,8 @@ interface ActiveSession {
   lastOmaNotice: string | null;
   lastBoprealNotice: string | null;
   lastSwapTrancheNotice: string | null;
+  lastFiscalNotice: string | null;
+  lastDiplomacyNotice: string | null;
 }
 
 const API_TIMEOUT_MS = 25000;
@@ -201,11 +221,12 @@ function createInitialSession(
   gameMode: GameMode = 'standard',
   nominalAnchor: NominalAnchorRegime = 'inflation-targeting',
   presidentArchetype: PresidentArchetypeId = DEFAULT_PRESIDENT_ARCHETYPE,
-  competitiveSeed: string | null = null
+  competitiveSeed: string | null = null,
+  ministerId: RealMinisterId | null = null
 ): ActiveSession {
   const safeArchetype = normalizePresidentArchetype(presidentArchetype);
   const initialActiveRepoTna = Math.min(500, cfg.initialPolicy.policyRateTna + 15);
-  const baseInitialSnapshot = applyPresidentArchetypeToSnapshot(
+  const archetypeSnapshot = applyPresidentArchetypeToSnapshot(
     {
       ...cfg.initialState,
       activeRepoRateTna: initialActiveRepoTna,
@@ -214,6 +235,10 @@ function createInitialSession(
     },
     safeArchetype
   );
+  const baseInitialSnapshot =
+    ministerId && archetypeSnapshot.minister?.id !== ministerId
+      ? applyEconomyMinisterToSnapshot(archetypeSnapshot, ministerId)
+      : archetypeSnapshot;
   const initialSnapshot = sanitizeSnapshot(baseInitialSnapshot);
   const baseline = clonePolicyBaseline({
     ...cfg.initialPolicy,
@@ -238,6 +263,19 @@ function createInitialSession(
     'political',
     initialSnapshot
   );
+  const effectiveMinister = initialSnapshot.minister;
+  const ministerChanged =
+    Boolean(effectiveMinister) &&
+    (effectiveMinister?.id !== cfg.initialState.minister?.id ||
+      effectiveMinister?.id !== archetypeSnapshot.minister?.id);
+  const resolvedEconomyMinistryMsg =
+    ministerChanged && effectiveMinister
+      ? effectiveMinister.profile === 'orthodox-fiscal'
+        ? `${effectiveMinister.name} exige sostener cero emisión fiscal y disciplina monetaria para consolidar el superávit primario.`
+        : effectiveMinister.profile === 'pro-consumption'
+          ? `${effectiveMinister.name} presiona por sostener el crédito productivo y evitar que la actividad (${initialSnapshot.activityIndex.toFixed(1)} pts) caiga en recesión.`
+          : `${effectiveMinister.name} acompaña el ordenamiento macro inicial, pero exigirá resultados visibles en 6 meses.`
+      : cfg.initialSectorMessages.economyMinistry;
   return {
     runId: generateRunId(cfg.id),
     scenarioId: cfg.id,
@@ -245,6 +283,7 @@ function createInitialSession(
     gameMode,
     competitiveSeed: competitiveSeed && competitiveSeed.trim().length > 0 ? competitiveSeed.trim().toUpperCase() : null,
     presidentArchetype: safeArchetype,
+    ministerId: ministerId ?? initialSnapshot.minister?.id ?? null,
     history: [...cfg.preMandateHistory, initialSnapshot],
     trailingInflations: [...cfg.trailingMonthlyInflations],
     unsterilizedLagQueueTrn: [],
@@ -254,13 +293,18 @@ function createInitialSession(
     imfWaiversUsed: 0,
     latestImfNotice: null,
     pendingAuction: null,
+    pendingProfitDistribution: null,
     pendingRatingReport: null,
     pendingStaffReport: null,
     latestStaffReport: null,
     resolvedAuctionMonths: [],
+    resolvedProfitDistributionMonths: [],
     latestAuctionNotice: null,
     currentShock: cfg.initialShock,
-    sectorMessages: { ...cfg.initialSectorMessages },
+    sectorMessages: {
+      ...cfg.initialSectorMessages,
+      economyMinistry: resolvedEconomyMinistryMsg,
+    },
     advisorTip: cfg.initialAdvisorTip,
     policy: {
       ...baseline,
@@ -279,6 +323,8 @@ function createInitialSession(
     lastOmaNotice: null,
     lastBoprealNotice: null,
     lastSwapTrancheNotice: null,
+    lastFiscalNotice: null,
+    lastDiplomacyNotice: null,
   };
 }
 
@@ -342,10 +388,12 @@ function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
     imfWaiversUsed: saved.imfWaiversUsed ?? 0,
     latestImfNotice: saved.latestImfNotice ?? null,
     pendingAuction: saved.pendingAuction,
+    pendingProfitDistribution: saved.pendingProfitDistribution ?? null,
     pendingRatingReport: saved.pendingRatingReport ?? null,
     pendingStaffReport: null,
     latestStaffReport: null,
     resolvedAuctionMonths: saved.resolvedAuctionMonths,
+    resolvedProfitDistributionMonths: saved.resolvedProfitDistributionMonths ?? [],
     latestAuctionNotice: saved.latestAuctionNotice,
     currentShock: saved.currentShock,
     sectorMessages: saved.sectorMessages,
@@ -368,6 +416,8 @@ function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
     lastOmaNotice: null,
     lastBoprealNotice: null,
     lastSwapTrancheNotice: null,
+    lastFiscalNotice: null,
+    lastDiplomacyNotice: null,
   };
 }
 
@@ -1083,7 +1133,8 @@ export default function App() {
     mode: GameMode = 'standard',
     anchor: NominalAnchorRegime = 'inflation-targeting',
     archetype: PresidentArchetypeId = DEFAULT_PRESIDENT_ARCHETYPE,
-    competitiveSeed: string | null = null
+    competitiveSeed: string | null = null,
+    ministerId: RealMinisterId | null = null
   ) => {
     setErrorMessage(null);
     setIsSwapModalOpen(false);
@@ -1095,7 +1146,7 @@ export default function App() {
     setFinalReport(null);
     setReportError(null);
     reportRequestedForKey.current = null;
-    setSession(createInitialSession(scenarioConfig, mode, anchor, archetype, competitiveSeed));
+    setSession(createInitialSession(scenarioConfig, mode, anchor, archetype, competitiveSeed, ministerId));
   };
 
   const handleContinueSaved = () => {
@@ -1145,7 +1196,8 @@ export default function App() {
         session.gameMode,
         currentAnchor,
         session.presidentArchetype,
-        session.competitiveSeed
+        session.competitiveSeed,
+        session.ministerId ?? null
       )
     );
   };
@@ -1507,9 +1559,141 @@ export default function App() {
     });
   };
 
+  const handleNegotiateFiscalPact = (pactType: FiscalPactType) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice, milestone } = negotiateFiscalMonetaryPact(
+        latest,
+        pactType
+      );
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        lastFiscalNotice: notice,
+        advisorTip: executed ? notice : prev.advisorTip,
+        milestones: milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleProfitDistributionChoice = (choice: ProfitDistributionChoice) => {
+    setSession((prev) => {
+      if (!prev || !prev.pendingProfitDistribution) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const event = prev.pendingProfitDistribution;
+      const { updatedSnapshot, notice, milestone } = applyProfitDistributionChoice(
+        latest,
+        event,
+        choice
+      );
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        pendingProfitDistribution: null,
+        resolvedProfitDistributionMonths: [...prev.resolvedProfitDistributionMonths, event.month],
+        lastFiscalNotice: notice,
+        advisorTip: notice,
+        milestones: [...prev.milestones, milestone],
+      };
+    });
+  };
+
+  const handleToggleChinaSwapFreeUse = (action: 'activate' | 'renew' | 'repay') => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, updatedAgreement, executed, notice } = toggleChinaSwapFreeUse(
+        latest,
+        action,
+        prev.activeAgreement
+      );
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        activeAgreement: updatedAgreement,
+        lastDiplomacyNotice: notice,
+        advisorTip: executed ? notice : prev.advisorTip,
+      };
+    });
+  };
+
+  const handleToggleSmlBrazil = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice } = toggleBilateralSmlBrazil(
+        latest,
+        prev.policy.cepoLayers
+      );
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        lastDiplomacyNotice: notice,
+        advisorTip: executed ? notice : prev.advisorTip,
+      };
+    });
+  };
+
+  const handleExecuteInvestorRoadshow = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice, milestone } = executeInvestorRoadshow(
+        latest,
+        prev.policy
+      );
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        lastDiplomacyNotice: notice,
+        advisorTip: executed ? notice : prev.advisorTip,
+        milestones: milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleDisburseMultilateral = (institutionId: MultilateralInstitutionId) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice, milestone } = disburseMultilateralLoan(
+        latest,
+        prev.policy.cepoLayers,
+        institutionId
+      );
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        lastDiplomacyNotice: notice,
+        advisorTip: executed ? notice : prev.advisorTip,
+        milestones: milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleRequestProactiveImfAdvance = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, updatedAgreement, executed, notice, milestone } =
+        requestProactiveImfAdvance(latest, prev.activeAgreement);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        activeAgreement: updatedAgreement,
+        lastDiplomacyNotice: notice,
+        latestImfNotice: executed ? notice : prev.latestImfNotice,
+        advisorTip: executed ? notice : prev.advisorTip,
+        milestones: milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
   const hasBlockingModal =
     Boolean(session.pendingImfAudit) ||
     Boolean(session.pendingAuction) ||
+    Boolean(session.pendingProfitDistribution) ||
     Boolean(session.pendingRatingReport) ||
     Boolean(session.pendingStaffReport);
 
@@ -1634,6 +1818,8 @@ export default function App() {
         electionEvent: baseCalc.electionOutcome?.headline ?? null,
         leakEvent: baseCalc.leakEvent,
         legislativeEvent: baseCalc.legislativeEvent ?? null,
+        fiscalPactEvent: baseCalc.fiscalPactEvent ?? null,
+        diplomacyEvent: baseCalc.diplomacyEvent ?? null,
         exportDollarEvent: baseCalc.exportDollarEvent,
         monthlyInflationResult: finalSnapshot.monthlyInflation,
         netReservesResultUsdM: finalSnapshot.netReservesUsdM,
@@ -1670,6 +1856,13 @@ export default function App() {
           (finalSnapshot.month <= effectiveEndMonth || prev.gameMode === 'sandbox') &&
           finalSnapshot.month % 3 === 0 &&
           !prev.resolvedAuctionMonths.includes(finalSnapshot.month);
+
+        const shouldTriggerProfitDistribution =
+          nextStatus.outcome === 'ongoing' &&
+          finalSnapshot.month > 0 &&
+          (finalSnapshot.month <= effectiveEndMonth || prev.gameMode === 'sandbox') &&
+          finalSnapshot.month % 12 === 0 &&
+          !prev.resolvedProfitDistributionMonths.includes(finalSnapshot.month);
 
         const nextTurnBaseline = clonePolicyBaseline({
           ...prev.policy,
@@ -1745,6 +1938,9 @@ export default function App() {
           latestImfNotice:
             baseCalc.agreementEvent && !baseCalc.triggeredImfAudit ? baseCalc.agreementEvent : null,
           pendingAuction: shouldTriggerAuction ? createTreasuryAuctionEvent(finalSnapshot) : null,
+          pendingProfitDistribution: shouldTriggerProfitDistribution
+            ? calculateAnnualProfitDistribution(finalSnapshot)
+            : null,
           pendingRatingReport:
             nextStatus.outcome === 'ongoing' ? baseCalc.semestralRatingReport : null,
           pendingStaffReport: generatedStaffReport,
@@ -1764,6 +1960,8 @@ export default function App() {
           lastOmaNotice: null,
           lastBoprealNotice: null,
           lastSwapTrancheNotice: null,
+          lastFiscalNotice: null,
+          lastDiplomacyNotice: null,
           policy: {
             ...nextTurnBaseline,
             cepoLayers: { ...nextTurnBaseline.cepoLayers },
@@ -1790,6 +1988,7 @@ export default function App() {
     !isMandateEnded &&
     !session.pendingImfAudit &&
     !session.pendingAuction &&
+    !session.pendingProfitDistribution &&
     (Boolean(session.pendingRatingReport) || isRatingInspectorOpen);
 
   const activeStaffReport =
@@ -1798,6 +1997,7 @@ export default function App() {
     !isMandateEnded &&
     !session.pendingImfAudit &&
     !session.pendingAuction &&
+    !session.pendingProfitDistribution &&
     !showRatingModal &&
     Boolean(activeStaffReport);
 
@@ -1873,6 +2073,16 @@ export default function App() {
           onOpenStressTest={() => setIsStressTestOpen(true)}
           onOpenSwapModal={() => setIsSwapModalOpen(true)}
           lastDebtSwapNotice={session.lastDebtSwapNotice}
+          cepoLayers={session.policy.cepoLayers}
+          activeAgreement={session.activeAgreement}
+          lastFiscalNotice={session.lastFiscalNotice}
+          lastDiplomacyNotice={session.lastDiplomacyNotice}
+          onNegotiateFiscalPact={handleNegotiateFiscalPact}
+          onToggleChinaSwapFreeUse={handleToggleChinaSwapFreeUse}
+          onToggleSmlBrazil={handleToggleSmlBrazil}
+          onExecuteInvestorRoadshow={handleExecuteInvestorRoadshow}
+          onDisburseMultilateral={handleDisburseMultilateral}
+          onRequestProactiveImfAdvance={handleRequestProactiveImfAdvance}
           disabled={isEvaluating || isMandateEnded || hasBlockingModal}
         />
 
@@ -1880,6 +2090,7 @@ export default function App() {
           currentShock={session.currentShock}
           sectors={current.sectors}
           minister={current.minister}
+          congress={current.congress}
           lastCabinetEvent={current.lastCabinetEvent}
           lastElectionOutcome={current.lastElectionOutcome}
           latestImfNotice={session.latestImfNotice}
@@ -1966,6 +2177,16 @@ export default function App() {
           onDecide={handleTreasuryAuctionDecision}
         />
       )}
+
+      {!session.pendingImfAudit &&
+        !session.pendingAuction &&
+        session.pendingProfitDistribution &&
+        !isMandateEnded && (
+          <ProfitDistributionModal
+            event={session.pendingProfitDistribution}
+            onDecide={handleProfitDistributionChoice}
+          />
+        )}
 
       {showRatingModal && (
         <SemestralRatingModal

@@ -31,11 +31,15 @@ import {
   SWAP_TRANCHE_CATALOG,
 } from '../engine/macroEngine';
 import type {
+  CepoLayers,
   CityThermometerMetrics,
   DebtSwapIndexation,
+  FiscalPactType,
+  LiquidityAgreement,
   MacroSnapshot,
   Milestone,
   MilestoneCategory,
+  MultilateralInstitutionId,
   RofexContract,
 } from '../simulation/types';
 import {
@@ -46,6 +50,8 @@ import {
   getExchangeRegimeLabel,
 } from '../utils/formatters';
 import { CapitalMarketsPanel } from './CapitalMarketsPanel';
+import { ExternalRelationsPanel } from './ExternalRelationsPanel';
+import { FiscalCoordinationPanel } from './FiscalCoordinationPanel';
 import { MacroTooltip } from './MacroTooltip';
 import {
   buildInflationFanChart,
@@ -58,6 +64,8 @@ type ChartTab =
   | 'activity-credibility'
   | 'markets'
   | 'balance'
+  | 'fiscal-treasury'
+  | 'external-relations'
   | 'milestones';
 
 interface MacroChartsPanelProps {
@@ -73,6 +81,16 @@ interface MacroChartsPanelProps {
   onOpenStressTest?: () => void;
   onOpenSwapModal?: () => void;
   lastDebtSwapNotice?: string | null;
+  cepoLayers?: CepoLayers;
+  activeAgreement?: LiquidityAgreement | null;
+  lastFiscalNotice?: string | null;
+  lastDiplomacyNotice?: string | null;
+  onNegotiateFiscalPact?: (pactType: FiscalPactType) => void;
+  onToggleChinaSwapFreeUse?: (action: 'activate' | 'renew' | 'repay') => void;
+  onToggleSmlBrazil?: () => void;
+  onExecuteInvestorRoadshow?: () => void;
+  onDisburseMultilateral?: (institutionId: MultilateralInstitutionId) => void;
+  onRequestProactiveImfAdvance?: () => void;
   disabled?: boolean;
 }
 
@@ -120,6 +138,16 @@ const CHART_TABS: Array<{ id: ChartTab; label: string; subtitle: string }> = [
     id: 'balance',
     label: 'Balance',
     subtitle: 'Perfil de Vencimientos de Pasivos Remunerados (Próximos 6 Meses) y Canje Voluntario de Deuda',
+  },
+  {
+    id: 'fiscal-treasury',
+    label: 'Tesoro',
+    subtitle: 'Coordinación Fiscal-Monetaria, Pactos con Economía y Cuenta Corriente del Tesoro en el BCRA',
+  },
+  {
+    id: 'external-relations',
+    label: 'Externas',
+    subtitle: 'Relaciones Externas: Swap PBOC China, SML Brasil, Roadshow Wall Street/Londres, FMI y Multilaterales',
   },
   {
     id: 'milestones',
@@ -263,6 +291,16 @@ export function MacroChartsPanel({
   onOpenStressTest,
   onOpenSwapModal,
   lastDebtSwapNotice,
+  cepoLayers,
+  activeAgreement = null,
+  lastFiscalNotice = null,
+  lastDiplomacyNotice = null,
+  onNegotiateFiscalPact,
+  onToggleChinaSwapFreeUse,
+  onToggleSmlBrazil,
+  onExecuteInvestorRoadshow,
+  onDisburseMultilateral,
+  onRequestProactiveImfAdvance,
   disabled = false,
 }: MacroChartsPanelProps) {
   const [activeTab, setActiveTab] = useState<ChartTab>('inflation-rate');
@@ -396,8 +434,12 @@ export function MacroChartsPanel({
       className="bg-[#111621] border border-[#222B3B] rounded-lg flex flex-col min-w-0"
     >
       {/* Tab Bar */}
-      <div className="px-4 pt-2.5 pb-0 border-b border-[#1E2636] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div role="tablist" aria-label="Selector de gráfico macroeconómico" className="flex items-center gap-1 overflow-x-auto">
+      <div className="px-3 sm:px-4 pt-2 pb-0 border-b border-[#1E2636] flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div
+          role="tablist"
+          aria-label="Selector de gráfico macroeconómico"
+          className="flex flex-wrap items-center gap-x-0.5 gap-y-0.5"
+        >
           {CHART_TABS.map((tab) => {
             const selected = tab.id === activeTab;
             return (
@@ -410,7 +452,7 @@ export function MacroChartsPanel({
                 aria-selected={selected}
                 aria-controls={`panel-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-2 py-2 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 ${
+                className={`px-1.5 py-2 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 ${
                   selected
                     ? 'border-amber-400 text-amber-400'
                     : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -439,8 +481,8 @@ export function MacroChartsPanel({
             );
           })}
         </div>
-        <div className="pb-2 sm:pb-0 text-[11px] font-mono tabular-nums text-slate-500 whitespace-nowrap shrink-0">
-          {history.length} reales + 1 proy.
+        <div className="pb-1.5 sm:pb-0 text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap shrink-0">
+          {history.length}m + 1 proy.
         </div>
       </div>
 
@@ -571,6 +613,27 @@ export function MacroChartsPanel({
             history={history}
             projectedNext={projectedNext}
             hasModifiedControls={hasModifiedControls}
+          />
+        ) : activeTab === 'fiscal-treasury' ? (
+          <FiscalCoordinationPanel
+            current={latestSnapshot}
+            onNegotiatePact={(pactType) => onNegotiateFiscalPact?.(pactType)}
+            lastFiscalNotice={lastFiscalNotice}
+            disabled={disabled}
+          />
+        ) : activeTab === 'external-relations' ? (
+          <ExternalRelationsPanel
+            current={latestSnapshot}
+            cepoLayers={cepoLayers ?? latestSnapshot.cepoLayers}
+            activeAgreement={activeAgreement}
+            lastDiplomacyNotice={lastDiplomacyNotice}
+            onToggleChinaSwapFreeUse={(action) => onToggleChinaSwapFreeUse?.(action)}
+            onToggleSmlBrazil={() => onToggleSmlBrazil?.()}
+            onExecuteInvestorRoadshow={() => onExecuteInvestorRoadshow?.()}
+            onDisburseMultilateral={(instId) => onDisburseMultilateral?.(instId)}
+            onRequestProactiveImfAdvance={() => onRequestProactiveImfAdvance?.()}
+            onOpenSwapModal={onOpenSwapModal}
+            disabled={disabled}
           />
         ) : activeTab === 'balance' ? (
           <div

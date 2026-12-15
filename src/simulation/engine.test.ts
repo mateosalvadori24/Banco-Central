@@ -86,6 +86,24 @@ import {
   maybeTriggerLegislativeAgenda,
   resolveLegislativeAgendaEvent,
   createShortChallengeScenario,
+  FISCAL_PACT_CATALOG,
+  negotiateFiscalMonetaryPact,
+  calculateAnnualProfitDistribution,
+  applyProfitDistributionChoice,
+  toggleChinaSwapFreeUse,
+  toggleBilateralSmlBrazil,
+  executeInvestorRoadshow,
+  MULTILATERAL_CREDIT_CATALOG,
+  evaluateMultilateralEligibility,
+  disburseMultilateralLoan,
+  requestProactiveImfAdvance,
+  REAL_MINISTER_CATALOG,
+  REAL_MINISTER_LIST,
+  MINISTER_PROFILES,
+  POLITICAL_PARTY_CATALOG,
+  applyEconomyMinisterToSnapshot,
+  createInitialCongressState,
+  evolveCongressSupportAndReactions,
 } from '../engine/macroEngine';
 import { MACRO_TOOLTIPS } from '../data/tooltips';
 import {
@@ -111,6 +129,9 @@ function defaultContext(trailing: number[]) {
     unsterilizedLagQueueTrn: [],
     activeRofexContracts: [],
     activeAgreement: null,
+    disableRandomBlackSwans: true,
+    disableRandomCityLeaks: true,
+    disableRandomLegislativeBills: true,
   };
 }
 
@@ -4206,6 +4227,544 @@ test('Phase 2 · Short 12-Turn Tactical Challenges: catalog, victory targets, sc
   assert.equal(loaded?.scenarioId, 'short-drought-high-fed');
   assert.equal(loaded?.competitiveSeed, 'AMIGOS-12');
 });
+
+test('Phase 3 · Treasury Current Account absorbs/injects Base Money & cushions independent Treasury auctions', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const highCredSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    credibility: 68,
+    fxGap: 18,
+    treasuryAccountBalanceTrn: 1.5,
+  });
+  const lowCredSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    credibility: 30,
+    fxGap: 82,
+    treasuryAccountBalanceTrn: 1.5,
+  });
+  const orthoPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 95,
+    treasuryAssistance: false,
+    statement: '',
+  };
+  const surplusTurn = calculateBaseTurn(
+    highCredSnap,
+    orthoPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const drawdownTurn = calculateBaseTurn(
+    lowCredSnap,
+    orthoPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    (surplusTurn.treasuryAccountFlowTrn ?? 0) > 0,
+    `Expected positive Treasury Current Account absorption on high credibility, got ${surplusTurn.treasuryAccountFlowTrn}`
+  );
+  assert.ok(
+    (surplusTurn.nextBaseSnapshot.treasuryAccountBalanceTrn ?? 0) > 1.5,
+    'Treasury Current Account balance must grow on surplus rollover'
+  );
+  assert.ok(
+    (drawdownTurn.treasuryAccountFlowTrn ?? 0) < 0,
+    `Expected Treasury Current Account drawdown on stress, got ${drawdownTurn.treasuryAccountFlowTrn}`
+  );
+
+  const auction = createTreasuryAuctionEvent({ ...highCredSnap, month: 3, dateLabel: 'Mar 2027' });
+  const independentRes = applyTreasuryAuctionDecision(highCredSnap, auction, 'maintain-independence');
+  assert.ok(
+    (independentRes.updatedSnapshot.treasuryAccountBalanceTrn ?? 1.5) < 1.5,
+    'Independent Treasury auction must draw down Treasury Current Account deposits'
+  );
+  assert.ok(
+    (independentRes.updatedSnapshot.lastTreasuryAccountFlowTrn ?? 0) < 0,
+    'Treasury Current Account drawdown flow must be recorded as negative'
+  );
+});
+
+test('Phase 3 · Fiscal-Monetary Coordination Pacts: Letras buyback, surplus anchor, and breach penalty', () => {
+  const cfg = SCENARIOS['herencia-critica'];
+  const baseSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    sectors: { ...cfg.initialState.sectors, economyMinistry: 45 },
+    letrasIntransferiblesUsdM: 24000,
+    treasuryAccountBalanceTrn: 1.4,
+  });
+
+  // 1. Letras buyback cuts USD 2,400M and deposits +$0.45 B into Treasury Current Account
+  assert.ok(FISCAL_PACT_CATALOG['letras-buyback-negotiation']);
+  const buyback = negotiateFiscalMonetaryPact(baseSnap, 'letras-buyback-negotiation');
+  assert.equal(buyback.executed, true);
+  assert.equal(buyback.updatedSnapshot.letrasIntransferiblesUsdM, 21600);
+  assert.equal(buyback.updatedSnapshot.treasuryAccountBalanceTrn, 1.85);
+  assert.equal(buyback.updatedSnapshot.activeFiscalPact?.type, 'letras-buyback-negotiation');
+
+  // Cannot sign a second pact while one is active
+  const secondAttempt = negotiateFiscalMonetaryPact(
+    buyback.updatedSnapshot,
+    'primary-surplus-rate-anchor'
+  );
+  assert.equal(secondAttempt.executed, false);
+
+  // 2. Primary surplus pact rewards compliance & punishes breach on fiscal printing
+  const pactRes = negotiateFiscalMonetaryPact(baseSnap, 'primary-surplus-rate-anchor');
+  assert.equal(pactRes.executed, true);
+
+  const compliantTurn = calculateBaseTurn(
+    pactRes.updatedSnapshot,
+    { ...cfg.initialPolicy, policyRateTna: 165, treasuryAssistance: false, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    compliantTurn.fiscalPactEvent && !compliantTurn.fiscalPactEvent.includes('Incumplimiento'),
+    `Expected compliant pact message, got ${compliantTurn.fiscalPactEvent}`
+  );
+  assert.ok(
+    compliantTurn.nextBaseSnapshot.treasuryDeficitTrn < pactRes.updatedSnapshot.treasuryDeficitTrn,
+    'Primary surplus pact must reduce monthly Treasury deficit'
+  );
+
+  const breachedTurn = calculateBaseTurn(
+    pactRes.updatedSnapshot,
+    { ...cfg.initialPolicy, policyRateTna: 165, treasuryAssistance: true, statement: '' },
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    breachedTurn.fiscalPactEvent?.includes('Incumplimiento'),
+    `Expected pact breach notice, got ${breachedTurn.fiscalPactEvent}`
+  );
+  assert.equal(breachedTurn.nextBaseSnapshot.activeFiscalPact, null);
+  assert.ok(
+    breachedTurn.nextBaseSnapshot.credibility < compliantTurn.nextBaseSnapshot.credibility - 6,
+    'Breaching fiscal pact must severely hurt credibility'
+  );
+});
+
+test('Phase 3 · Annual Profit Distribution: transfer to Treasury vs BCRA equity capitalization', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const month12 = sanitizeSnapshot({
+    ...cfg.initialState,
+    month: 12,
+    dateLabel: 'Nov 2027',
+    credibility: 50,
+    sectors: { economyMinistry: 45, banks: 55, exporters: 60 },
+  });
+  const distEvent = calculateAnnualProfitDistribution(month12);
+  assert.ok(distEvent.accountingProfitTrn > 0);
+  assert.ok(distEvent.transferEmissionTrn > 0);
+
+  const transfer = applyProfitDistributionChoice(month12, distEvent, 'transfer-to-treasury');
+  assert.ok(transfer.updatedSnapshot.monetaryBaseTrn > month12.monetaryBaseTrn);
+  assert.equal(transfer.updatedSnapshot.sectors.economyMinistry, 57);
+  assert.equal(transfer.updatedSnapshot.credibility, 47);
+  assert.ok(transfer.updatedSnapshot.fxGap > month12.fxGap);
+
+  const cap = applyProfitDistributionChoice(month12, distEvent, 'capitalize-bcra');
+  assert.ok(
+    (cap.updatedSnapshot.letrasIntransferiblesUsdM ?? 24000) <
+      (month12.letrasIntransferiblesUsdM ?? 24000)
+  );
+  assert.equal(cap.updatedSnapshot.netReservesUsdM, month12.netReservesUsdM + 350);
+  assert.equal(cap.updatedSnapshot.credibility, 56);
+  assert.equal(cap.updatedSnapshot.sectors.economyMinistry, 35);
+});
+
+test('Phase 3 · Financial Diplomacy: China PBOC Swap free-use, Brazil SML, Roadshow, and Multilaterals', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const snap = sanitizeSnapshot({
+    ...cfg.initialState,
+    month: 4,
+    credibility: 56,
+    itcrm: 98,
+    fxGap: 32,
+    netReservesUsdM: 1200,
+    cepoLayers: {
+      importQuotas: false,
+      financialDollarIntervention: false,
+      retailSavingsRestriction: true,
+    },
+  });
+  const imf = createLiquidityAgreement('imf-facility', 1, 1000, 0, 'monetary-hawk');
+
+  // 1. China Swap Free-Use: activate raises gross swaps & IMF reserve target, protects monthly net reserves
+  const swapOn = toggleChinaSwapFreeUse(snap, 'activate', imf);
+  assert.equal(swapOn.executed, true);
+  assert.equal(swapOn.updatedSnapshot.chinaSwapFreeUse?.active, true);
+  assert.equal(
+    swapOn.updatedSnapshot.activeSwapsUsdM,
+    (snap.activeSwapsUsdM ?? 1500) + 3500
+  );
+  assert.equal(
+    swapOn.updatedAgreement?.targetNetReservesUsdM,
+    (imf.targetNetReservesUsdM ?? 0) + 250
+  );
+
+  const policy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 80,
+    cepoLayers: snap.cepoLayers,
+    exchangeRegime: 'crawling-peg',
+    statement: '',
+  };
+  const turnWithoutSwap = calculateBaseTurn(
+    snap,
+    policy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const turnWithSwap = calculateBaseTurn(
+    swapOn.updatedSnapshot,
+    policy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    turnWithSwap.nextBaseSnapshot.netReservesUsdM > turnWithoutSwap.nextBaseSnapshot.netReservesUsdM + 300,
+    'Active PBOC Swap free-use must cushion liquid Net Reserves on import payments'
+  );
+
+  const swapRenewed = toggleChinaSwapFreeUse(swapOn.updatedSnapshot, 'renew', swapOn.updatedAgreement);
+  assert.equal(swapRenewed.executed, true);
+  assert.equal(swapRenewed.updatedSnapshot.chinaSwapFreeUse?.renewalsCount, 1);
+
+  const swapRepaid = toggleChinaSwapFreeUse(swapRenewed.updatedSnapshot, 'repay', swapRenewed.updatedAgreement);
+  assert.equal(swapRepaid.executed, true);
+  assert.equal(swapRepaid.updatedSnapshot.chinaSwapFreeUse?.active, false);
+  assert.equal(swapRepaid.updatedSnapshot.credibility, snap.credibility + 3);
+
+  // 2. Brazil SML: blocked if ITCRM < 78, active otherwise saves USD & eases FX gap
+  const lowItcrmSnap = sanitizeSnapshot({ ...snap, itcrm: 74 });
+  const smlBlocked = toggleBilateralSmlBrazil(lowItcrmSnap, snap.cepoLayers);
+  assert.equal(smlBlocked.executed, false);
+
+  const smlOn = toggleBilateralSmlBrazil(snap, snap.cepoLayers);
+  assert.equal(smlOn.executed, true);
+  assert.equal(smlOn.updatedSnapshot.smlBrazil?.active, true);
+  const turnWithSml = calculateBaseTurn(
+    smlOn.updatedSnapshot,
+    policy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    turnWithSml.nextBaseSnapshot.netReservesUsdM > turnWithoutSwap.nextBaseSnapshot.netReservesUsdM + 150
+  );
+
+  // 3. Investor Roadshow: compresses Country Risk on sound fundamentals & grants Semestral Rating bonus
+  const strongPolicy: PolicyDecision = {
+    ...policy,
+    policyRateTna: 110,
+    treasuryAssistance: false,
+  };
+  const roadshowWin = executeInvestorRoadshow(snap, strongPolicy);
+  assert.equal(roadshowWin.executed, true);
+  assert.equal(roadshowWin.tone, 'positive');
+  assert.ok(
+    (roadshowWin.updatedSnapshot.capitalMarkets?.countryRiskBps ?? 9999) <=
+      (snap.capitalMarkets?.countryRiskBps ?? 0) - 135
+  );
+  assert.equal(roadshowWin.updatedSnapshot.investorRoadshow?.cooldownMonthsRemaining, 6);
+  const roadshowBlocked = executeInvestorRoadshow(roadshowWin.updatedSnapshot, strongPolicy);
+  assert.equal(roadshowBlocked.executed, false);
+
+  // Boomerang if printing & negative real rate + high gap
+  const weakSnap = sanitizeSnapshot({ ...snap, fxGap: 78, netReservesUsdM: -4200 });
+  const weakPolicy: PolicyDecision = {
+    ...policy,
+    policyRateTna: 20,
+    treasuryAssistance: true,
+  };
+  const roadshowBoom = executeInvestorRoadshow(weakSnap, weakPolicy);
+  assert.equal(roadshowBoom.executed, true);
+  assert.equal(roadshowBoom.tone, 'negative');
+  assert.ok(
+    (roadshowBoom.updatedSnapshot.capitalMarkets?.countryRiskBps ?? 0) >
+      (weakSnap.capitalMarkets?.countryRiskBps ?? 0)
+  );
+
+  // 4. Multilaterals (BID, World Bank, CAF)
+  assert.ok(MULTILATERAL_CREDIT_CATALOG.bid);
+  const bidBlockedWithSira = evaluateMultilateralEligibility(
+    snap,
+    { ...snap.cepoLayers, importQuotas: true },
+    'bid'
+  );
+  assert.equal(bidBlockedWithSira.eligible, false);
+
+  const bidDisburse = disburseMultilateralLoan(snap, snap.cepoLayers, 'bid');
+  assert.equal(bidDisburse.executed, true);
+  assert.equal(bidDisburse.updatedSnapshot.netReservesUsdM, snap.netReservesUsdM + 1200);
+  assert.equal(bidDisburse.updatedSnapshot.multilateralCredits?.monthlyDebtServiceUsdM, 24);
+  const bidSecond = disburseMultilateralLoan(bidDisburse.updatedSnapshot, snap.cepoLayers, 'bid');
+  assert.equal(bidSecond.executed, false);
+});
+
+test('Phase 3 · IMF 3-way Negotiation Table: advance-disbursement, 2-turn corrective compliance, and proactive advance', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const snap = sanitizeSnapshot({
+    ...cfg.initialState,
+    month: 3,
+    credibility: 55,
+    netReservesUsdM: 1200,
+  });
+  const agreement = createLiquidityAgreement('imf-facility', 1, 1000, 0, 'pragmatic-desk');
+
+  const auditEvent = {
+    month: 3,
+    dateLabel: 'Feb 2027',
+    agreementId: agreement.id,
+    agreementName: agreement.name,
+    scheduledDisbursementUsdM: 1500,
+    waiverDisbursementUsdM: 1050,
+    advanceDisbursementUsdM: 1875,
+    correctiveHorizonMonths: 2,
+    waiversUsed: 0,
+    maxWaivers: MAX_IMF_WAIVERS,
+    reservesTargetUsdM: 1800,
+    actualReservesUsdM: 1200,
+    reservesMet: false,
+    zeroEmissionMet: true,
+    realRateTargetRequired: false,
+    realRateMet: true,
+    missedReasons: ['Meta de reservas netas incumplida.'],
+  };
+
+  // 1. Advance disbursement (+125% = +1875M) with stricter +2200M target and 2-turn corrective plan
+  const advRes = applyImfAuditDecision(snap, agreement, auditEvent, 'advance-disbursement');
+  assert.equal(advRes.waiverGranted, true);
+  assert.equal(advRes.updatedSnapshot.netReservesUsdM, snap.netReservesUsdM + 1875);
+  assert.equal(advRes.nextAgreement?.quarterlyReserveGainTargetUsdM, 2200);
+  assert.equal(advRes.nextAgreement?.correctivePlanTurnsRemaining, 2);
+  assert.equal(advRes.nextAgreement?.advanceDisbursementsUsed, 1);
+
+  // 2. Violating 2-turn corrective plan (negative real rate or printing) triggers corrective penalty
+  const breachTurn = calculateBaseTurn(
+    advRes.updatedSnapshot,
+    {
+      ...cfg.initialPolicy,
+      policyRateTna: 20,
+      treasuryAssistance: true,
+      statement: '',
+    },
+    cfg.initialShock,
+    {
+      ...defaultContext(cfg.trailingMonthlyInflations),
+      activeAgreement: advRes.nextAgreement,
+      imfWaiversUsed: 1,
+    }
+  );
+  assert.ok(
+    breachTurn.agreementEvent?.includes('Plan correctivo FMI'),
+    `Expected corrective plan breach notice, got ${breachTurn.agreementEvent}`
+  );
+  assert.ok(breachTurn.agreementCredibilityDelta < 0);
+
+  // 3. Proactive advance outside audit modal when program is on track
+  const proactive = requestProactiveImfAdvance(snap, agreement);
+  assert.equal(proactive.executed, true);
+  assert.equal(proactive.updatedSnapshot.netReservesUsdM, snap.netReservesUsdM + 1100);
+  assert.equal(proactive.updatedAgreement?.advanceDisbursementsUsed, 1);
+});
+
+test('Phase 4 · Treasury Primary Surplus Dynamics: fiscal discipline consolidation, activity cycle, Letras buyback, and FX debt buffer', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const baseWithCaputo = applyEconomyMinisterToSnapshot(
+    sanitizeSnapshot({
+      ...cfg.initialState,
+      treasuryDeficitTrn: 0.25,
+      activityIndex: 99,
+      monthlyInflation: 2.5,
+      remInflation3m: 2.4,
+      credibility: 65,
+      letrasIntransferiblesUsdM: 20000,
+      netReservesUsdM: 2500,
+      treasuryFxBufferUsdM: 0,
+      fiscalDisciplineStreak: 1,
+    }),
+    'luis-caputo'
+  );
+
+  // Turn 1 with zero printing + positive real rate + orthodox minister pushes fiscalDisciplineStreak >= 2 and consolidates surplus (< 0)
+  const disciplinedPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 90,
+    activeRepoRateTna: 105,
+    treasuryAssistance: false,
+    fxInterventionUsdM: 0,
+    sterilizationPct: 100,
+    statement: '',
+  };
+  const turn1 = calculateBaseTurn(
+    baseWithCaputo,
+    disciplinedPolicy,
+    { ...cfg.initialShock, treasuryNeedDeltaBn: 0, inflationPressure: 0, reservesImpactUsdM: 0, fxGapPressure: 0, activityImpact: 0 },
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    (turn1.nextBaseSnapshot.fiscalDisciplineStreak ?? 0) >= 2,
+    `Expected fiscalDisciplineStreak >= 2, got ${turn1.nextBaseSnapshot.fiscalDisciplineStreak}`
+  );
+  assert.ok(
+    turn1.nextBaseSnapshot.treasuryDeficitTrn < 0,
+    `Expected Treasury to consolidate into primary surplus (< 0), got ${turn1.nextBaseSnapshot.treasuryDeficitTrn}`
+  );
+
+  // Turn 2 while already in primary surplus automatically executes surplus allocation:
+  // 1) repurchases Letras Intransferibles (boosts real solvency), 2) accumulates Treasury USD FX buffer
+  const turn2 = calculateBaseTurn(
+    turn1.nextBaseSnapshot,
+    disciplinedPolicy,
+    { ...cfg.initialShock, treasuryNeedDeltaBn: 0, inflationPressure: 0, reservesImpactUsdM: 0, fxGapPressure: 0, activityImpact: 0 },
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const alloc = turn2.nextBaseSnapshot.lastTreasurySurplusAllocation;
+  assert.ok(alloc, 'Expected lastTreasurySurplusAllocation record on primary surplus turn');
+  assert.ok(alloc.surplusTrn > 0);
+  assert.ok(alloc.letrasBuybackUsdM > 0);
+  assert.ok(alloc.fxBufferUsdM > 0);
+  assert.ok(
+    (turn2.nextBaseSnapshot.letrasIntransferiblesUsdM ?? 20000) <
+      (turn1.nextBaseSnapshot.letrasIntransferiblesUsdM ?? 20000),
+    'Surplus buyback must reduce Letras Intransferibles stock'
+  );
+  assert.ok(
+    (turn2.nextBaseSnapshot.treasuryFxBufferUsdM ?? 0) > 0,
+    'Surplus USD purchases must build Treasury FX buffer'
+  );
+  assert.ok(
+    turn2.nextBaseSnapshot.lastTurnBreakdown?.reservesFactors.some((f) =>
+      f.label.includes('Superávit Tesoro')
+    ),
+    'Reserves breakdown must record Superávit Tesoro FX debt shield purchases'
+  );
+
+  // Recession (< 88 pts) erodes tax collection and worsens fiscal result compared to expansion (> 96 pts)
+  const recessionBase = sanitizeSnapshot({
+    ...turn1.nextBaseSnapshot,
+    activityIndex: 83,
+  });
+  const expansionBase = sanitizeSnapshot({
+    ...turn1.nextBaseSnapshot,
+    activityIndex: 101,
+  });
+  const recessionTurn = calculateBaseTurn(
+    recessionBase,
+    disciplinedPolicy,
+    { ...cfg.initialShock, treasuryNeedDeltaBn: 0, inflationPressure: 0, reservesImpactUsdM: 0, fxGapPressure: 0, activityImpact: 0 },
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const expansionTurn = calculateBaseTurn(
+    expansionBase,
+    disciplinedPolicy,
+    { ...cfg.initialShock, treasuryNeedDeltaBn: 0, inflationPressure: 0, reservesImpactUsdM: 0, fxGapPressure: 0, activityImpact: 0 },
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    recessionTurn.nextBaseSnapshot.treasuryDeficitTrn >
+      expansionTurn.nextBaseSnapshot.treasuryDeficitTrn,
+    `Deep recession (${recessionTurn.nextBaseSnapshot.treasuryDeficitTrn}) must erode fiscal balance vs expansion (${expansionTurn.nextBaseSnapshot.treasuryDeficitTrn})`
+  );
+});
+
+test('Phase 4 · All 7 Real Argentine Economy Ministers, Congressional Parties, and Zero Fictional Names', () => {
+  assert.equal(REAL_MINISTER_LIST.length, 7);
+  const expectedNames = [
+    'Luis Caputo',
+    'Federico Sturzenegger',
+    'Hernán Lacunza',
+    'Alfonso Prat-Gay',
+    'Martín Guzmán',
+    'Sergio Massa',
+    'Ricardo López Murphy',
+  ];
+  for (const name of expectedNames) {
+    assert.ok(
+      REAL_MINISTER_LIST.some((m) => m.name === name),
+      `Missing real Argentine minister: ${name}`
+    );
+  }
+
+  // Applying any real minister updates both minister and Congressional coalition cleanly
+  const baseCfg = generateScenarioByDifficulty('equilibrio-fragil', { seed: 424242 });
+  const massaApplied = applyEconomyMinisterToSnapshot(baseCfg.initialState, 'sergio-massa');
+  assert.equal(massaApplied.minister?.name, 'Sergio Massa');
+  assert.equal(massaApplied.minister?.partyAffiliation, 'uxp');
+  assert.equal(massaApplied.congress?.parties.find((p) => p.id === 'uxp')?.role, 'oficialismo');
+
+  const caputoApplied = applyEconomyMinisterToSnapshot(baseCfg.initialState, 'luis-caputo');
+  assert.equal(caputoApplied.minister?.name, 'Luis Caputo');
+  assert.equal(caputoApplied.minister?.partyAffiliation, 'lla');
+  assert.equal(caputoApplied.congress?.parties.find((p) => p.id === 'lla')?.role, 'oficialismo');
+
+  // Congressional seat shares always sum to 100 across all 4 Argentine parties
+  assert.ok(POLITICAL_PARTY_CATALOG.lla);
+  assert.ok(POLITICAL_PARTY_CATALOG.pro);
+  assert.ok(POLITICAL_PARTY_CATALOG.uxp);
+  assert.ok(POLITICAL_PARTY_CATALOG['ucr-federal']);
+  const initCongress = createInitialCongressState('lla', 1);
+  assert.equal(initCongress.parties.length, 4);
+  const seatSum = initCongress.parties.reduce((acc, p) => acc + p.seatSharePct, 0);
+  assert.equal(seatSum, 100);
+
+  // Election victory swings governing coalition seats upward while keeping sum = 100
+  const postElection = evolveCongressSupportAndReactions(caputoApplied.congress, {
+    month: 24,
+    partyAffiliation: 'lla',
+    monthlyInflation: 1.5,
+    activityIndex: 102,
+    realRateDiffPct: 1.5,
+    cepoCount: 0,
+    treasuryDeficitTrn: -0.25,
+    electionOutcome: {
+      month: 24,
+      dateLabel: 'Dic 2028',
+      electionType: 'legislative',
+      won: true,
+      credibilityDelta: 6,
+      ministryAlignmentDelta: 8,
+      headline: 'Triunfo legislativo',
+      summary: 'Amplía bancas',
+    },
+  });
+  const postSeatSum = postElection.parties.reduce((acc, p) => acc + p.seatSharePct, 0);
+  assert.equal(postSeatSum, 100);
+  assert.ok(postElection.governingSupportPct > initCongress.governingSupportPct);
+
+  // Regression guard: ensure no legacy fictional minister names exist anywhere in catalogs or scenarios
+  const bannedFictionalNames = [
+    'Mendizábal',
+    'Ferraro',
+    'Santoro',
+    'Aldao',
+    'Alvear',
+    'Roldán',
+    'Echeverría',
+    'Bellini',
+    'Ceballos',
+    'Paredes',
+    'Benítez',
+    'Salvatierra',
+  ];
+  const serializedPool = JSON.stringify({
+    REAL_MINISTER_CATALOG,
+    MINISTER_PROFILES,
+    SCENARIOS,
+    SHORT_CHALLENGE_CATALOG,
+  });
+  for (const banned of bannedFictionalNames) {
+    assert.ok(
+      !serializedPool.includes(banned),
+      `Fictional minister name "${banned}" must not appear in real Argentina roster`
+    );
+  }
+});
+
+
 
 
 

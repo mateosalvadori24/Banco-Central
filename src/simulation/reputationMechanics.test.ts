@@ -40,6 +40,7 @@ function makeBaseContext(overrides: Partial<BaseTurnContext> = {}): BaseTurnCont
     activeRofexContracts: [],
     activeAgreement: null,
     disableRandomCityLeaks: true,
+    disableRandomLegislativeBills: true,
     ...overrides,
   };
 }

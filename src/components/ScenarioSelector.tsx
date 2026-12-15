@@ -17,18 +17,20 @@ import {
   X,
 } from 'lucide-react';
 import {
+  applyEconomyMinisterToSnapshot,
   applyPresidentArchetypeToSnapshot,
   createInitialCreditRating,
   createShortChallengeScenario,
   DEFAULT_PRESIDENT_ARCHETYPE,
   DIFFICULTY_LIST,
-  DIFFICULTY_PROFILES,
   generateScenarioByDifficulty,
   hashSeedToUint32,
   NOMINAL_ANCHOR_META,
+  POLITICAL_PARTY_CATALOG,
   PRESIDENT_ARCHETYPE_LIST,
   PRESIDENT_ARCHETYPES,
   PROBLEM_FOCUS_META,
+  REAL_MINISTER_LIST,
   START_MODE_META,
 } from '../engine/macroEngine';
 import {
@@ -44,6 +46,7 @@ import type {
   MandateHistoryRecord,
   NominalAnchorRegime,
   PresidentArchetypeId,
+  RealMinisterId,
   ScenarioConfig,
   ScenarioDifficultyId,
   ScenarioProblemFocus,
@@ -64,7 +67,8 @@ interface ScenarioSelectorProps {
     mode: GameMode,
     anchor: NominalAnchorRegime,
     archetype: PresidentArchetypeId,
-    competitiveSeed?: string | null
+    competitiveSeed?: string | null,
+    ministerId?: RealMinisterId | null
   ) => void;
 }
 
@@ -195,6 +199,7 @@ export function ScenarioSelector({
   const [selectedArchetype, setSelectedArchetype] = useState<PresidentArchetypeId>(
     DEFAULT_PRESIDENT_ARCHETYPE
   );
+  const [selectedMinisterId, setSelectedMinisterId] = useState<RealMinisterId | null>(null);
   const [competitiveSeed, setCompetitiveSeed] = useState<string>('');
 
   const [previewScenario, setPreviewScenario] = useState<ScenarioConfig>(() =>
@@ -321,7 +326,11 @@ export function ScenarioSelector({
     ? getScenarioConfigById(selectedShortChallengeId)
     : previewScenario;
   const baseInitial = activeScenario.initialState;
-  const s = applyPresidentArchetypeToSnapshot(baseInitial, selectedArchetype);
+  const archetypeApplied = applyPresidentArchetypeToSnapshot(baseInitial, selectedArchetype);
+  const s = selectedMinisterId
+    ? applyEconomyMinisterToSnapshot(archetypeApplied, selectedMinisterId)
+    : archetypeApplied;
+  const activeEffectiveMinisterId = s.minister?.id ?? 'luis-caputo';
   const activeArchetypeSpec = PRESIDENT_ARCHETYPES[selectedArchetype];
   const meta = activeScenario.proceduralMeta;
   const vt = activeScenario.victoryTargets;
@@ -1118,9 +1127,17 @@ export function ScenarioSelector({
                     </div>
 
                     <div className="p-3">
-                      <div className="text-[11px] text-slate-400">Déficit y Encajes</div>
-                      <div className="mt-0.5 font-mono tabular-nums text-base font-semibold text-slate-100">
-                        ${formatNumber(s.treasuryDeficitTrn, 2)} B/mes
+                      <div className="text-[11px] text-slate-400">
+                        {s.treasuryDeficitTrn <= 0 ? 'Superávit y Encajes' : 'Déficit y Encajes'}
+                      </div>
+                      <div
+                        className={`mt-0.5 font-mono tabular-nums text-base font-semibold ${
+                          s.treasuryDeficitTrn <= 0 ? 'text-emerald-400' : 'text-slate-100'
+                        }`}
+                      >
+                        {s.treasuryDeficitTrn <= 0
+                          ? `+$${formatNumber(Math.abs(s.treasuryDeficitTrn), 2)} B/mes`
+                          : `-$${formatNumber(s.treasuryDeficitTrn, 2)} B/mes`}
                       </div>
                       <div className="mt-0.5 text-[10.5px] font-mono tabular-nums text-slate-400">
                         Encajes bancarios {s.reserveRequirementPct}%
@@ -1134,16 +1151,22 @@ export function ScenarioSelector({
                   {/* Economy Minister */}
                   <div data-testid="diag-minister">
                     <div className="text-[11px] font-mono text-slate-400 mb-0.5">
-                      Ministro de Economía Asignado
+                      Ministro de Economía y Congreso
                     </div>
                     <div className="text-xs font-semibold text-slate-100">
                       {s.minister?.name}{' '}
                       <span className="font-mono font-normal text-amber-400">
                         · {s.minister?.profileLabel}
+                        {s.minister?.partyAffiliation
+                          ? ` (${POLITICAL_PARTY_CATALOG[s.minister.partyAffiliation].shortName})`
+                          : ''}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[10.5px] text-slate-400 leading-snug line-clamp-2">
-                      {s.minister?.mandateSummary}
+                    <p className="mt-0.5 text-[10.5px] text-slate-400 leading-snug">
+                      {s.minister?.specialty ? `${s.minister.specialty}. ` : ''}
+                      {s.congress
+                        ? s.congress.summary
+                        : s.minister?.mandateSummary}
                     </p>
                   </div>
 
@@ -1358,6 +1381,83 @@ export function ScenarioSelector({
                   </div>
                 </div>
 
+                {/* Section 3b: Selectable Real Argentine Economy Minister */}
+                <div
+                  aria-label="Selección de Ministro de Economía"
+                  data-testid="minister-selector-panel"
+                  className="px-5 py-2.5 border-b border-[#1E2636]"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <MacroTooltip tooltipKey="economyMinister" preferredPlacement="top">
+                        <span className="text-xs font-mono font-semibold text-slate-200 tracking-wide">
+                          Ministro de Economía (Palacio de Hacienda)
+                        </span>
+                      </MacroTooltip>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10.5px] font-mono">
+                      <span className="text-slate-400">
+                        {selectedMinisterId ? 'Designado manualmente' : 'Sorteado según coyuntura'}
+                      </span>
+                      {selectedMinisterId && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMinisterId(null)}
+                          className="text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                        >
+                          Usar sorteo
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+                    {REAL_MINISTER_LIST.map((m) => {
+                      const active = activeEffectiveMinisterId === m.id;
+                      const partySpec = POLITICAL_PARTY_CATALOG[m.partyAffiliation];
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          data-testid={`minister-btn-${m.id}`}
+                          aria-pressed={active}
+                          onClick={() => setSelectedMinisterId(m.id)}
+                          title={`${m.name} (${partySpec.name}) — ${m.specialty}. ${m.mandateSummary}`}
+                          className={`text-left px-2.5 py-2 rounded-md border transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
+                            active
+                              ? 'bg-amber-950/35 border-amber-500/80'
+                              : 'bg-[#0D111A] border-[#1E2636] hover:border-[#324059]'
+                          }`}
+                        >
+                          <div className="text-[11px] font-semibold text-slate-100 leading-tight truncate">
+                            {m.name}
+                          </div>
+                          <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono">
+                            <span
+                              className={
+                                m.profile === 'orthodox-fiscal'
+                                  ? 'text-sky-400'
+                                  : m.profile === 'pro-consumption'
+                                    ? 'text-amber-400'
+                                    : 'text-emerald-400'
+                              }
+                            >
+                              {partySpec.shortName}
+                            </span>
+                            <span className="text-slate-400 truncate">
+                              {m.profile === 'orthodox-fiscal'
+                                ? 'Ortodoxo'
+                                : m.profile === 'pro-consumption'
+                                  ? 'Pro-Consumo'
+                                  : 'Pragmático'}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Footer Primary Action Bar */}
                 <div className="px-5 py-2.5 bg-[#0E131D] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                   <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -1365,6 +1465,13 @@ export function ScenarioSelector({
                       Perfil:{' '}
                       <strong className="text-slate-100" data-testid="selected-archetype-summary">
                         {activeArchetypeSpec.shortLabel}
+                      </strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Hacienda:{' '}
+                      <strong className="text-amber-300" data-testid="selected-minister-summary">
+                        {s.minister?.name ?? 'Luis Caputo'}
                       </strong>
                     </span>
                     <span aria-hidden="true">·</span>
@@ -1396,11 +1503,16 @@ export function ScenarioSelector({
                       onClick={() => {
                         if (isShortFormat) {
                           onSelectScenario(
-                            createShortChallengeScenario(selectedShortChallengeId, selectedArchetype),
+                            createShortChallengeScenario(
+                              selectedShortChallengeId,
+                              selectedArchetype,
+                              selectedMinisterId ?? undefined
+                            ),
                             'standard',
                             selectedAnchor,
                             selectedArchetype,
-                            normalizedSeed || null
+                            normalizedSeed || null,
+                            selectedMinisterId
                           );
                         } else {
                           onSelectScenario(
@@ -1408,7 +1520,8 @@ export function ScenarioSelector({
                             selectedMode,
                             selectedAnchor,
                             selectedArchetype,
-                            normalizedSeed || null
+                            normalizedSeed || null,
+                            selectedMinisterId
                           );
                         }
                       }}

@@ -7,6 +7,7 @@ import {
   EXPORT_DOLLAR_DURATION_TURNS,
   getElectoralCycleState,
   MAX_IMF_WAIVERS,
+  POLITICAL_PARTY_CATALOG,
   ROFEX_SPECS,
   safeClamp,
 } from '../engine/macroEngine';
@@ -71,8 +72,25 @@ export function buildLiveTickerHeadlines(
     );
   }
   if (current.minister) {
+    const partyShort = current.minister.partyAffiliation
+      ? ` · ${POLITICAL_PARTY_CATALOG[current.minister.partyAffiliation].shortName}`
+      : '';
     items.push(
-      `PALACIO DE HACIENDA · ${current.minister.name} (${current.minister.profileLabel}) · Sintonía ${current.sectors.economyMinistry}%`
+      `PALACIO DE HACIENDA · ${current.minister.name} (${current.minister.profileLabel}${partyShort}) · Sintonía ${current.sectors.economyMinistry}%`
+    );
+  }
+  if (current.treasuryDeficitTrn <= -0.05) {
+    const surplusB = formatNumber(Math.abs(current.treasuryDeficitTrn), 2);
+    const alloc = current.lastTreasurySurplusAllocation;
+    items.push(
+      alloc
+        ? `TESORO EN SUPERÁVIT PRIMARIO (+$${surplusB} B/mes) · Recompró USD ${alloc.letrasBuybackUsdM}M de Letras Intransferibles y sumó USD ${alloc.fxBufferUsdM}M al colchón de deuda`
+        : `TESORO EN SUPERÁVIT PRIMARIO (+$${surplusB} B/mes) · Disciplina fiscal de ${current.fiscalDisciplineStreak ?? 0} turnos fortalece la solvencia patrimonial`
+    );
+  }
+  if (current.congress) {
+    items.push(
+      `CONGRESO NACIONAL · ${current.congress.summary} · LLA ${current.congress.parties.find((p) => p.id === 'lla')?.seatSharePct ?? 0}% / PRO ${current.congress.parties.find((p) => p.id === 'pro')?.seatSharePct ?? 0}% / UxP ${current.congress.parties.find((p) => p.id === 'uxp')?.seatSharePct ?? 0}%`
     );
   }
   if (current.creditRating) {
@@ -469,9 +487,11 @@ export function generateLocalMarketEvaluation(
 
   const economyMsg = policy.treasuryAssistance
     ? 'El Ministerio valora la cobertura del déficit fiscal y la menor presión sobre la caja pública.'
-    : projectedBase.activityIndex < 92
-      ? 'El Poder Ejecutivo cuestiona el enfriamiento de la actividad y reclama relajar el apretón monetario.'
-      : 'Hacienda reclama mayor coordinación financiera tras el rechazo a los adelantos transitorios.';
+    : projectedBase.treasuryDeficitTrn <= 0
+      ? 'Con superávit primario consolidado, Hacienda recompra Letras Intransferibles y acumula divisas para vencimientos.'
+      : projectedBase.activityIndex < 92
+        ? 'El Poder Ejecutivo cuestiona el enfriamiento de la actividad y reclama relajar el apretón monetario.'
+        : 'Hacienda reclama mayor coordinación financiera tras el rechazo a los adelantos transitorios.';
 
   const banksMsg =
     policy.reserveRequirementPct > 40

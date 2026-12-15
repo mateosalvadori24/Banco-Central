@@ -21,6 +21,7 @@ import type {
   Milestone,
   PolicyDecision,
   PresidentArchetypeId,
+  ProfitDistributionEvent,
   RofexContract,
   ScenarioConfig,
   ScenarioId,
@@ -67,6 +68,8 @@ export interface SavedMandateSession {
   pendingAuction: TreasuryAuctionEvent | null;
   resolvedAuctionMonths: number[];
   latestAuctionNotice: string | null;
+  pendingProfitDistribution?: ProfitDistributionEvent | null;
+  resolvedProfitDistributionMonths?: number[];
   currentShock: EconomicShock;
   sectorMessages: SectorMessages;
   advisorTip: string;
@@ -226,6 +229,10 @@ export function loadMandateSession(
       pendingAuction: parsed.pendingAuction ?? null,
       resolvedAuctionMonths: Array.isArray(parsed.resolvedAuctionMonths) ? parsed.resolvedAuctionMonths : [],
       latestAuctionNotice: typeof parsed.latestAuctionNotice === 'string' ? parsed.latestAuctionNotice : null,
+      pendingProfitDistribution: parsed.pendingProfitDistribution ?? null,
+      resolvedProfitDistributionMonths: Array.isArray(parsed.resolvedProfitDistributionMonths)
+        ? parsed.resolvedProfitDistributionMonths
+        : [],
       currentShock: parsed.currentShock,
       sectorMessages: parsed.sectorMessages ?? fallbackCfg.initialSectorMessages,
       advisorTip:

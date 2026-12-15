@@ -2088,8 +2088,14 @@ export function PolicyControlsPanel({
             <MacroTooltip tooltipKey="treasuryAssistance" preferredPlacement="right">
               <span className="text-xs font-medium text-slate-200">Asistencia al Tesoro</span>
             </MacroTooltip>
-            <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
-              Déficit: ${formatNumber(current.treasuryDeficitTrn, 2)} B
+            <span
+              className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                current.treasuryDeficitTrn <= 0 ? 'text-emerald-400 font-semibold' : 'text-slate-400'
+              }`}
+            >
+              {current.treasuryDeficitTrn <= 0
+                ? `Superávit: +$${formatNumber(Math.abs(current.treasuryDeficitTrn), 2)} B`
+                : `Déficit: $${formatNumber(current.treasuryDeficitTrn, 2)} B`}
             </span>
           </div>
 
@@ -2097,10 +2103,10 @@ export function PolicyControlsPanel({
             <button
               type="button"
               disabled={disabled}
-              aria-pressed={!policy.treasuryAssistance || Boolean(current.currencyBoardActive)}
+              aria-pressed={!policy.treasuryAssistance || Boolean(current.currencyBoardActive) || current.treasuryDeficitTrn <= 0}
               onClick={() => onChange({ treasuryAssistance: false })}
               className={`px-2.5 py-2 rounded text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                !policy.treasuryAssistance || current.currencyBoardActive
+                !policy.treasuryAssistance || current.currencyBoardActive || current.treasuryDeficitTrn <= 0
                   ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300'
                   : 'bg-[#0B0E14] border-[#222B3B] text-slate-400 hover:text-slate-200'
               }`}
@@ -2110,25 +2116,33 @@ export function PolicyControlsPanel({
             <button
               type="button"
               data-testid="treasury-emit-btn"
-              disabled={disabled || Boolean(current.currencyBoardActive)}
-              aria-pressed={policy.treasuryAssistance && !current.currencyBoardActive}
+              disabled={disabled || Boolean(current.currencyBoardActive) || current.treasuryDeficitTrn <= 0}
+              aria-pressed={policy.treasuryAssistance && !current.currencyBoardActive && current.treasuryDeficitTrn > 0}
               onClick={() => onChange({ treasuryAssistance: true })}
               className={`px-2.5 py-2 rounded text-xs font-medium border transition-colors whitespace-nowrap ${
-                current.currencyBoardActive
+                current.currencyBoardActive || current.treasuryDeficitTrn <= 0
                   ? 'bg-[#0B0E14] border-[#1E2636] text-slate-500 cursor-not-allowed opacity-60'
                   : policy.treasuryAssistance
                     ? 'bg-red-500/15 border-red-500/60 text-red-300 cursor-pointer'
                     : 'bg-[#0B0E14] border-[#222B3B] text-slate-400 hover:text-slate-200 cursor-pointer'
               }`}
             >
-              {current.currencyBoardActive ? 'Prohibida (1 a 1)' : 'Emitir para Tesoro'}
+              {current.currencyBoardActive
+                ? 'Prohibida (1 a 1)'
+                : current.treasuryDeficitTrn <= 0
+                  ? 'Tesoro en Superávit'
+                  : 'Emitir para Tesoro'}
             </button>
           </div>
-          {current.currencyBoardActive && (
+          {current.currencyBoardActive ? (
             <p className="mt-1.5 text-[10px] font-mono text-violet-300/90">
               Ley de Convertibilidad: prohibido emitir pesos sin respaldo en dólares para el Tesoro.
             </p>
-          )}
+          ) : current.treasuryDeficitTrn <= 0 ? (
+            <p className="mt-1.5 text-[10px] font-mono text-emerald-300/90">
+              Superávit primario activo: el Tesoro no requiere adelantos y recompra Letras Intransferibles.
+            </p>
+          ) : null}
         </section>
 
         {/* 8. International Financing: IMF Quarterly Program & Bank Repo */}
