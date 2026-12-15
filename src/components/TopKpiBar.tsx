@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   TrendingUp,
   Vote,
@@ -26,7 +27,7 @@ import {
   PRESIDENT_ARCHETYPES,
 } from '../engine/macroEngine';
 import { TOTAL_MANDATE_MONTHS } from '../simulation/scenarios';
-import type { GameMode, MacroSnapshot, RofexContract } from '../simulation/types';
+import type { BoardComplexityMode, GameMode, MacroSnapshot, RofexContract } from '../simulation/types';
 import {
   formatFx,
   formatNumber,
@@ -56,6 +57,8 @@ interface TopKpiBarProps {
   onOpenBulletin?: () => void;
   onOpenRatingReport?: () => void;
   onOpenStaffReport?: () => void;
+  boardMode?: BoardComplexityMode;
+  onBoardModeChange?: (mode: BoardComplexityMode) => void;
 }
 
 interface DeltaBadgeProps {
@@ -173,6 +176,8 @@ export function TopKpiBar({
   onOpenBulletin,
   onOpenRatingReport,
   onOpenStaffReport,
+  boardMode = 'full',
+  onBoardModeChange,
 }: TopKpiBarProps) {
   const prev = previous ?? current;
   const realSolvency = computeBcraRealSolvency(current, activeRofexContracts);
@@ -297,7 +302,7 @@ export function TopKpiBar({
     >
       {/* Top 3-zone bar */}
       <div
-        className={`px-4 lg:px-5 py-2.5 border-b flex items-center justify-between gap-4 transition-colors duration-300 ${
+        className={`px-4 lg:px-5 py-2 border-b flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 transition-colors duration-300 ${
           isRedAlert
             ? 'border-red-500/40 bg-red-950/20'
             : isStability
@@ -305,7 +310,7 @@ export function TopKpiBar({
               : 'border-[#1A2230]'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <Landmark
             className={`w-4 h-4 shrink-0 ${
               isRedAlert
@@ -319,8 +324,8 @@ export function TopKpiBar({
           <span className="font-display text-sm font-semibold tracking-tight text-slate-100 whitespace-nowrap">
             BCRA Simulator
           </span>
-          <span className="hidden sm:inline text-slate-600" aria-hidden="true">/</span>
-          <span className="hidden sm:inline text-xs text-slate-400 truncate">
+          <span className="hidden 2xl:inline text-slate-600" aria-hidden="true">/</span>
+          <span className="hidden 2xl:inline text-xs text-slate-400 truncate max-w-[180px]">
             {scenarioName}
           </span>
           {competitiveSeed && (
@@ -335,7 +340,7 @@ export function TopKpiBar({
             <MacroTooltip tooltipKey="presidentArchetype" preferredPlacement="bottom" showIcon={false}>
               <span
                 data-testid="president-archetype-badge"
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 ${archetypeBadgeClass}`}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10.5px] font-mono font-semibold whitespace-nowrap shrink-0 ${archetypeBadgeClass}`}
               >
                 <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span>{archetypeSpec.shortLabel}</span>
@@ -348,7 +353,7 @@ export function TopKpiBar({
                 data-testid="management-style-badge"
                 data-style-id={managementStyle.id}
                 title={`${managementStyle.label} · ${managementStyle.criteriaSummary} ${managementStyle.effectSummary}`}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 ${managementStyleClass}`}
+                className={`hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10.5px] font-mono font-semibold whitespace-nowrap shrink-0 ${managementStyleClass}`}
               >
                 <Award className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span>{managementStyle.shortLabel}</span>
@@ -360,7 +365,7 @@ export function TopKpiBar({
               <span
                 data-testid="president-trait-badge"
                 title={`${dominantTrait.name} Nv.${dominantTrait.level === 2 ? 'II' : 'I'} · ${dominantTrait.bonusSummary}`}
-                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 bg-amber-950/50 border-amber-400/50 text-amber-200"
+                className="hidden 2xl:inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10.5px] font-mono font-semibold whitespace-nowrap shrink-0 bg-amber-950/50 border-amber-400/50 text-amber-200"
               >
                 <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span>
@@ -371,14 +376,15 @@ export function TopKpiBar({
           )}
         </div>
 
-        <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-200 whitespace-nowrap shrink-0">
+        <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-slate-200 whitespace-nowrap shrink-0">
           {isSandbox ? (
             <span
               data-testid="sandbox-header-indicator"
               className="inline-flex items-center gap-1.5 text-sky-300 font-semibold"
             >
               <FlaskConical className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
-              <span>Sandbox · Mes {displayMonth} (Sin límite)</span>
+              <span className="hidden 2xl:inline">Sandbox · Mes {displayMonth} (Sin límite)</span>
+              <span className="2xl:hidden">Sandbox · Mes {displayMonth}</span>
             </span>
           ) : (
             <span
@@ -392,7 +398,7 @@ export function TopKpiBar({
               }`}
             >
               {mandateLength
-                ? `Turno ${currentTurnNumber} de ${mandateLength} (Mes ${current.month})`
+                ? `Turno ${currentTurnNumber}/${mandateLength} (M${current.month})`
                 : `Mes ${displayMonth} de ${TOTAL_MANDATE_MONTHS}`}
             </span>
           )}
@@ -400,21 +406,21 @@ export function TopKpiBar({
           <span>{current.dateLabel}</span>
           {isStability && (
             <>
-              <span className="hidden md:inline text-emerald-700" aria-hidden="true">·</span>
+              <span className="hidden xl:inline text-emerald-700" aria-hidden="true">·</span>
               <span
                 data-testid="stability-mode-indicator"
-                className="hidden md:inline text-[11px] font-semibold text-emerald-400"
+                className="hidden xl:inline text-[11px] font-semibold text-emerald-400"
               >
-                Estabilidad macro
+                Estabilidad
               </span>
             </>
           )}
           {isRedAlert && (
             <>
-              <span className="hidden md:inline text-red-700" aria-hidden="true">·</span>
+              <span className="hidden xl:inline text-red-700" aria-hidden="true">·</span>
               <span
                 data-testid="red-alert-mode-indicator"
-                className="hidden md:inline text-[11px] font-semibold text-red-400"
+                className="hidden xl:inline text-[11px] font-semibold text-red-400"
               >
                 Alerta Roja
               </span>
@@ -422,18 +428,56 @@ export function TopKpiBar({
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onBoardModeChange && (
+            <div
+              role="group"
+              aria-label="Complejidad del tablero de política monetaria"
+              data-testid="board-mode-toggle"
+              className="inline-flex items-center p-0.5 rounded bg-[#0A0E16] border border-[#283347] shrink-0"
+            >
+              <button
+                type="button"
+                data-testid="btn-mode-executive"
+                aria-pressed={boardMode === 'executive'}
+                title="Modo Ejecutivo: muestra solo las palancas principales y delega los controles quirúrgicos al Directorio Técnico"
+                onClick={() => onBoardModeChange('executive')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-xs text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  boardMode === 'executive'
+                    ? 'bg-amber-500 text-slate-950 font-semibold'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                <SlidersHorizontal className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>Ejecutivo</span>
+              </button>
+              <button
+                type="button"
+                data-testid="btn-mode-full"
+                aria-pressed={boardMode === 'full'}
+                title="Modo Técnico Full: despliega todas las herramientas quirúrgicas, regulatorias, cambiarias y de balance"
+                onClick={() => onBoardModeChange('full')}
+                className={`px-2 py-1 rounded-xs text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  boardMode === 'full'
+                    ? 'bg-sky-500 text-slate-950 font-semibold'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                Técnico Full
+              </button>
+            </div>
+          )}
           {onOpenBulletin && (
             <button
               type="button"
               onClick={onOpenBulletin}
               data-testid="open-technical-bulletin-btn"
               title="Exportar Boletín Técnico Oficial del BCRA"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium text-amber-200 hover:text-amber-50 bg-amber-950/40 hover:bg-amber-900/55 border border-amber-500/45 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium text-amber-200 hover:text-amber-50 bg-amber-950/40 hover:bg-amber-900/55 border border-amber-500/45 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileText className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-              <span className="hidden lg:inline">Exportar Boletín Técnico</span>
-              <span className="lg:hidden">Boletín</span>
+              <span className="hidden 2xl:inline">Exportar Boletín</span>
+              <span className="2xl:hidden">Boletín</span>
             </button>
           )}
           {isSandbox && onOpenSandboxReport && (
@@ -441,29 +485,33 @@ export function TopKpiBar({
               type="button"
               onClick={onOpenSandboxReport}
               data-testid="sandbox-open-report-btn"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium text-sky-200 hover:text-sky-50 bg-sky-950/50 hover:bg-sky-900/60 border border-sky-600/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="Comparar gestión contra Piloto Automático"
+              className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium text-sky-200 hover:text-sky-50 bg-sky-950/50 hover:bg-sky-900/60 border border-sky-600/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden xl:inline">Comparar Piloto Automático</span>
+              <span className="hidden 2xl:inline">Comparar Piloto</span>
+              <span className="2xl:hidden">Comparar</span>
             </button>
           )}
           <MacroTooltip tooltipKey="restartMandate" preferredPlacement="bottom" showIcon={false}>
             <button
               type="button"
               onClick={onRestartMandate}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-slate-50 bg-[#171E2C] hover:bg-[#1F293B] border border-[#283347] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-slate-50 bg-[#171E2C] hover:bg-[#1F293B] border border-[#283347] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden md:inline">Reiniciar mandato</span>
+              <span className="hidden 2xl:inline">Reiniciar mandato</span>
+              <span className="hidden md:inline 2xl:hidden">Reiniciar</span>
             </button>
           </MacroTooltip>
           <button
             type="button"
             onClick={onResetToMenu}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-slate-50 bg-[#171E2C] hover:bg-[#1F293B] border border-[#283347] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-slate-50 bg-[#171E2C] hover:bg-[#1F293B] border border-[#283347] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Cambiar escenario</span>
+            <span className="hidden 2xl:inline">Cambiar escenario</span>
+            <span className="2xl:hidden">Escenarios</span>
           </button>
         </div>
       </div>

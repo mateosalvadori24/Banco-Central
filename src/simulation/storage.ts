@@ -1,11 +1,15 @@
 import {
   deriveExchangeRegimeFromCepo,
+  MAX_POLICY_RATE_TNA,
+  MAX_TARGET_REAL_SPREAD_PP,
+  MIN_TARGET_REAL_SPREAD_PP,
   normalizeCepoLayers,
   normalizeExportBlendScheme,
   normalizePgnmLimitPct,
   normalizeProductiveCreditQuotaPct,
   normalizeSterilizationStrategy,
   normalizeTerm90DayBonusPct,
+  normalizeTermBonusTenorDays,
   safeClamp,
   safeFinite,
   sanitizeSnapshot,
@@ -142,30 +146,40 @@ export function loadMandateSession(
       parsed.policy.exchangeRegime ?? latestSnap.exchangeRegime
     );
     const normalizedPolicyRate = Math.round(
-      safeClamp(parsed.policy.policyRateTna, 10, 500, latestSnap.policyRateTna)
+      safeClamp(parsed.policy.policyRateTna, 10, MAX_POLICY_RATE_TNA, latestSnap.policyRateTna)
     );
     const normalizedPolicy: PolicyDecision = {
       ...parsed.policy,
       policyRateTna: normalizedPolicyRate,
       activeRepoRateTna: Math.round(
         safeClamp(
-          parsed.policy.activeRepoRateTna ?? Math.min(500, normalizedPolicyRate + 15),
+          parsed.policy.activeRepoRateTna ?? Math.min(MAX_POLICY_RATE_TNA, normalizedPolicyRate + 15),
           normalizedPolicyRate,
-          500,
-          Math.min(500, normalizedPolicyRate + 15)
+          MAX_POLICY_RATE_TNA,
+          Math.min(MAX_POLICY_RATE_TNA, normalizedPolicyRate + 15)
         )
       ),
       rateCorridorMode:
         parsed.policy.rateCorridorMode === 'real-rate-target' ? 'real-rate-target' : 'manual-tna',
       targetRealSpreadPp:
         parsed.policy.targetRealSpreadPp !== undefined
-          ? Number(safeClamp(parsed.policy.targetRealSpreadPp, -5, 10, 2.0).toFixed(1))
+          ? Number(
+              safeClamp(
+                parsed.policy.targetRealSpreadPp,
+                MIN_TARGET_REAL_SPREAD_PP,
+                MAX_TARGET_REAL_SPREAD_PP,
+                2.0
+              ).toFixed(1)
+            )
           : undefined,
       minPlazoFijoRateTna:
         parsed.policy.minPlazoFijoRateTna !== undefined
-          ? Math.round(safeClamp(parsed.policy.minPlazoFijoRateTna, 10, 500, normalizedPolicyRate))
+          ? Math.round(
+              safeClamp(parsed.policy.minPlazoFijoRateTna, 10, MAX_POLICY_RATE_TNA, normalizedPolicyRate)
+            )
           : normalizedPolicyRate,
       term90DayBonusPct: normalizeTerm90DayBonusPct(parsed.policy.term90DayBonusPct),
+      termBonusTenorDays: normalizeTermBonusTenorDays(parsed.policy.termBonusTenorDays),
       encajePesoSightPct:
         parsed.policy.encajePesoSightPct !== undefined
           ? Math.round(safeClamp(parsed.policy.encajePesoSightPct, 10, 70, latestSnap.encajePesoSightPct ?? 30))
@@ -192,6 +206,7 @@ export function loadMandateSession(
       conditionalBuyQuotaUsdM: Math.round(
         safeClamp(parsed.policy.conditionalBuyQuotaUsdM ?? 500, 0, 2000, 500)
       ),
+      conditionalBuyUnlimited: Boolean(parsed.policy.conditionalBuyUnlimited),
       fxCircuitBreakerEnabled: Boolean(parsed.policy.fxCircuitBreakerEnabled),
       cepoStockDebtRestriction:
         parsed.policy.cepoStockDebtRestriction !== undefined

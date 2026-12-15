@@ -4,7 +4,9 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { BankingStressModal } from './components/BankingStressModal';
 import { BankStressTestModal } from './components/BankStressTestModal';
+import { CrisisRoomModal } from './components/CrisisRoomModal';
 import { ImfAuditModal } from './components/ImfAuditModal';
 import { LiquidityAgreementModal } from './components/LiquidityAgreementModal';
 import { LiveNewsTicker } from './components/LiveNewsTicker';
@@ -26,6 +28,7 @@ import {
 } from './utils/visualEnhancements';
 import {
   applyEconomyMinisterToSnapshot,
+  applyExecutiveTechnicalBoardPolicy,
   applyImfAuditDecision,
   applyMarketEvaluation,
   applyNominalAnchorSwitch,
@@ -57,11 +60,14 @@ import {
   disburseMultilateralLoan,
   evaluateManagementStyle,
   evaluateMandateStatus,
+  evaluatePreventiveRiskSemaphore,
   evaluateSemestralCreditRating,
   executeBoprealAuction,
+  executeGoldOperation,
   executeInvestorRoadshow,
   executeLelinkAuction,
   executeOpenMarketOperation,
+  executeSovereignBondBuyback,
   executeVoluntaryDebtSwap,
   exitCurrencyBoard,
   generateDeterministicCompetitiveShock,
@@ -74,6 +80,7 @@ import {
   normalizePresidentArchetype,
   PRESIDENT_ARCHETYPES,
   requestProactiveImfAdvance,
+  resolveBankingStressEvent,
   resolveCityLeakChoice,
   resolveEffectivePassiveRateTna,
   resolveLegislativeAgendaEvent,
@@ -84,6 +91,15 @@ import {
   toggleSwapTranche,
   updateFxBandConfig,
 } from './engine/macroEngine';
+import {
+  advanceCrisisRoomPhase,
+  applyExecutiveNormativaComA,
+  executeIrreversibleRegimeSwitch,
+  extendMandateForSecondTerm,
+  issueBudgetTechnicalOpinion,
+  proposeBcraBill,
+  toggleStateEntityAgreement,
+} from './engine/etapa6Engine';
 import {
   evaluateCommunicationRequirement,
   generateLocalFinalReport,
@@ -109,9 +125,14 @@ import {
   type SavedMandateSession,
 } from './simulation/storage';
 import type {
+  BankingStressChoice,
+  BcraBillId,
   BlackSwanEventId,
+  BoardComplexityMode,
+  BudgetOpinionChoice,
   CityLeakChoice,
   CityLeakType,
+  CrisisRoomChoiceId,
   DebtSwapIndexation,
   EconomicShock,
   FinalReportData,
@@ -119,8 +140,11 @@ import type {
   FxBandDefenseMode,
   FxBandWidthPct,
   GameMode,
+  GoldOperationAction,
   ImfAuditChoice,
   ImfAuditEvent,
+  ImfCorrectiveMeasure,
+  IrreversibleRegimeType,
   LegacyScenarioId,
   LegislativeDefenseChoice,
   LiquidityAgreement,
@@ -132,17 +156,21 @@ import type {
   Milestone,
   MultilateralInstitutionId,
   NominalAnchorRegime,
+  NormativaComAState,
   PolicyDecision,
   PresidentArchetypeId,
   ProfitDistributionChoice,
   ProfitDistributionEvent,
   RealMinisterId,
+  RoadshowSpeechTone,
   RofexContract,
   SandboxShockId,
   ScenarioConfig,
   ScenarioId,
   SectorMessages,
   SemestralRatingReport,
+  SovereignBuybackSource,
+  StateEntityAgreementId,
   SwapTrancheId,
   TreasuryAuctionChoice,
   TreasuryAuctionEvent,
@@ -191,6 +219,8 @@ interface ActiveSession {
   lastSwapTrancheNotice: string | null;
   lastFiscalNotice: string | null;
   lastDiplomacyNotice: string | null;
+  lastBuybackNotice: string | null;
+  lastGoldNotice: string | null;
 }
 
 const API_TIMEOUT_MS = 25000;
@@ -225,7 +255,7 @@ function createInitialSession(
   ministerId: RealMinisterId | null = null
 ): ActiveSession {
   const safeArchetype = normalizePresidentArchetype(presidentArchetype);
-  const initialActiveRepoTna = Math.min(500, cfg.initialPolicy.policyRateTna + 15);
+  const initialActiveRepoTna = Math.min(1000, cfg.initialPolicy.policyRateTna + 15);
   const archetypeSnapshot = applyPresidentArchetypeToSnapshot(
     {
       ...cfg.initialState,
@@ -250,6 +280,7 @@ function createInitialSession(
     termEncajeBondIntegrationPct: initialSnapshot.termEncajeBondIntegrationPct ?? 0,
     productiveCreditQuotaPct: initialSnapshot.productiveCreditQuotaPct ?? 0,
     cepoStockDebtRestriction: initialSnapshot.cepoStockDebtRestriction,
+    conditionalBuyUnlimited: false,
     fxCircuitBreakerEnabled: false,
   });
   const anchorLabel = NOMINAL_ANCHOR_META[nominalAnchor].label;
@@ -325,6 +356,8 @@ function createInitialSession(
     lastSwapTrancheNotice: null,
     lastFiscalNotice: null,
     lastDiplomacyNotice: null,
+    lastBuybackNotice: null,
+    lastGoldNotice: null,
   };
 }
 
@@ -333,7 +366,7 @@ function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
     saved.scenarioConfig ?? resolveFallbackScenarioConfig(saved.scenarioId);
   const normalizedActiveRepo = Math.max(
     saved.policy.policyRateTna,
-    saved.policy.activeRepoRateTna ?? Math.min(500, saved.policy.policyRateTna + 15)
+    saved.policy.activeRepoRateTna ?? Math.min(1000, saved.policy.policyRateTna + 15)
   );
   const baseline = clonePolicyBaseline({
     ...saved.policy,
@@ -418,6 +451,8 @@ function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
     lastSwapTrancheNotice: null,
     lastFiscalNotice: null,
     lastDiplomacyNotice: null,
+    lastBuybackNotice: null,
+    lastGoldNotice: null,
   };
 }
 
@@ -462,7 +497,9 @@ function getAutostartConfig(): {
   const sandbox = params.get('sandbox') === '1';
   const rawAnchor = params.get('anchor');
   const anchor: NominalAnchorRegime =
-    rawAnchor === 'monetary-aggregates' || rawAnchor === 'fx-bands'
+    rawAnchor === 'monetary-aggregates' ||
+    rawAnchor === 'fx-bands' ||
+    rawAnchor === 'regional-basket'
       ? rawAnchor
       : 'inflation-targeting';
   const archetype = normalizePresidentArchetype(
@@ -586,6 +623,22 @@ async function fetchJsonWithTimeout(url: string, body: unknown, timeoutMs: numbe
 }
 
 export default function App() {
+  const [boardMode, setBoardMode] = useState<BoardComplexityMode>(() => {
+    try {
+      const saved = window.localStorage.getItem('bcra_board_complexity_mode_v1');
+      return saved === 'executive' ? 'executive' : 'full';
+    } catch {
+      return 'full';
+    }
+  });
+  const handleBoardModeChange = (nextMode: BoardComplexityMode) => {
+    setBoardMode(nextMode);
+    try {
+      window.localStorage.setItem('bcra_board_complexity_mode_v1', nextMode);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [savedSession, setSavedSession] = useState<SavedMandateSession | null>(() => loadMandateSession());
   const [mandateHistory, setMandateHistory] = useState<MandateHistoryRecord[]>(() => loadMandateHistory());
   const [session, setSession] = useState<ActiveSession | null>(() => {
@@ -989,10 +1042,17 @@ export default function App() {
     );
   }, [session, currentSnapshot, currentAssessment, durationMonths]);
 
+  const effectivePolicy = useMemo(() => {
+    if (!session || !currentSnapshot) return null;
+    return boardMode === 'executive'
+      ? applyExecutiveTechnicalBoardPolicy(session.policy, currentSnapshot)
+      : session.policy;
+  }, [session, currentSnapshot, boardMode]);
+
   // Live Ghost Projection recalculated on every slider/policy change
   const liveBaseProjection = useMemo(() => {
-    if (!session || !currentSnapshot) return null;
-    return calculateBaseTurn(currentSnapshot, session.policy, session.currentShock, {
+    if (!session || !currentSnapshot || !effectivePolicy) return null;
+    return calculateBaseTurn(currentSnapshot, effectivePolicy, session.currentShock, {
       trailingMonthlyInflations: session.trailingInflations,
       unsterilizedLagQueueTrn: session.unsterilizedLagQueueTrn,
       activeRofexContracts: session.activeRofexContracts,
@@ -1001,7 +1061,7 @@ export default function App() {
       recentHistory: session.history,
       isPreview: true,
     });
-  }, [session, currentSnapshot]);
+  }, [session, currentSnapshot, effectivePolicy]);
 
   const previousSnapshot =
     session && session.history.length > 1 ? session.history[session.history.length - 2] : null;
@@ -1317,6 +1377,7 @@ export default function App() {
     bandFloorCrawlingPct?: number;
     bandCeilingCrawlingPct?: number;
     bandDefenseMode?: FxBandDefenseMode;
+    bandDefenseCapUsdM?: number;
   }) => {
     setSession((prev) => {
       if (!prev) return prev;
@@ -1488,7 +1549,10 @@ export default function App() {
     setIsSwapModalOpen(false);
   };
 
-  const handleImfAuditDecision = (choice: ImfAuditChoice) => {
+  const handleImfAuditDecision = (
+    choice: ImfAuditChoice,
+    correctiveMeasure?: ImfCorrectiveMeasure
+  ) => {
     setSession((prev) => {
       if (!prev || !prev.pendingImfAudit || !prev.activeAgreement) return prev;
       const latest = prev.history[prev.history.length - 1];
@@ -1496,7 +1560,8 @@ export default function App() {
         latest,
         prev.activeAgreement,
         prev.pendingImfAudit,
-        choice
+        choice,
+        correctiveMeasure
       );
       const updatedHistory = [...prev.history.slice(0, -1), result.updatedSnapshot];
       const imfMilestone = createEventMilestone(
@@ -1599,7 +1664,7 @@ export default function App() {
     });
   };
 
-  const handleToggleChinaSwapFreeUse = (action: 'activate' | 'renew' | 'repay') => {
+  const handleToggleChinaSwapFreeUse = (action: 'activate' | 'renew' | 'expand' | 'repay') => {
     setSession((prev) => {
       if (!prev) return prev;
       const latest = prev.history[prev.history.length - 1];
@@ -1635,13 +1700,14 @@ export default function App() {
     });
   };
 
-  const handleExecuteInvestorRoadshow = () => {
+  const handleExecuteInvestorRoadshow = (speechTone: RoadshowSpeechTone = 'pragmatic-anchor') => {
     setSession((prev) => {
       if (!prev) return prev;
       const latest = prev.history[prev.history.length - 1];
       const { updatedSnapshot, executed, notice, milestone } = executeInvestorRoadshow(
         latest,
-        prev.policy
+        prev.policy,
+        speechTone
       );
       return {
         ...prev,
@@ -1690,12 +1756,178 @@ export default function App() {
     });
   };
 
+  const handleExecuteSovereignBuyback = (amountUsdM: number, source: SovereignBuybackSource) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice, milestone } = executeSovereignBondBuyback(
+        latest,
+        amountUsdM,
+        source
+      );
+      return {
+        ...prev,
+        history: executed ? [...prev.history.slice(0, -1), updatedSnapshot] : prev.history,
+        lastBuybackNotice: notice,
+        advisorTip: executed ? notice : prev.advisorTip,
+        milestones: executed && milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleExecuteGoldOperation = (action: GoldOperationAction) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice, milestone } = executeGoldOperation(latest, action);
+      return {
+        ...prev,
+        history: executed ? [...prev.history.slice(0, -1), updatedSnapshot] : prev.history,
+        lastGoldNotice: notice,
+        advisorTip: executed ? notice : prev.advisorTip,
+        milestones: executed && milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleResolveBankingStress = (choice: BankingStressChoice) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      if (!latest.pendingBankingStress) return prev;
+      const { updatedSnapshot, notice, milestone } = resolveBankingStressEvent(latest, choice);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updatedSnapshot],
+        advisorTip: notice,
+        milestones: milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  // --- Etapa 6 Handlers ---
+  const handleUpdateNormativaComA = (nextComA: NormativaComAState) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const updated = sanitizeSnapshot({ ...latest, normativaComA: nextComA });
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updated],
+      };
+    });
+  };
+
+  const handleProposeBill = (billId: BcraBillId) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice, milestone } = proposeBcraBill(latest, billId);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+        milestones: [...prev.milestones, milestone],
+      };
+    });
+  };
+
+  const handleIssueBudgetOpinion = (choice: BudgetOpinionChoice) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice, milestone } = issueBudgetTechnicalOpinion(latest, choice);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+        milestones: [...prev.milestones, milestone],
+      };
+    });
+  };
+
+  const handleToggleStateEntity = (entityId: StateEntityAgreementId) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = toggleStateEntityAgreement(latest, entityId);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleEnactIrreversibleRegime = (regime: Exclude<IrreversibleRegimeType, 'none'>) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, success, notice, milestone } = executeIrreversibleRegimeSwitch(
+        latest,
+        regime
+      );
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        policy:
+          success && (regime === 'strict-currency-board' || regime === 'full-dollarization')
+            ? { ...prev.policy, treasuryAssistance: false, crawlingPegRatePct: 0 }
+            : prev.policy,
+        advisorTip: notice,
+        milestones: success && milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleAdvanceCrisisRoom = (choiceId: CrisisRoomChoiceId) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      if (!latest.pendingCrisisRoom) return prev;
+      const { updatedSnapshot, resolved, notice, milestone } = advanceCrisisRoomPhase(
+        latest,
+        choiceId
+      );
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: resolved && notice ? notice : prev.advisorTip,
+        milestones: resolved && milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleAcceptReelection = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice, milestone } = extendMandateForSecondTerm(latest);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+        milestones: [...prev.milestones, milestone],
+      };
+    });
+    setFinalReport(null);
+    setReportError(null);
+  };
+
   const hasBlockingModal =
     Boolean(session.pendingImfAudit) ||
     Boolean(session.pendingAuction) ||
     Boolean(session.pendingProfitDistribution) ||
     Boolean(session.pendingRatingReport) ||
-    Boolean(session.pendingStaffReport);
+    Boolean(session.pendingStaffReport) ||
+    Boolean(current.pendingBankingStress) ||
+    Boolean(current.pendingCrisisRoom);
 
   const handleExecuteTurn = async () => {
     if (isEvaluating || isMandateEnded || hasBlockingModal) return;
@@ -1714,7 +1946,18 @@ export default function App() {
     setIsEvaluating(true);
 
     try {
-      const baseCalc = calculateBaseTurn(current, session.policy, session.currentShock, {
+      const turnPolicy =
+        boardMode === 'executive'
+          ? applyExecutiveTechnicalBoardPolicy(session.policy, current)
+          : session.policy;
+      const turnCurrentSnapshot =
+        boardMode === 'executive'
+          ? sanitizeSnapshot({
+              ...current,
+              normativaComA: applyExecutiveNormativaComA(current),
+            })
+          : current;
+      const baseCalc = calculateBaseTurn(turnCurrentSnapshot, turnPolicy, session.currentShock, {
         trailingMonthlyInflations: session.trailingInflations,
         unsterilizedLagQueueTrn: session.unsterilizedLagQueueTrn,
         activeRofexContracts: session.activeRofexContracts,
@@ -1875,14 +2118,14 @@ export default function App() {
             finalSnapshot.remInflation3m,
             nextTurnBaseline.targetRealSpreadPp ?? 2.0
           );
-          nextTurnBaseline.policyRateTna = Math.min(500, syncedAutoTna + bandHikeTna);
+          nextTurnBaseline.policyRateTna = Math.min(1000, syncedAutoTna + bandHikeTna);
           nextTurnBaseline.activeRepoRateTna = Math.max(
             nextTurnBaseline.policyRateTna,
-            nextTurnBaseline.activeRepoRateTna ?? Math.min(500, nextTurnBaseline.policyRateTna + 15)
+            nextTurnBaseline.activeRepoRateTna ?? Math.min(1000, nextTurnBaseline.policyRateTna + 15)
           );
         } else if (bandHikeTna > 0) {
           nextTurnBaseline.policyRateTna = Math.min(
-            500,
+            1000,
             nextTurnBaseline.policyRateTna + bandHikeTna
           );
           nextTurnBaseline.activeRepoRateTna = Math.max(
@@ -1962,6 +2205,8 @@ export default function App() {
           lastSwapTrancheNotice: null,
           lastFiscalNotice: null,
           lastDiplomacyNotice: null,
+          lastBuybackNotice: null,
+          lastGoldNotice: null,
           policy: {
             ...nextTurnBaseline,
             cepoLayers: { ...nextTurnBaseline.cepoLayers },
@@ -2001,14 +2246,23 @@ export default function App() {
     !showRatingModal &&
     Boolean(activeStaffReport);
 
-  const liveEffectiveTna = resolveEffectivePassiveRateTna(session.policy, current);
+  const activePolicyForPreview = effectivePolicy ?? session.policy;
+  const liveEffectiveTna = resolveEffectivePassiveRateTna(activePolicyForPreview, current);
   const liveExAnteRealSpreadPp = Number((tnaToTem(liveEffectiveTna) - current.remInflation3m).toFixed(2));
+  const liveRiskSemaphore = evaluatePreventiveRiskSemaphore(
+    current,
+    liveBaseProjection.nextBaseSnapshot,
+    activePolicyForPreview,
+    liveEffectiveTna
+  );
   const livePreviewData = {
     endogenousEmissionTrn: liveBaseProjection.endogenousEmissionTrn,
     exAnteRealSpreadPp: liveExAnteRealSpreadPp,
     projectedItcrm: liveBaseProjection.nextBaseSnapshot.itcrm,
+    expectedFiscalResultTrn: liveBaseProjection.nextBaseSnapshot.treasuryDeficitTrn,
     effectiveTna: liveEffectiveTna,
     fxBandCeilingDefenseUsdM: liveBaseProjection.fxBandCeilingDefenseUsdM,
+    riskSemaphore: liveRiskSemaphore,
   };
 
   return (
@@ -2017,6 +2271,8 @@ export default function App() {
         scenarioName={scenario.name}
         competitiveSeed={session.competitiveSeed}
         gameMode={session.gameMode}
+        boardMode={boardMode}
+        onBoardModeChange={handleBoardModeChange}
         current={current}
         previous={previous}
         history={session.history}
@@ -2037,6 +2293,7 @@ export default function App() {
           current={current}
           policy={session.policy}
           gameMode={session.gameMode}
+          boardMode={boardMode}
           liveOfficialDevalPct={liveBaseProjection.officialDevalPct}
           liveCeilingDefenseUsdM={liveBaseProjection.fxBandCeilingDefenseUsdM}
           activeRofexContracts={session.activeRofexContracts}
@@ -2065,6 +2322,10 @@ export default function App() {
           projectedNext={liveBaseProjection.nextBaseSnapshot}
           cityThermometer={cityThermometer}
           milestones={session.milestones}
+          policy={session.policy}
+          boardMode={boardMode}
+          competitiveSeed={session.competitiveSeed}
+          scenarioName={scenario.name}
           activeRofexContracts={session.activeRofexContracts}
           hasModifiedControls={hasModifiedControls}
           treasuryAssistance={session.policy.treasuryAssistance}
@@ -2083,6 +2344,15 @@ export default function App() {
           onExecuteInvestorRoadshow={handleExecuteInvestorRoadshow}
           onDisburseMultilateral={handleDisburseMultilateral}
           onRequestProactiveImfAdvance={handleRequestProactiveImfAdvance}
+          onExecuteSovereignBuyback={handleExecuteSovereignBuyback}
+          lastBuybackNotice={session.lastBuybackNotice}
+          onExecuteGoldOperation={handleExecuteGoldOperation}
+          lastGoldNotice={session.lastGoldNotice}
+          onUpdateNormativaComA={handleUpdateNormativaComA}
+          onProposeBill={handleProposeBill}
+          onIssueBudgetOpinion={handleIssueBudgetOpinion}
+          onToggleStateEntity={handleToggleStateEntity}
+          onEnactIrreversibleRegime={handleEnactIrreversibleRegime}
           disabled={isEvaluating || isMandateEnded || hasBlockingModal}
         />
 
@@ -2090,6 +2360,7 @@ export default function App() {
           currentShock={session.currentShock}
           sectors={current.sectors}
           minister={current.minister}
+          presidentArchetype={session.presidentArchetype}
           congress={current.congress}
           lastCabinetEvent={current.lastCabinetEvent}
           lastElectionOutcome={current.lastElectionOutcome}
@@ -2117,6 +2388,8 @@ export default function App() {
           onResolveLegislativeBill={handleResolveLegislativeBill}
           presidentTraits={current.presidentTraits}
           marketMemory={current.marketMemory}
+          unionTariff={current.unionTariff}
+          lastBankingStressNotice={current.lastBankingStressNotice}
           livePreview={livePreviewData}
         />
       </main>
@@ -2163,8 +2436,24 @@ export default function App() {
         />
       )}
 
+      {/* Etapa 6: 3-Phase Intraturn Crisis Room Modal takes top crisis priority */}
+      {current.pendingCrisisRoom && !isMandateEnded && (
+        <CrisisRoomModal
+          event={current.pendingCrisisRoom}
+          onChoose={handleAdvanceCrisisRoom}
+        />
+      )}
+
+      {/* Banking Stress & Contagion Modal (Etapa 5) */}
+      {!current.pendingCrisisRoom && current.pendingBankingStress && !isMandateEnded && (
+        <BankingStressModal
+          event={current.pendingBankingStress}
+          onResolve={handleResolveBankingStress}
+        />
+      )}
+
       {/* IMF Audit & Waiver Modal takes priority over Treasury Auction and Rating Modals so modals never overlap */}
-      {session.pendingImfAudit && !isMandateEnded && (
+      {!current.pendingCrisisRoom && !current.pendingBankingStress && session.pendingImfAudit && !isMandateEnded && (
         <ImfAuditModal
           audit={session.pendingImfAudit}
           onDecide={handleImfAuditDecision}
@@ -2234,6 +2523,7 @@ export default function App() {
           isSandboxPreview={session.gameMode === 'sandbox' && isSandboxReportOpen && !isMandateEnded}
           onClosePreview={() => setIsSandboxReportOpen(false)}
           onOpenBulletin={() => setIsBulletinOpen(true)}
+          onAcceptReelection={handleAcceptReelection}
           onRetryReport={() =>
             void fetchFinalReport(session, currentAssessment.title, currentAssessment.outcome)
           }

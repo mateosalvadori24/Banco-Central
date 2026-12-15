@@ -3,11 +3,16 @@ import {
   Activity,
   AlertTriangle,
   Banknote,
+  Check,
   Clock,
+  Copy,
+  Download,
   FlaskConical,
+  Ghost,
   Landmark,
   RefreshCw,
   ShoppingCart,
+  X,
 } from 'lucide-react';
 import {
   Area,
@@ -30,20 +35,37 @@ import {
   MATURITY_WALL_THRESHOLD_PCT,
   SWAP_TRANCHE_CATALOG,
 } from '../engine/macroEngine';
+import {
+  buildHistoryCsv,
+  decodeGhostRun,
+  encodeGhostRun,
+} from '../engine/etapa6Engine';
 import type {
+  BcraBillId,
+  BoardComplexityMode,
+  BudgetOpinionChoice,
   CepoLayers,
   CityThermometerMetrics,
   DebtSwapIndexation,
   FiscalPactType,
+  GhostRunData,
+  GoldOperationAction,
+  IrreversibleRegimeType,
   LiquidityAgreement,
   MacroSnapshot,
   Milestone,
   MilestoneCategory,
   MultilateralInstitutionId,
+  NormativaComAState,
+  PolicyDecision,
+  RoadshowSpeechTone,
   RofexContract,
+  SovereignBuybackSource,
+  StateEntityAgreementId,
 } from '../simulation/types';
 import {
   formatFx,
+  formatInteger,
   formatNumber,
   formatSignedIntDelta,
   formatUsdM,
@@ -53,6 +75,8 @@ import { CapitalMarketsPanel } from './CapitalMarketsPanel';
 import { ExternalRelationsPanel } from './ExternalRelationsPanel';
 import { FiscalCoordinationPanel } from './FiscalCoordinationPanel';
 import { MacroTooltip } from './MacroTooltip';
+import { NormativaGovernancePanel } from './NormativaGovernancePanel';
+import { QuantitativeAnalysisPanel } from './QuantitativeAnalysisPanel';
 import {
   buildInflationFanChart,
   buildMaturityHeatmap12M,
@@ -66,6 +90,7 @@ type ChartTab =
   | 'balance'
   | 'fiscal-treasury'
   | 'external-relations'
+  | 'normativa'
   | 'milestones';
 
 interface MacroChartsPanelProps {
@@ -73,6 +98,10 @@ interface MacroChartsPanelProps {
   projectedNext: MacroSnapshot;
   cityThermometer: CityThermometerMetrics;
   milestones: Milestone[];
+  policy?: PolicyDecision;
+  boardMode?: BoardComplexityMode;
+  competitiveSeed?: string | null;
+  scenarioName?: string;
   activeRofexContracts?: RofexContract[];
   hasModifiedControls?: boolean;
   treasuryAssistance?: boolean;
@@ -86,11 +115,20 @@ interface MacroChartsPanelProps {
   lastFiscalNotice?: string | null;
   lastDiplomacyNotice?: string | null;
   onNegotiateFiscalPact?: (pactType: FiscalPactType) => void;
-  onToggleChinaSwapFreeUse?: (action: 'activate' | 'renew' | 'repay') => void;
+  onToggleChinaSwapFreeUse?: (action: 'activate' | 'renew' | 'expand' | 'repay') => void;
   onToggleSmlBrazil?: () => void;
-  onExecuteInvestorRoadshow?: () => void;
+  onExecuteInvestorRoadshow?: (speechTone: RoadshowSpeechTone) => void;
   onDisburseMultilateral?: (institutionId: MultilateralInstitutionId) => void;
   onRequestProactiveImfAdvance?: () => void;
+  onExecuteSovereignBuyback?: (amountUsdM: number, source: SovereignBuybackSource) => void;
+  lastBuybackNotice?: string | null;
+  onExecuteGoldOperation?: (action: GoldOperationAction) => void;
+  lastGoldNotice?: string | null;
+  onUpdateNormativaComA?: (next: NormativaComAState) => void;
+  onProposeBill?: (billId: BcraBillId) => void;
+  onIssueBudgetOpinion?: (choice: BudgetOpinionChoice) => void;
+  onToggleStateEntity?: (entityId: StateEntityAgreementId) => void;
+  onEnactIrreversibleRegime?: (regime: Exclude<IrreversibleRegimeType, 'none'>) => void;
   disabled?: boolean;
 }
 
@@ -106,6 +144,10 @@ interface ChartPoint extends Partial<MacroSnapshot> {
   ghostFxGap?: number;
   ghostActivity?: number;
   ghostCredibility?: number;
+  ghostRunInflation?: number;
+  ghostRunReserves?: number;
+  ghostRunFxGap?: number;
+  ghostRunActivity?: number;
   fanOuterBand?: [number, number];
   fanInnerBand?: [number, number];
   fanUpper?: number;
@@ -148,6 +190,11 @@ const CHART_TABS: Array<{ id: ChartTab; label: string; subtitle: string }> = [
     id: 'external-relations',
     label: 'Externas',
     subtitle: 'Relaciones Externas: Swap PBOC China, SML Brasil, Roadshow Wall Street/Londres, FMI y Multilaterales',
+  },
+  {
+    id: 'normativa',
+    label: 'Normativa',
+    subtitle: 'Poder Normativo BCRA (Comunicaciones "A"), Leyes en el Congreso, Dictamen Presupuestario, Entes y Regímenes Irreversibles',
   },
   {
     id: 'milestones',
@@ -283,6 +330,10 @@ export function MacroChartsPanel({
   projectedNext,
   cityThermometer,
   milestones,
+  policy,
+  boardMode = 'full',
+  competitiveSeed = null,
+  scenarioName = 'BCRA',
   activeRofexContracts = [],
   hasModifiedControls = false,
   treasuryAssistance = false,
@@ -301,12 +352,25 @@ export function MacroChartsPanel({
   onExecuteInvestorRoadshow,
   onDisburseMultilateral,
   onRequestProactiveImfAdvance,
+  onExecuteSovereignBuyback,
+  lastBuybackNotice = null,
+  onExecuteGoldOperation,
+  lastGoldNotice = null,
+  onUpdateNormativaComA,
+  onProposeBill,
+  onIssueBudgetOpinion,
+  onToggleStateEntity,
+  onEnactIrreversibleRegime,
   disabled = false,
 }: MacroChartsPanelProps) {
   const [activeTab, setActiveTab] = useState<ChartTab>('inflation-rate');
   const [selectedMilestoneId, setSelectedMilestoneId] = useState<string | null>(null);
   const [swapIndexation, setSwapIndexation] = useState<DebtSwapIndexation>('cer');
   const [selectedHeatmapMonth, setSelectedHeatmapMonth] = useState<number>(1);
+  const [ghostRunInput, setGhostRunInput] = useState('');
+  const [activeGhostRun, setActiveGhostRun] = useState<GhostRunData | null>(null);
+  const [ghostFeedback, setGhostFeedback] = useState<string | null>(null);
+  const [copiedGhost, setCopiedGhost] = useState(false);
 
   const activeTabMeta = CHART_TABS.find((t) => t.id === activeTab)!;
   const recentRows = [...history].reverse().slice(0, 10);
@@ -318,6 +382,47 @@ export function MacroChartsPanel({
   const selectedMilestone =
     milestones.find((m) => m.id === selectedMilestoneId) ??
     (milestones.length > 0 ? milestones[milestones.length - 1] : null);
+
+  const handleCopyGhostRun = () => {
+    const code = encodeGhostRun(history, {
+      label: `${scenarioName} (M${latestSnapshot?.month ?? 1})`,
+      seed: competitiveSeed,
+      scenarioId: latestSnapshot?.scenarioId ?? 'custom',
+    });
+    setGhostRunInput(code);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(code).catch(() => {});
+    }
+    setCopiedGhost(true);
+    setGhostFeedback('Código Ghost Run generado y listo para compartir o cargar.');
+    setTimeout(() => setCopiedGhost(false), 2200);
+  };
+
+  const handleLoadGhostRun = () => {
+    const decoded = decodeGhostRun(ghostRunInput);
+    if (!decoded) {
+      setGhostFeedback('Código Ghost inválido. Pegá un código que comience con GHOST1:');
+      return;
+    }
+    setActiveGhostRun(decoded);
+    setGhostFeedback(
+      `Ghost Run activo: "${decoded.label}" (${decoded.points.length} meses comparados).`
+    );
+  };
+
+  const handleDownloadCsv = () => {
+    const csv = buildHistoryCsv(history);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `bcra-simulator-m${latestSnapshot?.month ?? 1}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setGhostFeedback('Serie histórica exportada en CSV.');
+  };
 
   // Build 4-month inflation uncertainty fan chart (visual-only, zero impact on macroEngine formulas)
   const inflationFan = buildInflationFanChart(latestSnapshot, projectedNext, {
@@ -353,12 +458,26 @@ export function MacroChartsPanel({
             borderClass: 'border-amber-500/30 bg-amber-950/15',
           };
 
+  const ghostPointByMonth = new Map(
+    (activeGhostRun?.points ?? []).map((pt) => [pt.month, pt])
+  );
+
   // Build chart data with a seamless dashed bridge from the latest actual point to the live ghost projection
   const chartData: ChartPoint[] = history.map((snap, idx) => {
     const isLastActual = idx === history.length - 1;
-    if (!isLastActual) return snap;
+    const gPt = ghostPointByMonth.get(snap.month);
+    const ghostRunFields = gPt
+      ? {
+          ghostRunInflation: gPt.monthlyInflation,
+          ghostRunReserves: gPt.netReservesUsdM,
+          ghostRunFxGap: gPt.fxGap,
+          ghostRunActivity: gPt.activityIndex,
+        }
+      : {};
+    if (!isLastActual) return { ...snap, ...ghostRunFields };
     return {
       ...snap,
+      ...ghostRunFields,
       ghostInflation: snap.monthlyInflation,
       ghostRem: snap.remInflation3m,
       ghostTem: snap.policyRateTem,
@@ -384,9 +503,12 @@ export function MacroChartsPanel({
   // Build dedicated IPC / Tasa series including the 4-month shaded uncertainty cone
   const inflationFanChartData: ChartPoint[] = history.map((snap, idx) => {
     const isLastActual = idx === history.length - 1;
-    if (!isLastActual) return snap;
+    const gPt = ghostPointByMonth.get(snap.month);
+    const ghostRunFields = gPt ? { ghostRunInflation: gPt.monthlyInflation } : {};
+    if (!isLastActual) return { ...snap, ...ghostRunFields };
     return {
       ...snap,
+      ...ghostRunFields,
       ghostInflation: snap.monthlyInflation,
       ghostRem: snap.remInflation3m,
       ghostTem: snap.policyRateTem,
@@ -528,6 +650,77 @@ export function MacroChartsPanel({
         </div>
       </div>
 
+      {/* Etapa 6: Ghost Run Comparador & Exportación CSV */}
+      <div
+        data-testid="ghost-run-bar"
+        className="px-4 py-1.5 bg-[#0B1019] border-b border-[#1A2230] flex flex-wrap items-center justify-between gap-2 text-[11px]"
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Ghost className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+          <span className="font-mono text-[10px] uppercase text-violet-300 font-semibold">
+            Ghost Run
+          </span>
+          <input
+            type="text"
+            value={ghostRunInput}
+            onChange={(e) => setGhostRunInput(e.target.value)}
+            placeholder="Pegar código GHOST1:..."
+            aria-label="Código Ghost Run para comparar"
+            data-testid="ghost-run-input"
+            className="w-40 sm:w-52 px-2 py-0.5 rounded bg-[#111827] border border-slate-700 text-[10px] font-mono text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
+          />
+          <button
+            type="button"
+            data-testid="btn-load-ghost"
+            onClick={handleLoadGhostRun}
+            className="px-2 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold cursor-pointer"
+          >
+            Comparar
+          </button>
+          {activeGhostRun && (
+            <button
+              type="button"
+              data-testid="btn-clear-ghost"
+              onClick={() => {
+                setActiveGhostRun(null);
+                setGhostFeedback('Superposición Ghost Run desactivada.');
+              }}
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] cursor-pointer"
+            >
+              <X className="w-3 h-3" /> Quitar
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="btn-copy-ghost"
+            onClick={handleCopyGhostRun}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10px] font-medium cursor-pointer"
+          >
+            {copiedGhost ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            <span>{copiedGhost ? 'Copiado' : 'Copiar Ghost'}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="btn-export-csv"
+            onClick={handleDownloadCsv}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold cursor-pointer"
+          >
+            <Download className="w-3 h-3" />
+            <span>Exportar CSV</span>
+          </button>
+        </div>
+        {ghostFeedback && (
+          <div
+            data-testid="ghost-run-feedback"
+            className="w-full text-[10px] font-mono text-violet-300"
+          >
+            {ghostFeedback}
+          </div>
+        )}
+      </div>
+
       {/* Chart Area */}
       <div
         id={`panel-${activeTab}`}
@@ -618,7 +811,9 @@ export function MacroChartsPanel({
           <FiscalCoordinationPanel
             current={latestSnapshot}
             onNegotiatePact={(pactType) => onNegotiateFiscalPact?.(pactType)}
+            onExecuteSovereignBuyback={onExecuteSovereignBuyback}
             lastFiscalNotice={lastFiscalNotice}
+            lastBuybackNotice={lastBuybackNotice}
             disabled={disabled}
           />
         ) : activeTab === 'external-relations' ? (
@@ -629,11 +824,22 @@ export function MacroChartsPanel({
             lastDiplomacyNotice={lastDiplomacyNotice}
             onToggleChinaSwapFreeUse={(action) => onToggleChinaSwapFreeUse?.(action)}
             onToggleSmlBrazil={() => onToggleSmlBrazil?.()}
-            onExecuteInvestorRoadshow={() => onExecuteInvestorRoadshow?.()}
+            onExecuteInvestorRoadshow={(tone) => onExecuteInvestorRoadshow?.(tone)}
             onDisburseMultilateral={(instId) => onDisburseMultilateral?.(instId)}
             onRequestProactiveImfAdvance={() => onRequestProactiveImfAdvance?.()}
             onOpenSwapModal={onOpenSwapModal}
             disabled={disabled}
+          />
+        ) : activeTab === 'normativa' ? (
+          <NormativaGovernancePanel
+            current={latestSnapshot}
+            boardMode={boardMode}
+            disabled={disabled}
+            onUpdateNormativaComA={(next) => onUpdateNormativaComA?.(next)}
+            onProposeBill={(billId) => onProposeBill?.(billId)}
+            onIssueBudgetOpinion={(choice) => onIssueBudgetOpinion?.(choice)}
+            onToggleStateEntity={(entityId) => onToggleStateEntity?.(entityId)}
+            onEnactIrreversibleRegime={(regime) => onEnactIrreversibleRegime?.(regime)}
           />
         ) : activeTab === 'balance' ? (
           <div
@@ -769,13 +975,16 @@ export function MacroChartsPanel({
                       </div>
                     </div>
                     <div className="p-2 rounded bg-[#131A27] border border-[#1E2738]">
-                      <div className="text-[10px] text-slate-400 font-sans">BOPREAL + ROFEX + Swaps</div>
+                      <div className="text-[10px] text-slate-400 font-sans">Futuros + BOPREAL + Swaps</div>
                       <div className="mt-0.5 font-semibold text-red-300">
                         -{formatUsdM(
                           realSolvency.boprealLiabilityUsdM +
                             realSolvency.futuresExposureUsdM +
                             realSolvency.activeSwapsUsdM
                         )}
+                      </div>
+                      <div className="text-[9.5px] text-slate-400 mt-0.5 leading-tight">
+                        ROFEX {formatInteger(realSolvency.openRofexNotionalUsdM)}M · BOPREAL {formatInteger(realSolvency.boprealLiabilityUsdM)}M
                       </div>
                     </div>
                   </div>
@@ -790,6 +999,28 @@ export function MacroChartsPanel({
                           }
                         >
                           {formatUsdM(realSolvency.realNetWorthUsdM)}
+                        </strong>
+                      </span>
+                      <span className="text-slate-500">·</span>
+                      <span
+                        data-testid="balance-solvency-impact"
+                        className={
+                          realSolvency.solvencyRatioPct >= 65
+                            ? 'text-emerald-400'
+                            : realSolvency.solvencyRatioPct < 22
+                              ? 'text-red-300'
+                              : 'text-slate-300'
+                        }
+                      >
+                        Impacto Rating/Cred.:{' '}
+                        <strong>
+                          {realSolvency.solvencyRatioPct >= 65
+                            ? '+1 Cred./mes · Mejora Rating'
+                            : realSolvency.solvencyRatioPct < 15
+                              ? '-1 Cred./mes · Deteriora Rating'
+                              : realSolvency.solvencyRatioPct < 22
+                                ? 'Presión negativa en Rating'
+                                : 'Estable'}
                         </strong>
                       </span>
                       <span className="text-slate-500">·</span>
@@ -1094,6 +1325,119 @@ export function MacroChartsPanel({
                 )}
               </div>
             )}
+
+            {/* Gold Operations Panel (Etapa 5: Colocación Internacional / Repo de Oro BCRA) */}
+            {onExecuteGoldOperation && (() => {
+              const gold = latestSnapshot.goldOperations;
+              const totalGold = gold?.totalGoldUsdM ?? 4500;
+              const abroadGold = gold?.goldAbroadUsdM ?? 0;
+              const pledgedGold = gold?.goldPledgedRepoUsdM ?? 0;
+              const domesticGold = Math.max(0, totalGold - abroadGold);
+              const unpledgedTotalGold = Math.max(0, totalGold - pledgedGold);
+              const goldYieldMonthly = gold?.monthlyYieldUsdM ?? 0;
+              const repoCarryMonthly = Math.round((gold?.activeGoldRepoLoanUsdM ?? 0) * 0.0085);
+              const goldNotice = lastGoldNotice ?? gold?.lastNotice ?? null;
+
+              return (
+                <div
+                  data-testid="gold-operations-panel"
+                  className="p-3 rounded-md bg-[#0E131D] border border-amber-500/40 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Landmark className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-slate-100">
+                        Operaciones con Reservas de Oro del BCRA (BIS / Londres)
+                      </span>
+                    </div>
+                    <span className="text-[10.5px] font-mono tabular-nums text-amber-300">
+                      Stock Oro: USD {totalGold.toLocaleString('es-AR')}M
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px] font-mono tabular-nums">
+                    <div className="px-2 py-1.5 rounded bg-[#131A27] border border-[#222B3B]">
+                      <div className="text-[9.5px] font-sans text-slate-400">En Bóveda Local</div>
+                      <div className="text-slate-100 font-semibold">
+                        USD {domesticGold.toLocaleString('es-AR')}M
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#131A27] border border-[#222B3B]">
+                      <div className="text-[9.5px] font-sans text-slate-400">En BIS / Londres</div>
+                      <div className="text-amber-300 font-semibold">
+                        USD {abroadGold.toLocaleString('es-AR')}M
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#131A27] border border-[#222B3B]">
+                      <div className="text-[9.5px] font-sans text-slate-400">Prendado en Repo</div>
+                      <div className="text-sky-300 font-semibold">
+                        USD {pledgedGold.toLocaleString('es-AR')}M
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#131A27] border border-[#222B3B]">
+                      <div className="text-[9.5px] font-sans text-slate-400">Flujo Mensual</div>
+                      <div
+                        className={`font-semibold ${
+                          goldYieldMonthly - repoCarryMonthly >= 0 ? 'text-emerald-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {goldYieldMonthly - repoCarryMonthly >= 0 ? '+' : '-'}USD{' '}
+                        {Math.abs(goldYieldMonthly - repoCarryMonthly).toFixed(1)}M
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10.5px] text-slate-400 leading-snug max-w-md">
+                      Colocar lingotes en el BIS rinde tasa internacional o habilita liquidez inmediata vía Repo, pero puede filtrar titulares en El Atril y elevar la tensión política.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={disabled || domesticGold < 1000}
+                        data-testid="btn-gold-bis"
+                        onClick={() => onExecuteGoldOperation('send-bis-yield')}
+                        className="px-2.5 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/60 text-amber-200 disabled:opacity-45 text-[11px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        Enviar USD 1.000M al BIS
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled || unpledgedTotalGold < 1000}
+                        data-testid="btn-gold-repo"
+                        onClick={() => onExecuteGoldOperation('gold-repo-usd')}
+                        className="px-2.5 py-1.5 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 disabled:bg-slate-800 disabled:text-slate-500 text-[11px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        Repo Oro (+USD 850M)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled || (abroadGold <= 0 && pledgedGold <= 0)}
+                        data-testid="btn-gold-repatriate"
+                        onClick={() => onExecuteGoldOperation('repatriate-gold')}
+                        className="px-2.5 py-1.5 rounded bg-[#171F2E] hover:bg-[#222D42] border border-[#2D384D] text-slate-200 disabled:opacity-45 text-[11px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        Repatriar Oro
+                      </button>
+                    </div>
+                  </div>
+
+                  {goldNotice && (
+                    <p
+                      data-testid="gold-operations-notice"
+                      className="text-[11px] text-amber-200 leading-snug pt-1.5 border-t border-[#1E2636]"
+                    >
+                      {goldNotice}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Etapa 6: Análisis Cuantitativo Avanzado (Base Monetaria, Curva de Rendimientos y Stress Test) */}
+            {policy && (
+              <QuantitativeAnalysisPanel current={latestSnapshot} policy={policy} />
+            )}
           </div>
         ) : activeTab === 'milestones' ? (
           <div
@@ -1305,7 +1649,7 @@ export function MacroChartsPanel({
                     axisLine={false}
                     tickLine={false}
                     unit="%"
-                    domain={[0, 200]}
+                    domain={[0, (dataMax: number) => Math.max(200, Math.ceil((dataMax + 20) / 50) * 50)]}
                   />
                   <Tooltip content={<TerminalTooltip />} />
                   <ReferenceLine
@@ -1443,6 +1787,19 @@ export function MacroChartsPanel({
                     strokeDasharray="2 3"
                     dot={false}
                   />
+                  {activeGhostRun && (
+                    <Line
+                      yAxisId="left"
+                      type="monotone"
+                      dataKey="ghostRunInflation"
+                      name={`Ghost IPC (${activeGhostRun.label})`}
+                      stroke="#A78BFA"
+                      strokeWidth={2}
+                      strokeDasharray="3 3"
+                      isAnimationActive={false}
+                      dot={false}
+                    />
+                  )}
                 </ComposedChart>
             ) : activeTab === 'reserves-gap' ? (
               <ComposedChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
@@ -1517,6 +1874,32 @@ export function MacroChartsPanel({
                   isAnimationActive={false}
                   dot={{ r: 4, fill: '#0B0E14', stroke: '#FBBF24', strokeWidth: 2 }}
                 />
+                {activeGhostRun && (
+                  <>
+                    <Line
+                      yAxisId="left"
+                      type="monotone"
+                      dataKey="ghostRunReserves"
+                      name={`Ghost Reservas (${activeGhostRun.label})`}
+                      stroke="#A78BFA"
+                      strokeWidth={2}
+                      strokeDasharray="3 3"
+                      isAnimationActive={false}
+                      dot={false}
+                    />
+                    <Line
+                      yAxisId="right"
+                      type="monotone"
+                      dataKey="ghostRunFxGap"
+                      name={`Ghost Brecha (${activeGhostRun.label})`}
+                      stroke="#E879F9"
+                      strokeWidth={1.5}
+                      strokeDasharray="2 3"
+                      isAnimationActive={false}
+                      dot={false}
+                    />
+                  </>
+                )}
               </ComposedChart>
             ) : (
               <ComposedChart data={chartData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
@@ -1593,6 +1976,19 @@ export function MacroChartsPanel({
                   isAnimationActive={false}
                   dot={{ r: 4, fill: '#0B0E14', stroke: '#34D399', strokeWidth: 2 }}
                 />
+                {activeGhostRun && (
+                  <Line
+                    yAxisId="left"
+                    type="monotone"
+                    dataKey="ghostRunActivity"
+                    name={`Ghost Actividad (${activeGhostRun.label})`}
+                    stroke="#A78BFA"
+                    strokeWidth={2}
+                    strokeDasharray="3 3"
+                    isAnimationActive={false}
+                    dot={false}
+                  />
+                )}
               </ComposedChart>
             )}
           </ResponsiveContainer>

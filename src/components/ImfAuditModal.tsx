@@ -1,14 +1,23 @@
+import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Globe2, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
-import type { ImfAuditChoice, ImfAuditEvent } from '../simulation/types';
+import { IMF_CORRECTIVE_MEASURE_SPECS } from '../engine/macroEngine';
+import type { ImfAuditChoice, ImfAuditEvent, ImfCorrectiveMeasure } from '../simulation/types';
 import { formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
 
 interface ImfAuditModalProps {
   audit: ImfAuditEvent;
-  onDecide: (choice: ImfAuditChoice) => void;
+  onDecide: (choice: ImfAuditChoice, correctiveMeasure?: ImfCorrectiveMeasure) => void;
 }
 
+const CORRECTIVE_MEASURE_ORDER: ImfCorrectiveMeasure[] = [
+  'accelerate-crawling',
+  'raise-encajes',
+  'cap-futures',
+];
+
 export function ImfAuditModal({ audit, onDecide }: ImfAuditModalProps) {
+  const [selectedMeasure, setSelectedMeasure] = useState<ImfCorrectiveMeasure>('raise-encajes');
   const waiversRemaining = Math.max(0, audit.maxWaivers - audit.waiversUsed);
   const canRequestWaiver = waiversRemaining > 0;
   const advanceUsdM =
@@ -152,13 +161,43 @@ export function ImfAuditModal({ audit, onDecide }: ImfAuditModalProps) {
                     • -6 Credibilidad ({waiversRemaining} restante{waiversRemaining === 1 ? '' : 's'})
                   </li>
                 </ul>
+
+                {/* Concrete 2-Turn Corrective Measure Commitment */}
+                <div className="mt-3 space-y-1">
+                  <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wide">
+                    Compromiso correctivo ({correctiveMonths} turnos)
+                  </div>
+                  <div className="space-y-1">
+                    {CORRECTIVE_MEASURE_ORDER.map((measureId) => {
+                      const spec = IMF_CORRECTIVE_MEASURE_SPECS[measureId];
+                      const active = selectedMeasure === measureId;
+                      return (
+                        <button
+                          key={measureId}
+                          type="button"
+                          disabled={!canRequestWaiver}
+                          data-testid={`imf-corrective-${measureId}`}
+                          aria-pressed={active}
+                          onClick={() => setSelectedMeasure(measureId)}
+                          className={`w-full text-left px-2 py-1 rounded text-[10.5px] font-mono border transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                            active
+                              ? 'bg-amber-950/50 border-amber-400 text-amber-200 font-semibold'
+                              : 'bg-[#090D14] border-[#1F293B] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {spec.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <button
                 type="button"
                 disabled={!canRequestWaiver}
                 data-testid="imf-btn-waiver"
-                onClick={() => onDecide('request-waiver')}
+                onClick={() => onDecide('request-waiver', selectedMeasure)}
                 className="mt-4 w-full px-3 py-2 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-colors cursor-pointer"
               >
                 {canRequestWaiver

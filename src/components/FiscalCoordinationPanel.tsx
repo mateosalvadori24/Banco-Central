@@ -1,13 +1,16 @@
-import { CheckCircle2, FileCheck2, Handshake, Landmark, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
+import { CheckCircle2, FileCheck2, Handshake, Landmark, ShieldAlert, TrendingDown } from 'lucide-react';
 import { FISCAL_PACT_CATALOG } from '../engine/macroEngine';
-import type { FiscalPactType, MacroSnapshot } from '../simulation/types';
+import type { FiscalPactType, MacroSnapshot, SovereignBuybackSource } from '../simulation/types';
 import { formatNumber } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
 
 interface FiscalCoordinationPanelProps {
   current: MacroSnapshot;
   onNegotiatePact: (pactType: FiscalPactType) => void;
+  onExecuteSovereignBuyback?: (amountUsdM: number, source: SovereignBuybackSource) => void;
   lastFiscalNotice: string | null;
+  lastBuybackNotice?: string | null;
   disabled?: boolean;
 }
 
@@ -20,7 +23,9 @@ const PACT_ORDER: FiscalPactType[] = [
 export function FiscalCoordinationPanel({
   current,
   onNegotiatePact,
+  onExecuteSovereignBuyback,
   lastFiscalNotice,
+  lastBuybackNotice = null,
   disabled = false,
 }: FiscalCoordinationPanelProps) {
   const treasuryAccountTrn = current.treasuryAccountBalanceTrn ?? 1.4;
@@ -31,9 +36,29 @@ export function FiscalCoordinationPanel({
   const letrasUsdM = current.letrasIntransferiblesUsdM ?? 24000;
   const inPrimarySurplus = current.treasuryDeficitTrn <= 0;
   const fiscalAbsB = Math.abs(current.treasuryDeficitTrn);
+  const interestCostTrn = current.treasuryInterestCostTrn ?? 0;
+  const financialBalanceTrn =
+    current.treasuryFinancialBalanceTrn ?? Number((current.treasuryDeficitTrn + interestCostTrn).toFixed(2));
+  const inFinancialSurplus = financialBalanceTrn <= 0;
+  const financialAbsB = Math.abs(financialBalanceTrn);
   const fiscalStreak = current.fiscalDisciplineStreak ?? 0;
   const treasuryFxBufferUsdM = current.treasuryFxBufferUsdM ?? 0;
   const lastSurplusAlloc = current.lastTreasurySurplusAllocation ?? null;
+  const debtMicro = current.debtMicrostructure;
+  const [buybackSource, setBuybackSource] = useState<SovereignBuybackSource>(() =>
+    treasuryFxBufferUsdM < 300 && current.netReservesUsdM >= 500 ? 'reserves' : 'treasury-surplus'
+  );
+  const effectiveSource: SovereignBuybackSource = buybackSource;
+  const bondParity = Math.max(
+    22,
+    Math.min(95, Math.round(current.capitalMarkets?.al30dParityUsd ?? 52))
+  );
+  const countryRiskBps = Math.round(current.capitalMarkets?.countryRiskBps ?? 1200);
+  const availableBuybackUsdM =
+    effectiveSource === 'treasury-surplus'
+      ? Math.max(0, Math.round(treasuryFxBufferUsdM))
+      : Math.max(0, Math.round(current.netReservesUsdM - 200));
+  const buybackNotice = lastBuybackNotice ?? debtMicro?.lastBuybackNotice ?? null;
 
   return (
     <div data-testid="fiscal-coordination-panel" className="space-y-4">
@@ -75,7 +100,7 @@ export function FiscalCoordinationPanel({
 
         <div className="p-3 rounded-md bg-[#0E131D] border border-[#1E2636]">
           <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-400 font-sans">
-            <span>Resultado Fiscal Primario</span>
+            <span>Balance Fiscal (Primario / Financiero)</span>
             <MacroTooltip tooltipKey="treasurySurplusDynamics" preferredPlacement="bottom" showIcon>
               <span className="sr-only">Información sobre Dinámica de Superávit Fiscal</span>
             </MacroTooltip>
@@ -87,8 +112,19 @@ export function FiscalCoordinationPanel({
             }`}
           >
             {inPrimarySurplus
-              ? `Superávit +$${formatNumber(fiscalAbsB, 2)} B/mes`
-              : `Déficit -$${formatNumber(fiscalAbsB, 2)} B/mes`}
+              ? `Prim. +$${formatNumber(fiscalAbsB, 2)} B/mes`
+              : `Prim. -$${formatNumber(fiscalAbsB, 2)} B/mes`}
+          </div>
+          <div
+            data-testid="treasury-financial-balance"
+            className={`text-[10.5px] mt-0.5 ${
+              inFinancialSurplus ? 'text-emerald-300' : 'text-amber-300/90'
+            }`}
+          >
+            {inFinancialSurplus
+              ? `Financiero: Superávit +$${formatNumber(financialAbsB, 2)} B`
+              : `Financiero: Déficit -$${formatNumber(financialAbsB, 2)} B`}
+            {interestCostTrn > 0 ? ` (Int. $${formatNumber(interestCostTrn, 2)} B)` : ''}
           </div>
           <div className="text-[10px] text-slate-400 font-sans mt-1 flex items-center justify-between gap-2">
             <span>
@@ -133,7 +169,7 @@ export function FiscalCoordinationPanel({
         </div>
       </div>
 
-      {/* Primary Surplus Allocation Strip */}
+      {/* Primary & Financial Surplus Allocation Strip */}
       {(inPrimarySurplus || lastSurplusAlloc) && (
         <div
           data-testid="treasury-surplus-allocation-card"
@@ -141,7 +177,7 @@ export function FiscalCoordinationPanel({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-emerald-300">
-              Destino del Superávit Primario del Tesoro
+              Destino del Superávit del Tesoro (Libre · Sin Topes)
             </span>
             {lastSurplusAlloc && (
               <span className="font-mono tabular-nums text-[11px] text-emerald-300">
@@ -151,11 +187,11 @@ export function FiscalCoordinationPanel({
           </div>
           {lastSurplusAlloc ? (
             <p className="text-[11px] text-slate-300 leading-relaxed font-mono tabular-nums">
-              Recompra Letras Intransferibles: USD {lastSurplusAlloc.letrasBuybackUsdM.toLocaleString('es-AR')}M · Compra USD vencimientos deuda: +USD {lastSurplusAlloc.fxBufferUsdM.toLocaleString('es-AR')}M
+              Cta. Cte. BCRA: +${formatNumber(lastSurplusAlloc.treasuryAccountDepositTrn ?? 0, 2)} B · Recompra Letras: USD {lastSurplusAlloc.letrasBuybackUsdM.toLocaleString('es-AR')}M · Compra USD vencimientos: +USD {lastSurplusAlloc.fxBufferUsdM.toLocaleString('es-AR')}M
             </p>
           ) : (
             <p className="text-[11px] text-slate-300 leading-relaxed">
-              Al sostener emisión cero y disciplina fiscal (≥2 turnos con perfil ortodoxo/reformista), el Tesoro destina su superávit a recomprar Letras Intransferibles y acumular divisas para deuda externa.
+              Al sostener emisión cero y coordinación con perfil ortodoxo o reformista, el Tesoro consolida superávit primario y financiero sin techo, acumulando saldo en su Cuenta Corriente en el BCRA, recomprando Letras Intransferibles y comprando divisas para vencimientos.
             </p>
           )}
         </div>
@@ -279,6 +315,112 @@ export function FiscalCoordinationPanel({
           );
         })}
       </div>
+
+      {/* Sovereign Bond Buyback below par (Etapa 5: Microestructura de Deuda) */}
+      {onExecuteSovereignBuyback && (
+        <div
+          data-testid="sovereign-buyback-panel"
+          className="p-3.5 rounded-md bg-[#0E131D] border border-sky-500/35 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <TrendingDown className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+              <h4 className="text-xs font-semibold text-slate-100">
+                Recompra de Bonos Soberanos bajo la Par (AL30D / GD30)
+              </h4>
+            </div>
+            <span className="font-mono tabular-nums text-[11px] text-sky-300">
+              Paridad {bondParity}% · Riesgo País {countryRiskBps} bps
+            </span>
+          </div>
+
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            Usa superávit cambiario del Tesoro o reservas netas para retirar deuda soberana con descuento, comprimir el EMBI y reducir vencimientos futuros en dólares.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10.5px] font-mono tabular-nums">
+            <button
+              type="button"
+              disabled={disabled}
+              data-testid="btn-buyback-source-treasury"
+              aria-pressed={effectiveSource === 'treasury-surplus'}
+              onClick={() => setBuybackSource('treasury-surplus')}
+              className={`px-2.5 py-2 rounded border text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                effectiveSource === 'treasury-surplus'
+                  ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-200'
+                  : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className="font-sans font-semibold text-[11px]">Superávit Tesoro · Colchón USD</div>
+              <div className="mt-0.5 text-[10px]">
+                Disponible: USD {Math.round(treasuryFxBufferUsdM).toLocaleString('es-AR')}M (sin tocar reservas BCRA)
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              data-testid="btn-buyback-source-reserves"
+              aria-pressed={effectiveSource === 'reserves'}
+              onClick={() => setBuybackSource('reserves')}
+              className={`px-2.5 py-2 rounded border text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                effectiveSource === 'reserves'
+                  ? 'bg-sky-500/15 border-sky-500/70 text-sky-200'
+                  : 'bg-[#131A27] border-[#263247] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className="font-sans font-semibold text-[11px]">Reservas Netas BCRA</div>
+              <div className="mt-0.5 text-[10px]">
+                Margen operable: USD {Math.max(0, Math.round(current.netReservesUsdM - 200)).toLocaleString('es-AR')}M
+              </div>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1A2230]">
+            <div className="text-[10.5px] font-mono tabular-nums text-slate-400">
+              Nominal rescatado:{' '}
+              <strong className="text-emerald-300">
+                USD {(debtMicro?.sovereignFaceValueRetiredUsdM ?? 0).toLocaleString('es-AR')}M
+              </strong>
+              {' · '}
+              Efectivo aplicado:{' '}
+              <strong className="text-sky-300">
+                USD {(debtMicro?.sovereignBuybackTotalUsdM ?? 0).toLocaleString('es-AR')}M
+              </strong>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={disabled || availableBuybackUsdM < 300}
+                data-testid="btn-buyback-300"
+                onClick={() => onExecuteSovereignBuyback(300, effectiveSource)}
+                className="px-3 py-1.5 rounded bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+              >
+                Recomprar USD 300M
+              </button>
+              <button
+                type="button"
+                disabled={disabled || availableBuybackUsdM < 600}
+                data-testid="btn-buyback-600"
+                onClick={() => onExecuteSovereignBuyback(600, effectiveSource)}
+                className="px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+              >
+                Recomprar USD 600M
+              </button>
+            </div>
+          </div>
+
+          {buybackNotice && (
+            <p
+              data-testid="sovereign-buyback-notice"
+              className="text-[11px] text-sky-200 leading-snug pt-1.5 border-t border-[#1E2636]"
+            >
+              {buybackNotice}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

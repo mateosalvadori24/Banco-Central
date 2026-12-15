@@ -3,6 +3,7 @@ import {
   Anchor,
   ArrowRight,
   Check,
+  Copy,
   Dices,
   FileText,
   FlaskConical,
@@ -85,6 +86,8 @@ function getOutcomeBadge(outcome: MandateHistoryRecord['outcome']): {
       return { label: 'Hiperinflación', colorClass: 'text-red-400' };
     case 'gameover-default':
       return { label: 'Default', colorClass: 'text-red-400' };
+    case 'gameover-sovereign-default':
+      return { label: 'Default Soberano', colorClass: 'text-red-400' };
     case 'gameover-dismissed':
       return { label: 'Remoción', colorClass: 'text-red-400' };
   }
@@ -209,7 +212,22 @@ export function ScenarioSelector({
     })
   );
 
+  const [copiedSeed, setCopiedSeed] = useState(false);
   const normalizedSeed = normalizeSeedCode(competitiveSeed);
+
+  const handleCopyCompetitiveSeed = async () => {
+    if (!normalizedSeed) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(normalizedSeed);
+      }
+      setCopiedSeed(true);
+      window.setTimeout(() => setCopiedSeed(false), 2000);
+    } catch {
+      setCopiedSeed(true);
+      window.setTimeout(() => setCopiedSeed(false), 2000);
+    }
+  };
 
   const handleSelectDifficulty = (difficultyId: ScenarioDifficultyId) => {
     setSelectedDifficulty(difficultyId);
@@ -711,29 +729,34 @@ export function ScenarioSelector({
                     <span className="text-[11px] font-mono text-slate-400">Oficial BCRA</span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['inflation-targeting', 'monetary-aggregates', 'fx-bands'] as NominalAnchorRegime[]).map(
-                      (regimeKey) => {
-                        const anchorMeta = NOMINAL_ANCHOR_META[regimeKey];
-                        const active = selectedAnchor === regimeKey;
-                        return (
-                          <button
-                            key={regimeKey}
-                            type="button"
-                            data-testid={`start-anchor-${regimeKey}`}
-                            aria-pressed={active}
-                            onClick={() => setSelectedAnchor(regimeKey)}
-                            className={`px-2 py-1.5 rounded-md border text-center text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                              active
-                                ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
-                                : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059]'
-                            }`}
-                          >
-                            {anchorMeta.shortLabel}
-                          </button>
-                        );
-                      }
-                    )}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        'inflation-targeting',
+                        'monetary-aggregates',
+                        'fx-bands',
+                        'regional-basket',
+                      ] as NominalAnchorRegime[]
+                    ).map((regimeKey) => {
+                      const anchorMeta = NOMINAL_ANCHOR_META[regimeKey];
+                      const active = selectedAnchor === regimeKey;
+                      return (
+                        <button
+                          key={regimeKey}
+                          type="button"
+                          data-testid={`start-anchor-${regimeKey}`}
+                          aria-pressed={active}
+                          onClick={() => setSelectedAnchor(regimeKey)}
+                          className={`px-2 py-1.5 rounded-md border text-center text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
+                              : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059]'
+                          }`}
+                        >
+                          {anchorMeta.shortLabel}
+                        </button>
+                      );
+                    })}
                   </div>
                   <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
                     <span className="text-slate-200 font-medium">
@@ -849,6 +872,23 @@ export function ScenarioSelector({
                       <Dices className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>Generar</span>
                     </button>
+                    {normalizedSeed && (
+                      <button
+                        type="button"
+                        data-testid="copy-seed-btn"
+                        onClick={handleCopyCompetitiveSeed}
+                        aria-label="Copiar código Seed para compartir"
+                        title="Copiar código Seed al portapapeles"
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-emerald-950/40 hover:bg-emerald-900/55 border border-emerald-500/45 text-emerald-200 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {copiedSeed ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>{copiedSeed ? 'Copiado' : 'Copiar'}</span>
+                      </button>
+                    )}
                     {competitiveSeed && (
                       <button
                         type="button"
@@ -1411,7 +1451,7 @@ export function ScenarioSelector({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-1.5">
                     {REAL_MINISTER_LIST.map((m) => {
                       const active = activeEffectiveMinisterId === m.id;
                       const partySpec = POLITICAL_PARTY_CATALOG[m.partyAffiliation];

@@ -88,13 +88,13 @@ export type MacroTooltipKey =
 
 export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
   policyRate: {
-    title: 'Tasa de Política Monetaria (TNA / TEM)',
+    title: 'Corredor de Tasas de Política Monetaria (hasta 1.000% TNA)',
     definition:
-      'Es el rendimiento de referencia que fija el BCRA para todo el sistema financiero. La TEM muestra el rendimiento efectivo mensual comparable directamente con la inflación.',
+      'Rendimiento de referencia del BCRA (Pases Pasivos como piso y Pases Activos como techo, hasta 1.000% TNA). Puede fijarse manualmente o en modo Spread Real Objetivo (-10,0 a +25,0 pp sobre REM) para recalcular automáticamente la TNA cada turno.',
     positiveEffects:
-      'Enfría la inflación y frena la demanda de dólares financieros cuando ofrece una tasa real positiva frente al IPC.',
+      'Enfría la inflación y frena la demanda de dólares financieros cuando sostiene tasa real positiva frente al IPC y las expectativas REM.',
     risks:
-      'Frena la actividad económica, encarece el crédito productivo y aumenta el pago de intereses por deuda remunerada propia del BCRA.',
+      'Frena la actividad económica, encarece el crédito productivo y eleva el pago de intereses por deuda remunerada propia del BCRA.',
   },
   reserveRequirement: {
     title: 'Encajes Bancarios (%)',
@@ -556,11 +556,11 @@ export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
       'Los desvíos en reservas o la asistencia monetaria al Tesoro derivan en observaciones o pedidos de Waiver, presionando el Riesgo País y condicionando futuros giros de liquidez.',
   },
   term90DayBonus: {
-    title: 'Premio por Plazo a 90 Días (Letras vs. Pases 1D)',
+    title: 'Premio por Plazo (Letras 30 / 90 / 180 Días vs. Pases 1D)',
     definition:
-      'Sobretasa voluntaria (0% a +15% TNA sobre Pases Pasivos) para incentivar a los bancos a migrar pasivos remunerados desde Pases a 1 día hacia Letras a 90 días.',
+      'Sobretasa voluntaria (0%, +5%, +10% o +15% sobre Pases Pasivos) configurable a 30, 90 o 180 días para que los bancos migren orgánicamente desde Pases a 1 día hacia Letras más largas.',
     positiveEffects:
-      'Descomprime orgánicamente el primer bloque (M+1) del Mapa de Calor de Vencimientos hacia M+3/M+4 sin esperar al canje trimestral y mejora el trato con Bancos.',
+      'Descomprime orgánicamente el primer bloque (M+1) del Mapa de Calor de Vencimientos hacia M+2/M+3 (30d), M+3/M+4 (90d) o M+5/M+6 (180d) sin depender únicamente del canje trimestral.',
     risks:
       'Encarece marginalmente la tasa efectiva promedio sobre la porción migrada de pasivos remunerados, sumando algo más de emisión endógena por intereses.',
   },
@@ -628,13 +628,13 @@ export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
       'Libera una fracción controlada de liquidez bancaria hacia la economía real, reduciendo levemente la potencia desinflacionaria pura del apretón monetario.',
   },
   fxCircuitBreaker: {
-    title: 'Circuit Breaker Cambiario (Volatilidad ±2,5%)',
+    title: 'Circuit Breaker Cambiario (Volatilidad Diaria ±2,5%)',
     definition:
-      'Interruptor automático intrames que detecta saltos bruscos de volatilidad cambiaria y ejecuta micro-intervenciones relámpago en futuros (ROFEX) o spot acotado sin defender un precio fijo.',
+      'Interruptor automático intrames que detecta saltos bruscos por shocks externos o rumores y ejecuta subastas relámpago acotadas de futuros (ROFEX) sin defender un precio fijo todo el mes.',
     positiveEffects:
-      'Recorta picos de pánico cambiario (~40% del salto excedente), modera el traslado a precios (pass-through) y estabiliza expectativas del REM con bajo consumo de reservas (≤ USD 250M).',
+      'Recorta picos de pánico cambiario (~40% del salto excedente), modera el traslado a precios (pass-through) y estabiliza expectativas del REM con un margen de reservas acotado (≤ USD 250M).',
     risks:
-      'Tiene un costo acotado en reservas o exposición en futuros cuando se dispara ante shocks externos severos y puede generar leve roce con Exportadores si frena precios de liquidación.',
+      'Suma exposición temporal de futuros ROFEX al balance del BCRA y genera un costo marginal acotado cuando se dispara ante shocks severos.',
   },
   cepoStockDebt: {
     title: 'Cepo de Stock: Deuda Comercial y Dividendos Atrapados',
@@ -781,13 +781,13 @@ export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
       'Exigen cumplir condicionalidades previas de estabilidad cambiaria (brecha acotada) y apertura comercial (reducción de cepo importador).',
   },
   treasurySurplusDynamics: {
-    title: 'Balance Fiscal Dinámico y Superávit Primario del Tesoro',
+    title: 'Balance Fiscal Dinámico del Tesoro (Libre · Primario y Financiero)',
     definition:
-      'El resultado fiscal mensual del Tesoro evoluciona según la disciplina fiscal sostenida (emisión cero y coordinación monetaria por 2+ turnos con perfil ortodoxo o reformista) y el ciclo de recaudación ligado a la actividad económica.',
+      'El resultado fiscal mensual del Tesoro evoluciona de forma totalmente abierta (sin topes ni pisos artificiales) según la disciplina fiscal, el perfil del Ministro, el ciclo proporcional de recaudación y el costo financiero de los intereses de deuda.',
     positiveEffects:
-      'Al alcanzar Superávit Primario, el Tesoro destina automáticamente pesos excedentes a recomprar Letras Intransferibles del BCRA (mejorando la Solvencia Real) y comprar divisas para cubrir vencimientos externos sin drenar reservas.',
+      'Al sostener emisión cero y coordinación con perfil ortodoxo o reformista, el Tesoro consolida superávit primario y financiero creciente: acumula saldo en su Cuenta Corriente en el BCRA (absorbiendo Base), recompra Letras Intransferibles y compra divisas para vencimientos.',
     risks:
-      'Una recesión profunda (<88 pts de actividad) desploma la recaudación impositiva y vuelve a presionar el resultado hacia el déficit primario.',
+      'Si se dispara el gasto, cae la actividad o suben fuertemente los intereses de deuda, el déficit primario y financiero puede profundizarse sin tope artificial.',
   },
   politicalParties: {
     title: 'Composición Parlamentaria y Partidos Políticos',

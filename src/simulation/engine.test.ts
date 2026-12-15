@@ -86,6 +86,8 @@ import {
   maybeTriggerLegislativeAgenda,
   resolveLegislativeAgendaEvent,
   createShortChallengeScenario,
+  applyExecutiveTechnicalBoardPolicy,
+  evaluatePreventiveRiskSemaphore,
   FISCAL_PACT_CATALOG,
   negotiateFiscalMonetaryPact,
   calculateAnnualProfitDistribution,
@@ -103,7 +105,22 @@ import {
   POLITICAL_PARTY_CATALOG,
   applyEconomyMinisterToSnapshot,
   createInitialCongressState,
+  evaluateMinisterPresidentSynergy,
+  IMF_CORRECTIVE_MEASURE_SPECS,
   evolveCongressSupportAndReactions,
+  advanceMaturityWall,
+  getTermMigrationShare,
+  MAX_POLICY_RATE_TNA,
+  MIN_TARGET_REAL_SPREAD_PP,
+  MAX_TARGET_REAL_SPREAD_PP,
+  evaluateBimonetarismTurn,
+  evaluateCerVsFixedTurn,
+  executeSovereignBondBuyback,
+  evaluateUnionAndTariffsTurn,
+  createBankingStressEvent,
+  resolveBankingStressEvent,
+  executeGoldOperation,
+  createBlackSwanEvent,
 } from '../engine/macroEngine';
 import { MACRO_TOOLTIPS } from '../data/tooltips';
 import {
@@ -4671,8 +4688,8 @@ test('Phase 4 · Treasury Primary Surplus Dynamics: fiscal discipline consolidat
   );
 });
 
-test('Phase 4 · All 7 Real Argentine Economy Ministers, Congressional Parties, and Zero Fictional Names', () => {
-  assert.equal(REAL_MINISTER_LIST.length, 7);
+test('Phase 4 · All 8 Real Argentine Economy Ministers, Congressional Parties, and Zero Fictional Names', () => {
+  assert.equal(REAL_MINISTER_LIST.length, 8);
   const expectedNames = [
     'Luis Caputo',
     'Federico Sturzenegger',
@@ -4681,6 +4698,7 @@ test('Phase 4 · All 7 Real Argentine Economy Ministers, Congressional Parties, 
     'Martín Guzmán',
     'Sergio Massa',
     'Ricardo López Murphy',
+    'Domingo Cavallo',
   ];
   for (const name of expectedNames) {
     assert.ok(
@@ -4764,19 +4782,1077 @@ test('Phase 4 · All 7 Real Argentine Economy Ministers, Congressional Parties, 
   }
 });
 
+test('Etapa 1 · Unbounded Treasury Fiscal Result (Primary & Financial) & 3-Channel Surplus Allocation', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const neutralShock = {
+    ...cfg.initialShock,
+    treasuryNeedDeltaBn: 0,
+    inflationPressure: 0,
+    reservesImpactUsdM: 0,
+    fxGapPressure: 0,
+    activityImpact: 0,
+  };
 
+  // 1. Sustained orthodox discipline + high activity breaks freely past old -1.5 B primary cap and achieves financial surplus
+  let snap = applyEconomyMinisterToSnapshot(
+    sanitizeSnapshot({
+      ...cfg.initialState,
+      treasuryDeficitTrn: -0.9,
+      activityIndex: 108,
+      monthlyInflation: 2.0,
+      remInflation3m: 2.0,
+      credibility: 72,
+      letrasIntransferiblesUsdM: 22000,
+      treasuryAccountBalanceTrn: 2.0,
+      treasuryFxBufferUsdM: 0,
+      fiscalDisciplineStreak: 3,
+      netReservesUsdM: 4000,
+    }),
+    'luis-caputo'
+  );
+  const disciplinedPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 45,
+    activeRepoRateTna: 60,
+    treasuryAssistance: false,
+    fxInterventionUsdM: 0,
+    sterilizationPct: 100,
+    statement: '',
+  };
 
+  const prevTreasuryAcc = snap.treasuryAccountBalanceTrn ?? 2.0;
+  const prevLetras = snap.letrasIntransferiblesUsdM ?? 22000;
+  const prevFxBuffer = snap.treasuryFxBufferUsdM ?? 0;
 
+  for (let i = 0; i < 4; i++) {
+    const res = calculateBaseTurn(
+      snap,
+      disciplinedPolicy,
+      neutralShock,
+      defaultContext(cfg.trailingMonthlyInflations)
+    );
+    snap = res.nextBaseSnapshot;
+  }
 
+  assert.ok(
+    snap.treasuryDeficitTrn < -2.2,
+    `Unbounded primary surplus must freely surpass old -1.5 B floor, got ${snap.treasuryDeficitTrn}`
+  );
+  assert.ok(
+    (snap.treasuryFinancialBalanceTrn ?? 0) < -1.8,
+    `Unbounded financial surplus must freely grow after debt interest, got ${snap.treasuryFinancialBalanceTrn}`
+  );
+  assert.ok(
+    (snap.treasuryAccountBalanceTrn ?? 0) > prevTreasuryAcc + 1.0,
+    `Surplus must accumulate into BCRA Treasury Current Account (${snap.treasuryAccountBalanceTrn} vs ${prevTreasuryAcc})`
+  );
+  assert.ok(
+    (snap.letrasIntransferiblesUsdM ?? prevLetras) < prevLetras,
+    'Surplus must repurchase Letras Intransferibles'
+  );
+  assert.ok(
+    (snap.treasuryFxBufferUsdM ?? 0) > prevFxBuffer,
+    'Surplus must build FX debt buffer without draining BCRA Net Reserves'
+  );
+  assert.ok(
+    (snap.lastTreasurySurplusAllocation?.treasuryAccountDepositTrn ?? 0) > 0,
+    'Surplus allocation summary must record Cuenta Corriente BCRA deposit'
+  );
 
+  // 2. Deep recession + spending shock + high debt interest breaks freely past old +5.5 B deficit ceiling
+  const crisisSnap = applyEconomyMinisterToSnapshot(
+    sanitizeSnapshot({
+      ...cfg.initialState,
+      treasuryDeficitTrn: 4.8,
+      activityIndex: 76,
+      monthlyInflation: 18.0,
+      remInflation3m: 18.0,
+      credibility: 35,
+      netReservesUsdM: 1000,
+    }),
+    'sergio-massa'
+  );
+  const crisisPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 480,
+    activeRepoRateTna: 520,
+    treasuryAssistance: true,
+    fxInterventionUsdM: 0,
+    sterilizationPct: 50,
+    statement: '',
+  };
+  const crisisShock = { ...neutralShock, treasuryNeedDeltaBn: 2.2 };
+  const crisisTurn = calculateBaseTurn(
+    crisisSnap,
+    crisisPolicy,
+    crisisShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    crisisTurn.nextBaseSnapshot.treasuryDeficitTrn > 6.5,
+    `Unbounded deficit must freely exceed old +5.5 B ceiling, got ${crisisTurn.nextBaseSnapshot.treasuryDeficitTrn}`
+  );
+  assert.ok(
+    (crisisTurn.nextBaseSnapshot.treasuryFinancialBalanceTrn ?? 0) >
+      crisisTurn.nextBaseSnapshot.treasuryDeficitTrn,
+    'Financial deficit must reflect additional debt interest burden above primary deficit'
+  );
+});
 
+test('Etapa 1 · Expanded 1000% TNA Rate Corridor, -10..+25 pp Real Spread Mode & Retail Plazo Fijo Friction', () => {
+  assert.equal(MAX_POLICY_RATE_TNA, 1000);
+  assert.equal(MIN_TARGET_REAL_SPREAD_PP, -10);
+  assert.equal(MAX_TARGET_REAL_SPREAD_PP, 25);
 
+  // 1. Corridor accepts up to 1000% TNA cleanly
+  const corridor1000 = calculateRateCorridorMetrics(880, 1000);
+  assert.equal(corridor1000.passiveTna, 880);
+  assert.equal(corridor1000.activeTna, 1000);
+  assert.equal(corridor1000.spreadPts, 120);
 
+  // 2. Real Spread Target mode supports full -10..+25 pp range and reaches up to 1000% TNA in extreme crises
+  const crisisAutoTna = computeTnaForRealSpread(45.0, 22.0); // 67% TEM -> ~815% TNA
+  assert.ok(
+    crisisAutoTna >= 800 && crisisAutoTna <= 830,
+    `Expected ~815% TNA for 45% REM + 22 pp spread, got ${crisisAutoTna}%`
+  );
+  const deepNegativeSpreadTna = computeTnaForRealSpread(14.0, -10.0); // 4% TEM -> ~49% TNA
+  assert.ok(
+    deepNegativeSpreadTna >= 46 && deepNegativeSpreadTna <= 52,
+    `Expected ~49% TNA for 14% REM - 10 pp spread, got ${deepNegativeSpreadTna}%`
+  );
 
+  // 3. Retail Plazo Fijo rate up to 1000% protects deposits without raising Letras emission, with mild Banks friction only at wide spreads
+  const cfg = SCENARIOS['herencia-critica'];
+  const baseSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    remInflation3m: 20.0,
+    monthlyInflation: 20.0,
+    sectors: { economyMinistry: 55, banks: 60, exporters: 55 },
+  });
+  const basePolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    rateCorridorMode: 'manual-tna',
+    policyRateTna: 220,
+    activeRepoRateTna: 240,
+    minPlazoFijoRateTna: 220,
+    statement: '',
+  };
+  const mildSpreadPolicy: PolicyDecision = { ...basePolicy, minPlazoFijoRateTna: 240 }; // +20 pp: no Banks friction
+  const wideSpreadPolicy: PolicyDecision = { ...basePolicy, minPlazoFijoRateTna: 920 }; // +700 pp: mild Banks friction, 0 extra Letras cost
 
+  const baseTurn = calculateBaseTurn(baseSnap, basePolicy, cfg.initialShock, defaultContext(cfg.trailingMonthlyInflations));
+  const mildTurn = calculateBaseTurn(baseSnap, mildSpreadPolicy, cfg.initialShock, defaultContext(cfg.trailingMonthlyInflations));
+  const wideTurn = calculateBaseTurn(baseSnap, wideSpreadPolicy, cfg.initialShock, defaultContext(cfg.trailingMonthlyInflations));
 
+  assert.equal(wideTurn.nextBaseSnapshot.minPlazoFijoRateTna, 920);
+  assert.equal(wideTurn.endogenousEmissionTrn, baseTurn.endogenousEmissionTrn);
+  assert.equal(
+    mildTurn.nextBaseSnapshot.sectors.banks,
+    baseTurn.nextBaseSnapshot.sectors.banks,
+    'Modest retail PF spread (+20 pp) should not trigger Banks friction'
+  );
+  assert.ok(
+    wideTurn.nextBaseSnapshot.sectors.banks < baseTurn.nextBaseSnapshot.sectors.banks &&
+      baseTurn.nextBaseSnapshot.sectors.banks - wideTurn.nextBaseSnapshot.sectors.banks <= 4,
+    `Very wide retail PF spread should cause only mild Banks friction (got delta ${wideTurn.nextBaseSnapshot.sectors.banks - baseTurn.nextBaseSnapshot.sectors.banks})`
+  );
+});
 
+test('Etapa 1 · Organic Maturity Curve Migration across 30d, 90d, and 180d Letras Tenors', () => {
+  const initialWall = createInitialMaturityWall(24.0);
+  const noBonus = advanceMaturityWall(initialWall, 2.0, 24.0, 4.0, 2.0, 0, 90).nextWall;
+  const bonus30d = advanceMaturityWall(initialWall, 2.0, 24.0, 4.0, 2.0, 15, 30).nextWall;
+  const bonus90d = advanceMaturityWall(initialWall, 2.0, 24.0, 4.0, 2.0, 15, 90).nextWall;
+  const bonus180d = advanceMaturityWall(initialWall, 2.0, 24.0, 4.0, 2.0, 15, 180).nextWall;
 
+  // All three tenors with +15% bonus organically decompress M+1 vs 0% bonus
+  assert.ok(bonus30d.bucketsTrn[0] < noBonus.bucketsTrn[0], '30d +15% must decompress M+1');
+  assert.ok(bonus90d.bucketsTrn[0] < noBonus.bucketsTrn[0], '90d +15% must decompress M+1');
+  assert.ok(bonus180d.bucketsTrn[0] < noBonus.bucketsTrn[0], '180d +15% must decompress M+1');
 
+  // 30d pushes primarily into M+2; 90d pushes primarily into M+3/M+4; 180d pushes deeply into M+5/M+6
+  assert.ok(
+    bonus30d.bucketsTrn[1] > noBonus.bucketsTrn[1],
+    `30d tenor must shift volume into M+2 (${bonus30d.bucketsTrn[1]} vs ${noBonus.bucketsTrn[1]})`
+  );
+  assert.ok(
+    bonus90d.bucketsTrn[2] + bonus90d.bucketsTrn[3] > noBonus.bucketsTrn[2] + noBonus.bucketsTrn[3],
+    '90d tenor must shift volume into M+3/M+4'
+  );
+  assert.ok(
+    bonus180d.bucketsTrn[4] + bonus180d.bucketsTrn[5] >
+      bonus90d.bucketsTrn[4] + bonus90d.bucketsTrn[5],
+    `180d tenor must shift significantly more volume into M+5/M+6 (${bonus180d.bucketsTrn[4] + bonus180d.bucketsTrn[5]} vs ${bonus90d.bucketsTrn[4] + bonus90d.bucketsTrn[5]})`
+  );
+  assert.ok(getTermMigrationShare(15, 30) > getTermMigrationShare(15, 180));
+});
 
+test('Etapa 2 · FX Bands ±30% width and configurable bounded ceiling defense cap (bandDefenseCapUsdM)', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const bandStart = sanitizeSnapshot({
+    ...cfg.initialState,
+    officialFx: 1000,
+    netReservesUsdM: 9000,
+    nominalAnchor: createInitialNominalAnchorState('fx-bands', {
+      ...cfg.initialState,
+      officialFx: 1000,
+    }),
+  });
 
+  const wide30 = updateFxBandConfig(bandStart, {
+    bandWidthPct: 30,
+    bandFloorCrawlingPct: 0.5,
+    bandCeilingCrawlingPct: 3.5,
+    bandDefenseMode: 'cap-400m',
+    bandDefenseCapUsdM: 250,
+  });
+  assert.equal(wide30.nominalAnchor?.bandWidthPct, 30);
+  assert.equal(wide30.nominalAnchor?.bandFloorFx, 700);
+  assert.equal(wide30.nominalAnchor?.bandCeilingFx, 1300);
+  assert.equal(wide30.nominalAnchor?.bandDefenseCapUsdM, 250);
+
+  // Under severe ceiling pressure, custom cap 250M vs 800M must bound Spot sales accurately
+  const stressedBase = sanitizeSnapshot({
+    ...bandStart,
+    nominalAnchor: {
+      ...createInitialNominalAnchorState('fx-bands', bandStart),
+      bandFloorFx: 700,
+      bandCeilingFx: 1015,
+      bandWidthPct: 30,
+      bandCrawlingPct: 1.5,
+      bandDefenseMode: 'cap-400m',
+      bandDefenseCapUsdM: 250,
+    },
+  });
+  const pushPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    crawlingPegRatePct: 10,
+    fxInterventionUsdM: 0,
+    statement: '',
+  };
+
+  const cap250Turn = calculateBaseTurn(
+    stressedBase,
+    pushPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(cap250Turn.fxBandCeilingDefenseUsdM, 250);
+  assert.equal(cap250Turn.nextBaseSnapshot.nominalAnchor?.bandDefenseCapUsdM, 250);
+
+  const cap800Snap = updateFxBandConfig(stressedBase, { bandDefenseCapUsdM: 800 });
+  const cap800Turn = calculateBaseTurn(
+    cap800Snap,
+    pushPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.ok(
+    (cap800Turn.fxBandCeilingDefenseUsdM ?? 0) > 250 && (cap800Turn.fxBandCeilingDefenseUsdM ?? 0) <= 800,
+    `Custom cap 800M should sell >250M and <=800M under stress, got ${cap800Turn.fxBandCeilingDefenseUsdM}`
+  );
+  assert.ok(
+    cap250Turn.nextBaseSnapshot.officialFx >= cap800Turn.nextBaseSnapshot.officialFx,
+    'Tighter cap (250M) should let ceiling slide more than 800M cap'
+  );
+});
+
+test('Etapa 2 · Conditional FX Purchases support Libre (unlimited) mode and Circuit Breaker records flash ROFEX futures', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const lowerThirdBand = sanitizeSnapshot({
+    ...cfg.initialState,
+    officialFx: 920,
+    fxGap: 6.0,
+    nominalAnchor: {
+      ...createInitialNominalAnchorState('fx-bands', { ...cfg.initialState, officialFx: 1000 }),
+      bandFloorFx: 900,
+      bandCeilingFx: 1200,
+    },
+  });
+
+  const quota500Status = computeConditionalFxBuyStatus(lowerThirdBand, {
+    conditionalBuyEnabled: true,
+    conditionalBuyQuotaUsdM: 500,
+    conditionalBuyUnlimited: false,
+  });
+  const unlimitedStatus = computeConditionalFxBuyStatus(lowerThirdBand, {
+    conditionalBuyEnabled: true,
+    conditionalBuyQuotaUsdM: 500,
+    conditionalBuyUnlimited: true,
+  });
+
+  assert.equal(quota500Status.triggered, true);
+  assert.equal(quota500Status.executedUsdM, 500);
+  assert.equal(unlimitedStatus.triggered, true);
+  assert.equal(unlimitedStatus.unlimited, true);
+  assert.ok(
+    unlimitedStatus.executedUsdM > 800,
+    `Libre mode should buy market surplus above 500M cap, got ${unlimitedStatus.executedUsdM}`
+  );
+
+  // Blocked in Libre mode too when gap >= 15%
+  const highGapSnap = sanitizeSnapshot({ ...lowerThirdBand, fxGap: 18.0 });
+  assert.equal(
+    computeConditionalFxBuyStatus(highGapSnap, {
+      conditionalBuyEnabled: true,
+      conditionalBuyQuotaUsdM: 500,
+      conditionalBuyUnlimited: true,
+    }).triggered,
+    false
+  );
+
+  // Circuit breaker triggers bounded flash ROFEX contract registration on sharp FX jump
+  const stressedSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    netReservesUsdM: 4500,
+    fxGap: 35.0,
+    credibility: 38,
+  });
+  const cbTurn = calculateBaseTurn(
+    stressedSnap,
+    {
+      ...cfg.initialPolicy,
+      policyRateTna: 30,
+      activeRepoRateTna: 40,
+      treasuryAssistance: true,
+      fxInterventionUsdM: 0,
+      rofexIntervention: 'none',
+      fxCircuitBreakerEnabled: true,
+      statement: '',
+    },
+    { ...cfg.initialShock, title: 'Shock Externo', fxGapPressure: 6.5 },
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  assert.equal(cbTurn.circuitBreakerTriggered, true);
+  assert.ok(
+    cbTurn.nextRofexContracts.some((c) => c.id.startsWith('rofex-cb-')),
+    'Circuit Breaker must record bounded flash ROFEX futures contract'
+  );
+});
+
+test('Etapa 2 · BCRA Real Solvency structurally impacts monthly Credibility in calculateBaseTurn', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const solventSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    netReservesUsdM: 28000,
+    letrasIntransferiblesUsdM: 4000,
+    monetaryBaseTrn: 10,
+    remuneratedLiabilitiesTrn: 6,
+    officialFx: 1000,
+    credibility: 50,
+  });
+  const insolventSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    netReservesUsdM: -3500,
+    letrasIntransferiblesUsdM: 32000,
+    boprealLiabilityUsdM: 12000,
+    monetaryBaseTrn: 26,
+    remuneratedLiabilitiesTrn: 36,
+    officialFx: 900,
+    credibility: 50,
+  });
+
+  const neutralPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    treasuryAssistance: false,
+    fxInterventionUsdM: 0,
+    statement: '',
+  };
+
+  const solventTurn = calculateBaseTurn(
+    solventSnap,
+    neutralPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const insolventTurn = calculateBaseTurn(
+    insolventSnap,
+    neutralPolicy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+
+  assert.ok(
+    (solventTurn.nextBaseSnapshot.realSolvency?.solvencyRatioPct ?? 0) >= 65,
+    `Solvent BCRA expected >=65% solvency ratio, got ${solventTurn.nextBaseSnapshot.realSolvency?.solvencyRatioPct}`
+  );
+  assert.ok(
+    (insolventTurn.nextBaseSnapshot.realSolvency?.solvencyRatioPct ?? 100) < 15,
+    `Insolvent BCRA expected <15% solvency ratio, got ${insolventTurn.nextBaseSnapshot.realSolvency?.solvencyRatioPct}`
+  );
+  assert.ok(
+    solventTurn.nextBaseSnapshot.credibility > insolventTurn.nextBaseSnapshot.credibility,
+    'High real solvency must structurally outperform acute insolvency on BCRA credibility'
+  );
+});
+
+test('Etapa 3 · Domingo Cavallo, Minister x President Synergy, and Real Argentine Blocs in Month 24 Elections', () => {
+  const baseCfg = generateScenarioByDifficulty('equilibrio-fragil', { seed: 303030 });
+  const cavalloSnap = applyEconomyMinisterToSnapshot(baseCfg.initialState, 'domingo-cavallo');
+  assert.equal(cavalloSnap.minister?.id, 'domingo-cavallo');
+  assert.equal(cavalloSnap.minister?.name, 'Domingo Cavallo');
+  assert.equal(cavalloSnap.minister?.profile, 'orthodox-fiscal');
+  assert.equal(cavalloSnap.minister?.partyAffiliation, 'pro');
+
+  // Synergy & tension pairings between Economy Minister and BCRA President archetype
+  const hawkCavallo = evaluateMinisterPresidentSynergy(cavalloSnap.minister, 'monetary-hawk');
+  assert.equal(hawkCavallo.tone, 'synergy');
+  assert.equal(hawkCavallo.monthlyMinistryDelta, 1);
+
+  const devCavallo = evaluateMinisterPresidentSynergy(cavalloSnap.minister, 'developmentalist');
+  assert.equal(devCavallo.tone, 'tension');
+  assert.equal(devCavallo.monthlyMinistryDelta, -1);
+
+  const massaSnap = applyEconomyMinisterToSnapshot(baseCfg.initialState, 'sergio-massa');
+  const devMassa = evaluateMinisterPresidentSynergy(massaSnap.minister, 'developmentalist');
+  assert.equal(devMassa.tone, 'synergy');
+  assert.equal(devMassa.monthlyMinistryDelta, 1);
+
+  const hawkMassa = evaluateMinisterPresidentSynergy(massaSnap.minister, 'monetary-hawk');
+  assert.equal(hawkMassa.tone, 'tension');
+  assert.equal(hawkMassa.monthlyMinistryDelta, -1);
+
+  // Month 24 Legislative Election explicitly reflects real Argentine political blocs & minister
+  const caputoSnap = applyEconomyMinisterToSnapshot(baseCfg.initialState, 'luis-caputo');
+  const winOutcome = evaluateElectionOutcome(
+    {
+      month: 24,
+      dateLabel: 'Dic 2028',
+      monthlyInflation: 2.1,
+      activityIndex: 99,
+      fxGap: 14,
+      officialDevalPct: 2.0,
+    },
+    'legislative',
+    { minister: caputoSnap.minister, congress: caputoSnap.congress }
+  );
+  assert.equal(winOutcome.won, true);
+  assert.ok(winOutcome.headline.includes('La Libertad Avanza'));
+  assert.ok(winOutcome.summary.includes('Luis Caputo'));
+  assert.ok(winOutcome.summary.includes('Unión por la Patria'));
+  assert.ok(winOutcome.summary.includes('UCR / Bloque Federal'));
+});
+
+test('Etapa 3 · China PBOC Swap Expansion (+USD 2.000M RMB, IMF Sensitivity) and Clean Repayment Reset', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const snap = sanitizeSnapshot({
+    ...cfg.initialState,
+    credibility: 65,
+    activeSwapsUsdM: 1500,
+  });
+  const imfAgreement = createLiquidityAgreement('imf-facility', 1, snap.netReservesUsdM, 0, 'monetary-hawk');
+  const initialImfTarget = imfAgreement.targetNetReservesUsdM ?? 0;
+
+  // Activate base RMB tranche (+USD 3.500M)
+  const act = toggleChinaSwapFreeUse(snap, 'activate', imfAgreement);
+  assert.equal(act.executed, true);
+  assert.equal(act.updatedSnapshot.chinaSwapFreeUse?.notionalUsdM, 3500);
+  assert.equal(act.updatedSnapshot.chinaSwapFreeUse?.monthlyImportShieldUsdM, 420);
+  assert.equal(act.updatedAgreement?.targetNetReservesUsdM, initialImfTarget + 250);
+
+  // Expand tranche #1 (+USD 2.000M Gross, +USD 150M/mes import shield, +USD 300M IMF target)
+  const exp1 = toggleChinaSwapFreeUse(act.updatedSnapshot, 'expand', act.updatedAgreement);
+  assert.equal(exp1.executed, true);
+  assert.equal(exp1.updatedSnapshot.chinaSwapFreeUse?.notionalUsdM, 5500);
+  assert.equal(exp1.updatedSnapshot.chinaSwapFreeUse?.monthlyImportShieldUsdM, 570);
+  assert.equal(exp1.updatedSnapshot.chinaSwapFreeUse?.expandedTranches, 1);
+  assert.equal(exp1.updatedSnapshot.activeSwapsUsdM, 1500 + 3500 + 2000);
+  assert.equal(exp1.updatedAgreement?.targetNetReservesUsdM, initialImfTarget + 250 + 300);
+
+  // Expand tranche #2 (reaches 2/2 max)
+  const exp2 = toggleChinaSwapFreeUse(exp1.updatedSnapshot, 'expand', exp1.updatedAgreement);
+  assert.equal(exp2.executed, true);
+  assert.equal(exp2.updatedSnapshot.chinaSwapFreeUse?.notionalUsdM, 7500);
+  assert.equal(exp2.updatedSnapshot.chinaSwapFreeUse?.expandedTranches, 2);
+
+  // Third expansion is capped cleanly
+  const exp3 = toggleChinaSwapFreeUse(exp2.updatedSnapshot, 'expand', exp2.updatedAgreement);
+  assert.equal(exp3.executed, false);
+
+  // Repaying clears full expanded notional and resets baseline cleanly
+  const repaid = toggleChinaSwapFreeUse(exp2.updatedSnapshot, 'repay', exp2.updatedAgreement);
+  assert.equal(repaid.executed, true);
+  assert.equal(repaid.updatedSnapshot.activeSwapsUsdM, 1500);
+  assert.equal(repaid.updatedSnapshot.chinaSwapFreeUse?.active, false);
+  assert.equal(repaid.updatedSnapshot.chinaSwapFreeUse?.notionalUsdM, 3500);
+  assert.equal(repaid.updatedSnapshot.chinaSwapFreeUse?.expandedTranches, 0);
+});
+
+test('Etapa 3 · Wall Street/London Roadshow Speech Tones (Voluntary Credit) & IMF Waiver 2-Turn Corrective Measures', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const strongSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    fxGap: 18,
+    netReservesUsdM: 3200,
+    remInflation3m: 2.5,
+    activityIndex: 98,
+    credibility: 70,
+  });
+  const strongPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 72,
+    treasuryAssistance: false,
+    statement: '',
+  };
+
+  // Orthodox speech backed by strong fundamentals achieves stronger compression (-215 pb) & reopens voluntary credit
+  const orthodoxRes = executeInvestorRoadshow(strongSnap, strongPolicy, 'orthodox-hawk');
+  assert.equal(orthodoxRes.executed, true);
+  assert.equal(orthodoxRes.tone, 'positive');
+  assert.equal(orthodoxRes.updatedSnapshot.investorRoadshow?.lastSpeechTone, 'orthodox-hawk');
+  assert.equal(orthodoxRes.updatedSnapshot.investorRoadshow?.voluntaryCreditReopened, true);
+  assert.equal(orthodoxRes.updatedSnapshot.investorRoadshow?.ratingScoreBonusPts, 8);
+  assert.ok(orthodoxRes.notice.includes('crédito externo voluntario'));
+
+  // Orthodox speech with monetary printing triggers harsher Boomerang (+145 pb) and closes voluntary credit
+  const boomRes = executeInvestorRoadshow(
+    strongSnap,
+    { ...strongPolicy, treasuryAssistance: true },
+    'orthodox-hawk'
+  );
+  assert.equal(boomRes.executed, true);
+  assert.equal(boomRes.tone, 'negative');
+  assert.equal(boomRes.updatedSnapshot.investorRoadshow?.voluntaryCreditReopened, false);
+  assert.ok(
+    (boomRes.updatedSnapshot.capitalMarkets?.countryRiskBps ?? 0) >=
+      (strongSnap.capitalMarkets?.countryRiskBps ?? 0) + 145
+  );
+
+  // IMF Waiver with concrete 2-turn corrective measure ('raise-encajes')
+  assert.ok(IMF_CORRECTIVE_MEASURE_SPECS['accelerate-crawling']);
+  assert.ok(IMF_CORRECTIVE_MEASURE_SPECS['raise-encajes']);
+  assert.ok(IMF_CORRECTIVE_MEASURE_SPECS['cap-futures']);
+
+  const agreement = createLiquidityAgreement('imf-facility', 1, 1000, 0, 'monetary-hawk');
+  const auditEvent = {
+    month: 3,
+    dateLabel: 'Feb 2027',
+    agreementId: agreement.id,
+    agreementName: agreement.name,
+    scheduledDisbursementUsdM: 1500,
+    waiverDisbursementUsdM: 1050,
+    advanceDisbursementUsdM: 1875,
+    correctiveHorizonMonths: 2,
+    waiversUsed: 0,
+    maxWaivers: MAX_IMF_WAIVERS,
+    reservesTargetUsdM: 1800,
+    actualReservesUsdM: 1200,
+    reservesMet: false,
+    zeroEmissionMet: true,
+    realRateTargetRequired: false,
+    realRateMet: true,
+    missedReasons: ['Meta de reservas netas incumplida.'],
+  };
+
+  const waiverRes = applyImfAuditDecision(
+    strongSnap,
+    agreement,
+    auditEvent,
+    'request-waiver',
+    'raise-encajes'
+  );
+  assert.equal(waiverRes.waiverGranted, true);
+  assert.equal(waiverRes.nextAgreement?.correctiveMeasure, 'raise-encajes');
+  assert.equal(waiverRes.nextAgreement?.correctivePlanTurnsRemaining, 2);
+
+  // Violating 'raise-encajes' (reserveRequirementPct = 20 < 35) even with positive real rate & 0 printing fails corrective compliance
+  const breachTurn = calculateBaseTurn(
+    waiverRes.updatedSnapshot,
+    { ...strongPolicy, reserveRequirementPct: 20 },
+    cfg.initialShock,
+    {
+      ...defaultContext(cfg.trailingMonthlyInflations),
+      activeAgreement: waiverRes.nextAgreement,
+      imfWaiversUsed: 1,
+    }
+  );
+  assert.ok(breachTurn.agreementEvent?.includes('encajes ≥ 35%'));
+  assert.equal(breachTurn.nextActiveAgreement?.correctivePlanTurnsRemaining, 2);
+
+  // Complying with 'raise-encajes' (reserveRequirementPct = 38 >= 35) decrements remaining turns to 1
+  const compliantTurn = calculateBaseTurn(
+    waiverRes.updatedSnapshot,
+    { ...strongPolicy, reserveRequirementPct: 38 },
+    cfg.initialShock,
+    {
+      ...defaultContext(cfg.trailingMonthlyInflations),
+      activeAgreement: waiverRes.nextAgreement,
+      imfWaiversUsed: 1,
+    }
+  );
+  assert.equal(compliantTurn.nextActiveAgreement?.correctivePlanTurnsRemaining, 1);
+});
+
+test('Etapa 4 · Modo Ejecutivo: Directorio Técnico calibra controles quirúrgicos sin alterar palancas principales', () => {
+  const cfg = getScenarioConfigById('herencia-critica');
+  const stressSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    monthlyInflation: 9.5,
+    fxGap: 52,
+    netReservesUsdM: -2500,
+    activityIndex: 92,
+    credibility: 34,
+    treasuryDeficitTrn: 0.9,
+    maturityWall: {
+      bucketsTrn: [25, 10, 5, 4, 3, 3], // 50% in M+1
+      indexedLongTermDebtTrn: 0,
+      indexedType: null,
+      lastSwapMonth: null,
+    },
+  });
+  const basePolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 115,
+    activeRepoRateTna: 125,
+    crawlingPegRatePct: 3.5,
+    sterilizationPct: 85,
+    fxInterventionUsdM: -200,
+    treasuryAssistance: false,
+    statement: '',
+  };
+
+  const executiveStress = applyExecutiveTechnicalBoardPolicy(basePolicy, stressSnap);
+  assert.equal(executiveStress.policyRateTna, 115);
+  assert.equal(executiveStress.crawlingPegRatePct, 3.5);
+  assert.equal(executiveStress.sterilizationPct, 85);
+  assert.equal(executiveStress.fxInterventionUsdM, -200);
+  assert.equal(executiveStress.pgnmLimitPct, 10);
+  assert.equal(executiveStress.fxCircuitBreakerEnabled, true);
+  assert.equal(executiveStress.conditionalBuyEnabled, false);
+  assert.equal(executiveStress.term90DayBonusPct, 5);
+  assert.equal(executiveStress.productiveCreditQuotaPct, 5);
+  assert.equal(executiveStress.sterilizationStrategy, 'absorb-quantity');
+  assert.equal(executiveStress.exportBlendScheme, '80-20');
+
+  const calmSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    monthlyInflation: 2.2,
+    fxGap: 8,
+    netReservesUsdM: 2200,
+    activityIndex: 101,
+    credibility: 68,
+    treasuryDeficitTrn: -0.4,
+    maturityWall: {
+      bucketsTrn: [8, 8, 8, 8, 8, 8], // 16.7% uniform
+      indexedLongTermDebtTrn: 0,
+      indexedType: null,
+      lastSwapMonth: null,
+    },
+  });
+  const executiveCalm = applyExecutiveTechnicalBoardPolicy(basePolicy, calmSnap);
+  assert.equal(executiveCalm.pgnmLimitPct, 20);
+  assert.equal(executiveCalm.fxCircuitBreakerEnabled, false);
+  assert.equal(executiveCalm.conditionalBuyEnabled, true);
+  assert.equal(executiveCalm.term90DayBonusPct, 0);
+  assert.equal(executiveCalm.sterilizationStrategy, 'fix-rate');
+  assert.equal(executiveCalm.exportBlendScheme, '100-0');
+});
+
+test('Etapa 4 · Semáforo de Riesgo Preventivo: detecta inconsistencias críticas y valida consistencia verde', () => {
+  const cfg = getScenarioConfigById('herencia-critica');
+  const current = sanitizeSnapshot({
+    ...cfg.initialState,
+    monthlyInflation: 6.5,
+    remInflation3m: 7.0,
+    fxGap: 38,
+    netReservesUsdM: 1200,
+    itcrm: 92,
+    credibility: 52,
+    remuneratedLiabilitiesTrn: 30,
+    maturityWall: {
+      bucketsTrn: [6, 6, 6, 6, 3, 3], // 20% max
+      indexedLongTermDebtTrn: 0,
+      indexedType: null,
+      lastSwapMonth: null,
+    },
+  });
+
+  // Case 1: Strongly negative real rate + open FX gap + projected ITCRM < 76 -> red alert
+  const riskyProjected = sanitizeSnapshot({ ...current, itcrm: 74.5, netReservesUsdM: 800 });
+  const riskyPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 30, // TEM ~2.5% vs REM 7.0% => -4.5 pp
+    treasuryAssistance: true,
+    statement: '',
+  };
+  const redSemaphore = evaluatePreventiveRiskSemaphore(current, riskyProjected, riskyPolicy, 30);
+  assert.equal(redSemaphore.level, 'red');
+  assert.equal(redSemaphore.label, 'Riesgo Alto');
+  assert.ok(redSemaphore.warnings.length >= 2);
+
+  // Case 2: Single non-critical warning (concentrated maturity wall only) -> amber
+  const wallCurrent = sanitizeSnapshot({
+    ...current,
+    remInflation3m: 4.0,
+    monthlyInflation: 3.5,
+    fxGap: 14,
+    maturityWall: {
+      bucketsTrn: [15, 5, 4, 2, 2, 2], // 50% in M+1
+      indexedLongTermDebtTrn: 0,
+      indexedType: null,
+      lastSwapMonth: null,
+    },
+  });
+  const healthyProjected = sanitizeSnapshot({ ...wallCurrent, itcrm: 98, netReservesUsdM: 1450 });
+  const wallPolicy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    policyRateTna: 65,
+    term90DayBonusPct: 0,
+    treasuryAssistance: false,
+    statement: '',
+  };
+  const amberSemaphore = evaluatePreventiveRiskSemaphore(wallCurrent, healthyProjected, wallPolicy, 65);
+  assert.equal(amberSemaphore.level, 'amber');
+  assert.equal(amberSemaphore.label, 'Precaución');
+  assert.equal(amberSemaphore.warnings.length, 1);
+
+  // Case 3: Consistent policy -> green
+  const greenSemaphore = evaluatePreventiveRiskSemaphore(
+    wallCurrent,
+    healthyProjected,
+    { ...wallPolicy, term90DayBonusPct: 5 },
+    65
+  );
+  assert.equal(greenSemaphore.level, 'green');
+  assert.equal(greenSemaphore.label, 'Consistente');
+  assert.equal(greenSemaphore.warnings.length, 0);
+});
+
+test('Etapa 4 · Rasgo Dinámico Saneador Patrimonial (balance-cleaner): 4 rasgos en árbol, Nv.I a 3t, Nv.II a 6t y bonos', () => {
+  let tree = createInitialPresidentTraitTree();
+  assert.equal(tree.traits.length, 4);
+  assert.ok(tree.traits.some((t) => t.id === 'balance-cleaner' && t.name === 'Saneador Patrimonial'));
+
+  for (let i = 0; i < 3; i++) {
+    tree = evolvePresidentTraitTree(tree, {
+      realRatePositive: false,
+      treasuryAssistance: false,
+      activityIndex: 95,
+      productiveCreditQuotaPct: 0,
+      isUnifiedFloat: false,
+      fxGap: 30,
+      reservesDeltaUsdM: -100,
+      realSolvencyRatioPct: 52,
+      balanceImproved: true,
+    });
+  }
+  const lv1 = tree.traits.find((t) => t.id === 'balance-cleaner');
+  assert.equal(lv1?.level, 1);
+  assert.equal(tree.dominantTraitId, 'balance-cleaner');
+  const modsLv1 = getActiveTraitModifiers(tree);
+  assert.equal(modsLv1.credibilityBonusPts, 1);
+  assert.equal(modsLv1.auctionPremiumDiscountPct, 0.1);
+
+  for (let i = 0; i < 3; i++) {
+    tree = evolvePresidentTraitTree(tree, {
+      realRatePositive: false,
+      treasuryAssistance: false,
+      activityIndex: 95,
+      productiveCreditQuotaPct: 0,
+      isUnifiedFloat: false,
+      fxGap: 30,
+      reservesDeltaUsdM: -100,
+      realSolvencyRatioPct: 60,
+      balanceImproved: true,
+    });
+  }
+  const lv2 = tree.traits.find((t) => t.id === 'balance-cleaner');
+  assert.equal(lv2?.level, 2);
+  const modsLv2 = getActiveTraitModifiers(tree);
+  assert.equal(modsLv2.credibilityBonusPts, 2);
+  assert.equal(modsLv2.auctionPremiumDiscountPct, 0.2);
+  assert.equal(modsLv2.remReliefPp, 0.35);
+});
+
+test('Etapa 5 · Canasta Regional Ponderada (USD/BRL/EUR-CNY) amortigua shock de devaluación de Brasil sobre ITCRM', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const brazilSwan = createBlackSwanEvent('brazil-devaluation', 12);
+  const baseWithBrazilShock = sanitizeSnapshot({
+    ...cfg.initialState,
+    month: 12,
+    itcrm: 98,
+    globalContext: {
+      ...cfg.initialState.globalContext,
+      activeBlackSwan: brazilSwan,
+    },
+  });
+
+  const inflationTargetingSnap = sanitizeSnapshot({
+    ...baseWithBrazilShock,
+    nominalAnchor: createInitialNominalAnchorState('inflation-targeting', baseWithBrazilShock),
+  });
+  const regionalBasketSnap = sanitizeSnapshot({
+    ...baseWithBrazilShock,
+    nominalAnchor: createInitialNominalAnchorState('regional-basket', baseWithBrazilShock),
+  });
+
+  const policy: PolicyDecision = {
+    ...cfg.initialPolicy,
+    statement: '',
+  };
+
+  const itTurn = calculateBaseTurn(
+    inflationTargetingSnap,
+    policy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+  const basketTurn = calculateBaseTurn(
+    regionalBasketSnap,
+    policy,
+    cfg.initialShock,
+    defaultContext(cfg.trailingMonthlyInflations)
+  );
+
+  assert.equal(basketTurn.nextBaseSnapshot.nominalAnchor?.regime, 'regional-basket');
+  assert.ok(
+    basketTurn.nextBaseSnapshot.itcrm > itTurn.nextBaseSnapshot.itcrm + 0.4,
+    `Canasta Regional debe amortiguar la caída del ITCRM ante devaluación de Brasil (${basketTurn.nextBaseSnapshot.itcrm} vs ${itTurn.nextBaseSnapshot.itcrm})`
+  );
+});
+
+test('Etapa 5 · Régimen Bimonetario: remonetización endógena del colchón en estabilidad vs corrida USD bajo shock con crédito a no exportadores', () => {
+  const initialBimon = {
+    currencyCompetitionEnabled: false,
+    usdCreditNonExportersEnabled: false,
+    mattressUsdInflowTotalUsdM: 0,
+    lastMonthUsdFlowUsdM: 0,
+    usdDepositRunExposurePct: 12,
+    lastNotice: null,
+  };
+
+  // 1. Estabilidad (IPC bajo + Credibilidad alta) -> ingreso endógeno de USD del colchón sin emisión de pesos
+  const stableRes = evaluateBimonetarismTurn(initialBimon, {
+    currencyCompetitionEnabled: true,
+    usdCreditNonExportersEnabled: false,
+    monthlyInflation: 2.1,
+    credibility: 74,
+    netReservesDeltaUsdM: 350,
+    fxGap: 8,
+    activeBlackSwanId: null,
+    bankRunActive: false,
+  });
+  assert.ok(
+    stableRes.usdEncajeFlowUsdM > 150,
+    `Estabilidad + competencia de monedas debe atraer USD del colchón (got ${stableRes.usdEncajeFlowUsdM})`
+  );
+  assert.ok(stableRes.netReservesFlowUsdM > 0);
+  assert.ok(stableRes.activityDeltaPts > 0);
+
+  // 2. Shock político / pérdida de reservas + crédito USD a no exportadores -> amplifica corrida de depósitos USD
+  const stressNoNonExp = evaluateBimonetarismTurn(initialBimon, {
+    currencyCompetitionEnabled: true,
+    usdCreditNonExportersEnabled: false,
+    monthlyInflation: 9.5,
+    credibility: 30,
+    netReservesDeltaUsdM: -1200,
+    fxGap: 45,
+    activeBlackSwanId: 'super-dollar-fed',
+    bankRunActive: true,
+  });
+  const stressWithNonExp = evaluateBimonetarismTurn(initialBimon, {
+    currencyCompetitionEnabled: true,
+    usdCreditNonExportersEnabled: true,
+    monthlyInflation: 9.5,
+    credibility: 30,
+    netReservesDeltaUsdM: -1200,
+    fxGap: 45,
+    activeBlackSwanId: 'super-dollar-fed',
+    bankRunActive: true,
+  });
+  assert.ok(
+    stressWithNonExp.usdEncajeFlowUsdM < stressNoNonExp.usdEncajeFlowUsdM,
+    `Crédito USD a no exportadores bajo shock debe amplificar corrida de depósitos USD (${stressWithNonExp.usdEncajeFlowUsdM} vs ${stressNoNonExp.usdEncajeFlowUsdM})`
+  );
+  assert.ok(stressWithNonExp.fxGapDeltaPp > stressNoNonExp.fxGapDeltaPp);
+  assert.ok(stressWithNonExp.banksDeltaPts < stressNoNonExp.banksDeltaPts);
+});
+
+test('Etapa 5 · Microestructura de Deuda (Curva CER vs Tasa Fija y Recompra Soberana bajo la par)', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const baseSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    monthlyInflation: 4.5,
+    remuneratedLiabilitiesTrn: 20,
+    treasuryFxBufferUsdM: 900,
+    netReservesUsdM: 4500,
+    capitalMarkets: {
+      ...cfg.initialState.capitalMarkets!,
+      countryRiskBps: 1450,
+      al30dParityUsd: 50,
+    },
+  });
+
+  // 1. CER ahorra costo financiero cuando la inflación desacelera respecto al mes previo
+  const disinflationCer = evaluateCerVsFixedTurn(75, 20, 4.5, 2.8, 4.2);
+  assert.ok(
+    disinflationCer.interestDeltaTrn < 0,
+    `CER debe reducir costo financiero cuando desacelera el IPC (got interestDeltaTrn ${disinflationCer.interestDeltaTrn})`
+  );
+  assert.equal(disinflationCer.cerIndexationTrn, 0);
+
+  // 2. CER indexa el stock de deuda hacia arriba si ocurre un rebote inflacionario
+  const reboundCer = evaluateCerVsFixedTurn(75, 20, 4.5, 7.2, 4.2);
+  assert.ok(
+    reboundCer.cerIndexationTrn > 0,
+    `CER debe indexar al alza el stock de deuda ante rebote del IPC (got indexation ${reboundCer.cerIndexationTrn})`
+  );
+
+  // 3. Recompra de Bonos Soberanos bajo la par retira nominal > efectivo gastado y comprime EMBI
+  const buyback = executeSovereignBondBuyback(baseSnap, 300, 'treasury-surplus');
+  assert.equal(buyback.executed, true);
+  assert.ok(
+    (buyback.updatedSnapshot.debtMicrostructure?.sovereignFaceValueRetiredUsdM ?? 0) > 380,
+    `Recompra bajo la par con USD 300M debe rescatar más nominal que efectivo gastado (got ${buyback.updatedSnapshot.debtMicrostructure?.sovereignFaceValueRetiredUsdM})`
+  );
+  assert.ok(
+    (buyback.updatedSnapshot.capitalMarkets?.countryRiskBps ?? 9999) <
+      (baseSnap.capitalMarkets?.countryRiskBps ?? 0),
+    'Recompra soberana debe comprimir el Riesgo País (EMBI)'
+  );
+  assert.equal(
+    buyback.updatedSnapshot.treasuryFxBufferUsdM,
+    600,
+    'Recompra con superávit del Tesoro debe debitar del colchón USD sin tocar Reservas Netas'
+  );
+  assert.equal(buyback.updatedSnapshot.netReservesUsdM, baseSnap.netReservesUsdM);
+});
+
+test('Etapa 5 · Frente Sindical (Paritarias CGT/CTA) y Actualización Tarifaria (Congelar / Gradual / Sincerar)', () => {
+  const prevUnion = {
+    realWageIndex: 92,
+    wageFrequency: 'bimonthly' as const,
+    highInflationStreak: 2,
+    wageInertiaPp: 0.35,
+    utilityTariffPace: 'gradual' as const,
+    tariffCostCoveragePct: 52,
+    monthlySubsidyCostTrn: 0.55,
+    unionTension: 55,
+    lastNotice: null,
+  };
+
+  // 1. Inflación persistente >= 6% acorta paritarias a mensuales (+0.85 pp inercia)
+  const freezeRes = evaluateUnionAndTariffsTurn(prevUnion, {
+    utilityTariffPace: 'freeze',
+    currentMonthlyInf: 9.2,
+    projectedMonthlyInf: 9.0,
+    activityIndex: 96,
+  });
+  assert.equal(freezeRes.nextState.wageFrequency, 'monthly');
+  assert.equal(freezeRes.nextState.wageInertiaPp, 0.85);
+
+  // 2. Trade-off Tarifario: Congelar baja IPC de corto plazo pero aumenta subsidios fiscales; Sincerar sube IPC/tensión pero recorta subsidios
+  const sincRes = evaluateUnionAndTariffsTurn(prevUnion, {
+    utilityTariffPace: 'sinceramiento',
+    currentMonthlyInf: 9.2,
+    projectedMonthlyInf: 9.0,
+    activityIndex: 96,
+  });
+  assert.ok(
+    freezeRes.tariffCpiDeltaPp < sincRes.tariffCpiDeltaPp,
+    `Congelar tarifas debe dar menor impacto inmediato en IPC que Sincerar (${freezeRes.tariffCpiDeltaPp} vs ${sincRes.tariffCpiDeltaPp})`
+  );
+  assert.ok(
+    freezeRes.fiscalSubsidyDeltaTrn > sincRes.fiscalSubsidyDeltaTrn,
+    `Congelar debe aumentar subsidios (${freezeRes.fiscalSubsidyDeltaTrn}) frente a Sincerar (${sincRes.fiscalSubsidyDeltaTrn})`
+  );
+  assert.ok(
+    sincRes.nextState.tariffCostCoveragePct > freezeRes.nextState.tariffCostCoveragePct,
+    'Sincerar tarifas debe elevar la cobertura tarifaria'
+  );
+  assert.ok(
+    sincRes.nextState.unionTension > freezeRes.nextState.unionTension,
+    'Sincerar tarifas debe elevar más la tensión sindical que Congelar'
+  );
+});
+
+test('Etapa 5 · Estrés Bancario (3 salidas), Operaciones con Oro del BCRA y compatibilidad Modo Ejecutivo', () => {
+  const cfg = SCENARIOS['estabilizacion-fragil'];
+  const stressedSnap = sanitizeSnapshot({
+    ...cfg.initialState,
+    month: 8,
+    monetaryBaseTrn: 14.0,
+    credibility: 60,
+    netReservesUsdM: 4200,
+    politicalTension: 35,
+    pendingBankingStress: createBankingStressEvent(8, {
+      realRateDiffPct: 7.2,
+      al30dParityUsd: 38,
+      banksHealth: 36,
+    }),
+  });
+
+  // 1. Estrés bancario: 3 resoluciones con efectos diferenciados
+  const resRediscounts = resolveBankingStressEvent(stressedSnap, 'rediscounts');
+  assert.equal(resRediscounts.updatedSnapshot.pendingBankingStress, null);
+  assert.ok(
+    resRediscounts.updatedSnapshot.monetaryBaseTrn > stressedSnap.monetaryBaseTrn,
+    'Asistencia por Redescuentos debe emitir Base Monetaria'
+  );
+
+  const resPrivate = resolveBankingStressEvent(stressedSnap, 'private-rescue');
+  assert.equal(resPrivate.updatedSnapshot.pendingBankingStress, null);
+  assert.equal(
+    resPrivate.updatedSnapshot.monetaryBaseTrn,
+    stressedSnap.monetaryBaseTrn,
+    'Rescate privado ADEBA/ABA no debe emitir Base Monetaria'
+  );
+  assert.ok(resPrivate.updatedSnapshot.credibility >= stressedSnap.credibility);
+
+  const resIntervention = resolveBankingStressEvent(stressedSnap, 'bank-intervention');
+  assert.equal(resIntervention.updatedSnapshot.pendingBankingStress, null);
+  assert.ok(
+    (resIntervention.updatedSnapshot.usdDepositEncajesUsdM ?? 0) <
+      (stressedSnap.usdDepositEncajesUsdM ?? 0),
+    'Intervención de la entidad debe disparar retiro preventivo de depósitos USD'
+  );
+
+  // 2. Operaciones con Oro del BCRA: Envío al BIS, Repo (+850M Netas + tensión política), Repatriación
+  const goldBis = executeGoldOperation(stressedSnap, 'send-bis-yield');
+  assert.equal(goldBis.executed, true);
+  assert.equal(goldBis.updatedSnapshot.goldOperations?.goldAbroadUsdM, 1000);
+  assert.ok((goldBis.updatedSnapshot.goldOperations?.monthlyYieldUsdM ?? 0) > 0);
+
+  const goldRepo = executeGoldOperation(goldBis.updatedSnapshot, 'gold-repo-usd');
+  assert.equal(goldRepo.executed, true);
+  assert.equal(
+    goldRepo.updatedSnapshot.netReservesUsdM,
+    goldBis.updatedSnapshot.netReservesUsdM + 850,
+    'Repo de Oro debe acreditar +USD 850M de liquidez inmediata en Reservas Netas'
+  );
+  assert.ok(
+    (goldRepo.updatedSnapshot.politicalTension ?? 0) > (goldBis.updatedSnapshot.politicalTension ?? 0),
+    'Repo de Oro debe elevar la tensión política por filtraciones'
+  );
+
+  const goldRepat = executeGoldOperation(goldRepo.updatedSnapshot, 'repatriate-gold');
+  assert.equal(goldRepat.executed, true);
+  assert.equal(goldRepat.updatedSnapshot.goldOperations?.goldPledgedRepoUsdM, 0);
+
+  // 3. Sandbox manual shock 'banking-stress' inyecta evento modal inmediatamente
+  const sandboxInjected = applySandboxManualShock(cfg.initialState, 'banking-stress', []);
+  assert.ok(sandboxInjected.updatedSnapshot.pendingBankingStress !== null);
+
+  // 4. Modo Ejecutivo auto-gestiona CER y crédito USD a no exportadores preservando competencia de monedas y tarifas
+  const execPolicy = applyExecutiveTechnicalBoardPolicy(
+    {
+      ...cfg.initialPolicy,
+      currencyCompetitionEnabled: true,
+      usdCreditNonExportersEnabled: true,
+      cerIssuanceSharePct: 100,
+      utilityTariffPace: 'sinceramiento',
+      statement: '',
+    },
+    sanitizeSnapshot({
+      ...cfg.initialState,
+      monthlyInflation: 9.0,
+      remInflation3m: 11.0,
+      netReservesUsdM: -1500,
+    })
+  );
+  assert.equal(execPolicy.currencyCompetitionEnabled, true, 'Modo Ejecutivo preserva Competencia de Monedas');
+  assert.equal(execPolicy.utilityTariffPace, 'sinceramiento', 'Modo Ejecutivo preserva Actualización Tarifaria');
+  assert.equal(execPolicy.usdCreditNonExportersEnabled, false, 'Modo Ejecutivo apaga crédito USD a no exportadores con reservas negativas');
+  assert.equal(execPolicy.cerIssuanceSharePct, 0, 'Modo Ejecutivo reduce CER a 0% ante rebote esperado de inflación');
+});

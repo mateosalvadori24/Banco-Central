@@ -84,8 +84,8 @@ export function buildLiveTickerHeadlines(
     const alloc = current.lastTreasurySurplusAllocation;
     items.push(
       alloc
-        ? `TESORO EN SUPERÁVIT PRIMARIO (+$${surplusB} B/mes) · Recompró USD ${alloc.letrasBuybackUsdM}M de Letras Intransferibles y sumó USD ${alloc.fxBufferUsdM}M al colchón de deuda`
-        : `TESORO EN SUPERÁVIT PRIMARIO (+$${surplusB} B/mes) · Disciplina fiscal de ${current.fiscalDisciplineStreak ?? 0} turnos fortalece la solvencia patrimonial`
+        ? `TESORO EN SUPERÁVIT (+$${surplusB} B/mes) · +$${formatNumber(alloc.treasuryAccountDepositTrn ?? 0, 2)} B en Cta. Cte. BCRA, recompró USD ${alloc.letrasBuybackUsdM}M de Letras y sumó USD ${alloc.fxBufferUsdM}M para deuda`
+        : `TESORO EN SUPERÁVIT (+$${surplusB} B/mes) · Disciplina fiscal de ${current.fiscalDisciplineStreak ?? 0} turnos fortalece la solvencia patrimonial`
     );
   }
   if (current.congress) {

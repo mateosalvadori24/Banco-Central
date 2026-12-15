@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import {
   ArrowRightLeft,
   Building2,
   Globe2,
   Landmark,
   Plane,
+  Plus,
   RefreshCw,
   ShieldCheck,
   XCircle,
@@ -21,6 +23,7 @@ import type {
   LiquidityAgreement,
   MacroSnapshot,
   MultilateralInstitutionId,
+  RoadshowSpeechTone,
 } from '../simulation/types';
 import { formatNumber, formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
@@ -30,14 +33,32 @@ interface ExternalRelationsPanelProps {
   cepoLayers: CepoLayers;
   activeAgreement: LiquidityAgreement | null;
   lastDiplomacyNotice: string | null;
-  onToggleChinaSwapFreeUse: (action: 'activate' | 'renew' | 'repay') => void;
+  onToggleChinaSwapFreeUse: (action: 'activate' | 'renew' | 'expand' | 'repay') => void;
   onToggleSmlBrazil: () => void;
-  onExecuteInvestorRoadshow: () => void;
+  onExecuteInvestorRoadshow: (speechTone: RoadshowSpeechTone) => void;
   onDisburseMultilateral: (institutionId: MultilateralInstitutionId) => void;
   onRequestProactiveImfAdvance: () => void;
   onOpenSwapModal?: () => void;
   disabled?: boolean;
 }
+
+const ROADSHOW_TONES: { id: RoadshowSpeechTone; label: string; hint: string }[] = [
+  {
+    id: 'orthodox-hawk',
+    label: 'Ortodoxo',
+    hint: 'Ancla fiscal + tasa real (-150/-215 pb; Boomerang más duro si emites)',
+  },
+  {
+    id: 'pragmatic-anchor',
+    label: 'Pragmático',
+    hint: 'Consistencia macro balanceada (-135/-190 pb ante S&P/Moody’s)',
+  },
+  {
+    id: 'pro-growth',
+    label: 'Crecimiento',
+    hint: 'Actividad y salida del cepo (-120/-165 pb; Boomerang acotado)',
+  },
+];
 
 const MULTILATERAL_ORDER: MultilateralInstitutionId[] = ['bid', 'world-bank', 'caf'];
 
@@ -54,10 +75,14 @@ export function ExternalRelationsPanel({
   onOpenSwapModal,
   disabled = false,
 }: ExternalRelationsPanelProps) {
+  const [selectedRoadshowTone, setSelectedRoadshowTone] =
+    useState<RoadshowSpeechTone>('pragmatic-anchor');
   const chinaSwap = normalizeChinaSwapFreeUseState(current.chinaSwapFreeUse);
   const smlBrazil = normalizeSmlBrazilState(current.smlBrazil);
   const roadshow = normalizeInvestorRoadshowState(current.investorRoadshow);
   const multilateral = normalizeMultilateralCreditsState(current.multilateralCredits);
+  const chinaExpandedCount = chinaSwap.expandedTranches ?? 0;
+  const chinaMonthlyInterestUsdM = 55 + chinaExpandedCount * 30;
 
   const displayNotice =
     lastDiplomacyNotice ??
@@ -115,18 +140,19 @@ export function ExternalRelationsPanel({
 
             <p className="text-[11px] text-slate-300 leading-relaxed">
               Tramo RMB de libre disponibilidad (+{formatUsdM(chinaSwap.notionalUsdM)} Brutas). Paga
-              importaciones (+USD {chinaSwap.monthlyImportShieldUsdM}M/mes neto) con USD 55M/mes de
-              interés.
+              importaciones (+USD {chinaSwap.monthlyImportShieldUsdM}M/mes neto) con USD{' '}
+              {chinaMonthlyInterestUsdM}M/mes de interés
+              {chinaExpandedCount > 0 ? ` · ${chinaExpandedCount}/2 ampliaciones` : ''}.
             </p>
 
             {isImfActive && (
               <div className="text-[10px] font-mono text-amber-300">
-                Sensibilidad FMI: activar eleva +USD 250M la meta de reservas.
+                Sensibilidad FMI: activar/ampliar eleva meta de reservas (+USD 250M / +300M).
               </div>
             )}
           </div>
 
-          <div className="pt-2 border-t border-[#1A2230] flex flex-wrap gap-2">
+          <div className="pt-2 border-t border-[#1A2230] flex flex-wrap gap-1.5">
             {!chinaSwap.active ? (
               <button
                 type="button"
@@ -140,27 +166,38 @@ export function ExternalRelationsPanel({
                   : 'Activar Tramo RMB'}
               </button>
             ) : (
-              <>
+              <div className="grid grid-cols-2 gap-1.5 w-full">
                 <button
                   type="button"
                   disabled={disabled}
                   data-testid="btn-china-swap-renew"
                   onClick={() => onToggleChinaSwapFreeUse('renew')}
-                  className="flex-1 px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-slate-950 font-semibold text-xs transition-colors cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                  className="px-2 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-slate-950 font-semibold text-[11px] transition-colors cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap"
                 >
-                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                  <span>Renovar (+6m)</span>
+                  <RefreshCw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>Renovar</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled || chinaExpandedCount >= 2 || current.credibility < 30}
+                  data-testid="btn-china-swap-expand"
+                  onClick={() => onToggleChinaSwapFreeUse('expand')}
+                  title="Ampliar tramo RMB en +USD 2.000M Brutas (+USD 150M/mes cobertura importaciones)"
+                  className="px-2 py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 font-semibold text-[11px] transition-colors cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                >
+                  <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{chinaExpandedCount >= 2 ? 'Tope 2/2' : 'Ampliar'}</span>
                 </button>
                 <button
                   type="button"
                   disabled={disabled}
                   data-testid="btn-china-swap-repay"
                   onClick={() => onToggleChinaSwapFreeUse('repay')}
-                  className="px-2.5 py-1.5 rounded bg-[#23161B] hover:bg-red-950/60 border border-red-700/50 text-red-200 font-medium text-xs transition-colors cursor-pointer whitespace-nowrap"
+                  className="col-span-2 px-2 py-1.5 rounded bg-[#23161B] hover:bg-red-950/60 border border-red-700/50 text-red-200 font-medium text-[11px] transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  Cancelar
+                  Cancelar Tramo RMB
                 </button>
-              </>
+              </div>
             )}
           </div>
         </div>
@@ -248,15 +285,56 @@ export function ExternalRelationsPanel({
             </div>
 
             <p className="text-[11px] text-slate-300 leading-relaxed">
-              Presentación ante fondos en Wall Street y Londres. Comprime Riesgo País (-135/-190 pb) y
-              mejora Calificación Semestral si hay fundamentos; dispara efecto Boomerang si emites.
+              Presentación técnica ante fondos de Wall Street y Londres antes de la revisión de
+              S&amp;P/Moody&apos;s. Si los fundamentos avalan el discurso, comprime Riesgo País y
+              reabre crédito voluntario.
             </p>
 
-            <div className="text-[10px] font-mono tabular-nums text-slate-400">
-              Riesgo País actual:{' '}
-              <span className="text-amber-300">
-                {(current.capitalMarkets?.countryRiskBps ?? 1400).toLocaleString('es-AR')} pb
+            {/* Technical Speech Tone Selector */}
+            <div className="space-y-1">
+              <div className="text-[9.5px] font-mono text-slate-400 uppercase tracking-wide">
+                Tono del discurso técnico
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {ROADSHOW_TONES.map((tone) => {
+                  const active = selectedRoadshowTone === tone.id;
+                  return (
+                    <button
+                      key={tone.id}
+                      type="button"
+                      disabled={disabled || roadshow.cooldownMonthsRemaining > 0}
+                      data-testid={`roadshow-tone-${tone.id}`}
+                      aria-pressed={active}
+                      title={tone.hint}
+                      onClick={() => setSelectedRoadshowTone(tone.id)}
+                      className={`px-2 py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                        active
+                          ? 'bg-sky-950/60 border-sky-400 text-sky-200'
+                          : 'bg-[#0A0E16] border-[#1F293B] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tone.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-400">
+              <span>
+                Riesgo País:{' '}
+                <span className="text-amber-300">
+                  {(current.capitalMarkets?.countryRiskBps ?? 1400).toLocaleString('es-AR')} pb
+                </span>
               </span>
+              {roadshow.voluntaryCreditReopened && (
+                <span
+                  data-testid="roadshow-voluntary-credit-badge"
+                  className="text-emerald-400 font-semibold"
+                >
+                  Crédito voluntario abierto
+                </span>
+              )}
             </div>
           </div>
 
@@ -265,7 +343,7 @@ export function ExternalRelationsPanel({
               type="button"
               disabled={disabled || roadshow.cooldownMonthsRemaining > 0}
               data-testid="btn-execute-roadshow"
-              onClick={onExecuteInvestorRoadshow}
+              onClick={() => onExecuteInvestorRoadshow(selectedRoadshowTone)}
               className="w-full px-3 py-1.5 rounded bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-colors cursor-pointer"
             >
               {roadshow.cooldownMonthsRemaining > 0

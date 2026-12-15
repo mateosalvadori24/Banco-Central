@@ -58,15 +58,18 @@ export type SterilizationAuctionStrategy = 'fix-rate' | 'absorb-quantity';
 export type NominalAnchorRegime =
   | 'inflation-targeting'
   | 'monetary-aggregates'
-  | 'fx-bands';
+  | 'fx-bands'
+  | 'regional-basket';
 
-export type FxBandWidthPct = 5 | 10 | 15 | 25;
+export type FxBandWidthPct = 5 | 10 | 15 | 25 | 30;
 
 export type FxBandDefenseMode = 'full-defense' | 'cap-400m' | 'informative-band' | 'no-spot';
 
 export type RateCorridorMode = 'manual-tna' | 'real-rate-target';
 
 export type Term90DayBonusPct = 0 | 5 | 10 | 15;
+
+export type TermBonusTenorDays = 30 | 90 | 180;
 
 export type ExportBlendScheme = '100-0' | '80-20' | '70-30' | '50-50';
 
@@ -128,16 +131,18 @@ export interface NominalAnchorState {
   bandBroken: boolean;
   /** Latest operational headline triggered by the nominal anchor */
   lastAnchorEvent: string | null;
-  /** Configurable symmetric width (±5%, ±10%, ±15%, ±25%) around official FX under FX Bands */
+  /** Configurable symmetric width (±5%, ±10%, ±15%, ±25%, ±30%) around official FX under FX Bands */
   bandWidthPct?: FxBandWidthPct;
   /** Average monthly crawling rate (%) applied to FX band (0 to 15) */
   bandCrawlingPct?: number;
-  /** Asymmetric monthly crawling rate (%) applied to FX band floor (0 to 15) */
+  /** Asymmetric monthly crawling rate (%) applied to FX band floor/center (0 to 15) */
   bandFloorCrawlingPct?: number;
   /** Asymmetric monthly crawling rate (%) applied to FX band ceiling (0 to 15) */
   bandCeilingCrawlingPct?: number;
   /** Ceiling defense policy when official FX stress tests the upper band */
   bandDefenseMode?: FxBandDefenseMode;
+  /** Configurable max USD sale per turn under bounded ceiling defense ('cap-400m', default 400M, range 100..2000M) */
+  bandDefenseCapUsdM?: number;
 }
 
 export interface RateCorridorMetrics {
@@ -179,7 +184,15 @@ export type RealMinisterId =
   | 'alfonso-prat-gay'
   | 'martin-guzman'
   | 'sergio-massa'
-  | 'ricardo-lopez-murphy';
+  | 'ricardo-lopez-murphy'
+  | 'domingo-cavallo';
+
+export interface MinisterPresidentSynergy {
+  label: string;
+  tone: 'synergy' | 'neutral' | 'tension';
+  monthlyMinistryDelta: -1 | 0 | 1;
+  summary: string;
+}
 
 export type PoliticalPartyId = 'lla' | 'pro' | 'uxp' | 'ucr-federal';
 
@@ -203,6 +216,7 @@ export interface CongressionalBalanceState {
 
 export interface TreasurySurplusAllocation {
   surplusTrn: number;
+  treasuryAccountDepositTrn?: number;
   letrasBuybackUsdM: number;
   fxBufferUsdM: number;
   summary: string;
@@ -309,7 +323,9 @@ export type SandboxShockId =
   | 'devaluation-30'
   | 'soy-boom'
   | 'bank-run'
-  | 'massive-emission';
+  | 'massive-emission'
+  | 'banking-stress'
+  | 'crisis-room';
 
 export interface SandboxShockPreset {
   id: SandboxShockId;
@@ -644,7 +660,8 @@ export interface LegislativeAgendaEvent {
 export type DynamicPresidentTraitId =
   | 'monetary-hawk'
   | 'pragmatic-developer'
-  | 'fx-architect';
+  | 'fx-architect'
+  | 'balance-cleaner';
 
 export type TraitLevel = 0 | 1 | 2;
 
@@ -657,13 +674,107 @@ export interface DynamicPresidentTrait {
   bonusSummary: string;
   tradeoffSummary: string;
   criteriaSummary: string;
-  tone: 'cyan' | 'emerald' | 'amber';
+  tone: 'cyan' | 'emerald' | 'amber' | 'violet';
 }
 
 export interface PresidentTraitTreeState {
   traits: DynamicPresidentTrait[];
   dominantTraitId: DynamicPresidentTraitId | null;
   summaryLabel: string;
+}
+
+export type BoardComplexityMode = 'executive' | 'full';
+
+export type PreventiveRiskLevel = 'green' | 'amber' | 'red';
+
+export interface PreventiveRiskSemaphore {
+  level: PreventiveRiskLevel;
+  label: string;
+  warnings: string[];
+}
+
+export interface BimonetarismState {
+  currencyCompetitionEnabled: boolean;
+  usdCreditNonExportersEnabled: boolean;
+  /** Cumulative USD remonetization captured by the local financial system (USD Millions) */
+  mattressUsdInflowTotalUsdM: number;
+  /** Latest month endogenous USD inflow or deposit flight (USD Millions) */
+  lastMonthUsdFlowUsdM: number;
+  /** Exposure index to USD deposit runs under shocks (%) */
+  usdDepositRunExposurePct: number;
+  lastNotice: string | null;
+}
+
+export type CerIssuanceSharePct = 0 | 25 | 50 | 75 | 100;
+
+export type SovereignBuybackSource = 'treasury-surplus' | 'reserves';
+
+export interface DebtMicrostructureState {
+  /** Current share of BCRA/short-term debt indexed to CPI (CER %) vs Fixed Nominal Rate (LECAPs) */
+  cerIssuanceSharePct: CerIssuanceSharePct;
+  fixedIssuanceSharePct: number;
+  /** Latest month interest delta from CER vs Fixed (negative = savings, positive = extra cost, Trillions ARS) */
+  lastMonthInterestDeltaTrn: number;
+  /** Latest month CER principal indexation surcharge on inflation rebound (Trillions ARS) */
+  lastMonthCerIndexationTrn: number;
+  sovereignBuybackTotalUsdM: number;
+  sovereignFaceValueRetiredUsdM: number;
+  lastBuybackNotice: string | null;
+}
+
+export type WageNegotiationFrequency = 'quarterly' | 'bimonthly' | 'monthly';
+
+export type UtilityTariffPace = 'freeze' | 'gradual' | 'sinceramiento';
+
+export interface UnionTariffState {
+  /** Real Wage Index (Base 100) tracked by CGT / CTA */
+  realWageIndex: number;
+  /** Paritarias bargaining frequency: shortens under persistent high inflation */
+  wageFrequency: WageNegotiationFrequency;
+  /** Consecutive months with monthlyInflation >= 6% driving shorter paritarias */
+  highInflationStreak: number;
+  /** Structural monthly inflation inertia added by distributive wage bargaining (pp) */
+  wageInertiaPp: number;
+  /** Coordinated tariff update pace with Economy Ministry */
+  utilityTariffPace: UtilityTariffPace;
+  /** Utility tariff cost coverage ratio (20%..100%) */
+  tariffCostCoveragePct: number;
+  /** Monthly Treasury energy & transport subsidy burden (Trillions ARS) */
+  monthlySubsidyCostTrn: number;
+  /** Union & social conflict tension (0..100) */
+  unionTension: number;
+  lastNotice: string | null;
+}
+
+export type BankingStressChoice = 'rediscounts' | 'private-rescue' | 'bank-intervention';
+
+export interface BankingStressEvent {
+  id: string;
+  month: number;
+  dateLabel: string;
+  bankName: string;
+  title: string;
+  description: string;
+  triggerReason: string;
+  liquidityShortfallTrn: number;
+}
+
+export type GoldOperationAction = 'send-bis-yield' | 'gold-repo-usd' | 'repatriate-gold';
+
+export interface GoldOperationsState {
+  /** Total BCRA gold holdings (USD Millions, default ~4500M) */
+  totalGoldUsdM: number;
+  /** Gold bullion transferred abroad (BIS / London) in USD Millions */
+  goldAbroadUsdM: number;
+  /** Gold bullion pledged as collateral in Repo facilities (USD Millions) */
+  goldPledgedRepoUsdM: number;
+  /** Active immediate USD Repo loan backed by BCRA gold (USD Millions) */
+  activeGoldRepoLoanUsdM: number;
+  /** Monthly financial yield earned on gold placed abroad (USD Millions) */
+  monthlyYieldUsdM: number;
+  /** Whether opposition / press leak over gold shipments was triggered */
+  leakRiskTriggered: boolean;
+  lastNotice: string | null;
 }
 
 export type FiscalPactType =
@@ -703,6 +814,8 @@ export interface ChinaSwapFreeUseState {
   notionalUsdM: number;
   monthlyImportShieldUsdM: number;
   renewalsCount: number;
+  /** Number of additional +USD 2.000M RMB free-use tranches expanded (0–2) */
+  expandedTranches?: number;
   lastNotice: string | null;
 }
 
@@ -714,12 +827,17 @@ export interface BilateralSmlBrazilState {
   lastNotice: string | null;
 }
 
+export type RoadshowSpeechTone = 'orthodox-hawk' | 'pragmatic-anchor' | 'pro-growth';
+
 export interface InvestorRoadshowState {
   lastExecutedMonth: number | null;
   cooldownMonthsRemaining: number;
   countryRiskBonusBps: number;
   ratingScoreBonusPts: number;
   lastOutcomeTone: 'positive' | 'negative' | null;
+  lastSpeechTone?: RoadshowSpeechTone | null;
+  /** True when a credible Roadshow compressed spreads enough to reopen voluntary external Treasury credit */
+  voluntaryCreditReopened?: boolean;
   lastNotice: string | null;
 }
 
@@ -791,6 +909,8 @@ export interface RofexContract {
   strikeFx: number;
 }
 
+export type ImfCorrectiveMeasure = 'accelerate-crawling' | 'raise-encajes' | 'cap-futures';
+
 export interface LiquidityAgreement {
   id: string;
   type: LiquidityAgreementType;
@@ -816,6 +936,8 @@ export interface LiquidityAgreement {
   /** 2-turn corrective commitment window attached to a Waiver */
   correctivePlanTurnsRemaining?: number;
   correctiveTargetSummary?: string;
+  /** Specific 2-turn policy commitment chosen by the player in the IMF Waiver negotiation */
+  correctiveMeasure?: ImfCorrectiveMeasure;
   /** Number of front-loaded IMF disbursements negotiated */
   advanceDisbursementsUsed?: number;
 }
@@ -848,18 +970,20 @@ export interface SectorMessages {
 }
 
 export interface PolicyDecision {
-  /** Passive Repo Rate / Floor of Interest Rate Corridor (Tasa de Pases Pasivos - TNA %) from 10 to 500 */
+  /** Passive Repo Rate / Floor of Interest Rate Corridor (Tasa de Pases Pasivos - TNA %) from 10 to 1000 */
   policyRateTna: number;
-  /** Active Repo Rate / Ceiling of Interest Rate Corridor (Tasa de Pases Activos - TNA %, always >= policyRateTna up to 500) */
+  /** Active Repo Rate / Ceiling of Interest Rate Corridor (Tasa de Pases Activos - TNA %, always >= policyRateTna up to 1000) */
   activeRepoRateTna?: number;
   /** Rate Corridor targeting mode: manual TNA or automatic real spread over REM 3M */
   rateCorridorMode?: RateCorridorMode;
-  /** Target monthly real spread over REM 3M (-5 to +10 pp) when rateCorridorMode === 'real-rate-target' */
+  /** Target monthly real spread over REM 3M (-10.0 to +25.0 pp) when rateCorridorMode === 'real-rate-target' */
   targetRealSpreadPp?: number;
-  /** Independent minimum retail Plazo Fijo TNA (%) from 10 to 500 to retain peso deposits without raising Letras cost */
+  /** Independent minimum retail Plazo Fijo TNA (%) from 10 to 1000 to retain peso deposits without raising Letras cost */
   minPlazoFijoRateTna?: number;
-  /** Term premium over Pases (0%, +5%, +10%, +15%) to migrate banks into 90-day Letras */
+  /** Term premium over Pases (0%, +5%, +10%, +15%) to migrate banks organically into longer Letras */
   term90DayBonusPct?: Term90DayBonusPct;
+  /** Target tenor (30, 90, or 180 days) for the organic Term Premium migration curve */
+  termBonusTenorDays?: TermBonusTenorDays;
   /** Bank Reserve Requirements composite (Encajes %) from 5 to 60 */
   reserveRequirementPct: number;
   /** Peso Sight Deposit Reserve Requirement (Encaje Pesos Vista %) from 10 to 70 */
@@ -888,6 +1012,8 @@ export interface PolicyDecision {
   conditionalBuyEnabled?: boolean;
   /** Scheduled conditional USD purchase quota (USD Millions, 0 to 2000) */
   conditionalBuyQuotaUsdM?: number;
+  /** When true, conditional FX purchases operate in "Libre" (unbounded market-surplus) mode instead of a fixed USD cap */
+  conditionalBuyUnlimited?: boolean;
   /** Enable intraday FX Volatility Circuit Breaker (±2.5% threshold flash ROFEX/micro-intervention) */
   fxCircuitBreakerEnabled?: boolean;
   /** Configurable Export Blend Scheme (Official / CCL split) */
@@ -900,8 +1026,168 @@ export interface PolicyDecision {
   rofexIntervention: RofexInterventionLevel;
   /** Whether to grant Treasury monetary assistance (fiscal money printing) */
   treasuryAssistance: boolean;
+  /** Etapa 5: Transactional USD currency competition (remonetización en dólares) */
+  currencyCompetitionEnabled?: boolean;
+  /** Etapa 5: Allow domestic USD credit to non-exporter sectors */
+  usdCreditNonExportersEnabled?: boolean;
+  /** Etapa 5: Share of Letras/LECAPs issuance indexed to CPI (CER %) vs Fixed Nominal Rate */
+  cerIssuanceSharePct?: CerIssuanceSharePct;
+  /** Etapa 5: Coordinated public utility tariff update pace with Economy Ministry */
+  utilityTariffPace?: UtilityTariffPace;
   /** Official Board Statement / Forward Guidance (max 300 chars) */
   statement: string;
+}
+
+// --- Etapa 6: Poder Normativo BCRA (Comunicaciones "A" Directas) ---
+
+export type WalletEncajePct = 0 | 10 | 20 | 30;
+export type ExporterSettlementDays = 15 | 30 | 90 | 180;
+export type ImporterAccessMode = 'spot' | '30-60-90' | 'administered';
+export type ConsumerCreditMode = 'inactive' | 'moderate' | 'aggressive';
+export type CorporateDebtAccessPct = 0 | 40 | 100;
+
+export interface NormativaComAState {
+  /** Reserve requirement on virtual wallets & money market funds (0 | 10 | 20 | 30%) */
+  walletEncajePct: WalletEncajePct;
+  /** Max settlement days in MULC for exporters (15 | 30 | 90 | 180) */
+  exporterSettlementDays: ExporterSettlementDays;
+  /** Importer MULC payment schedule */
+  importerAccessMode: ImporterAccessMode;
+  /** Credit card revolving cap & reduced-encaje consumer installment lines */
+  consumerCreditMode: ConsumerCreditMode;
+  /** Official FX market access share for private corporate debt maturities & remittances (0 | 40 | 100%) */
+  corporateDebtAccessPct: CorporateDebtAccessPct;
+  /** Last monthly notice summarizing Comunicación "A" effects */
+  lastNotice?: string | null;
+}
+
+// --- Etapa 6: Iniciativa Legislativa, Dictamen Presupuestario y Entes Estatales ---
+
+export type BcraBillId =
+  | 'charter-single-mandate'
+  | 'ban-treasury-advances'
+  | 'capital-repatriation-cera'
+  | 'currency-competition-law';
+
+export type BudgetOpinionChoice = 'endorse' | 'warn-inconsistency';
+
+export type StateEntityAgreementId = 'anses-fgs' | 'banco-nacion' | 'enarsa-cammesa';
+
+export interface BcraBillRecord {
+  id: BcraBillId;
+  status: 'available' | 'enacted' | 'rejected';
+  lastAttemptMonth?: number;
+  voteSharePct?: number;
+}
+
+export interface GovernanceLegislationState {
+  bills: Record<BcraBillId, BcraBillRecord>;
+  /** Last formal technical opinion issued on the National Budget */
+  lastBudgetOpinion: BudgetOpinionChoice | null;
+  lastBudgetOpinionMonth: number | null;
+  /** Active operational agreements with State Entities */
+  activeEntities: Record<StateEntityAgreementId, boolean>;
+  /** Latest notice from legislative/state coordination actions */
+  lastNotice?: string | null;
+}
+
+// --- Etapa 6: Análisis Cuantitativo Avanzado y Modo Fantasma ---
+
+export interface BaseMoneyFactorEntry {
+  month: number;
+  dateLabel: string;
+  sectorExternoTrn: number;
+  sectorPublicoTrn: number;
+  interesesLicitacionesTrn: number;
+  omaRedescuentosFuturosTrn: number;
+  netVariationTrn: number;
+}
+
+export interface YieldCurvePoint {
+  tenorLabel: '1d' | '30d' | '90d' | '180d' | '365d';
+  instrument: string;
+  implicitTnaPct: number;
+  implicitTemPct: number;
+  expectedRemTemPct: number;
+  realSpreadTemPp: number;
+}
+
+export type PreTurnStressShockId =
+  | 'commodities-drop-20'
+  | 'ccl-jump-15'
+  | 'plazo-fijo-drop-25';
+
+export interface PreTurnStressResult {
+  shockId: PreTurnStressShockId;
+  label: string;
+  summary: string;
+  projectedMonthlyInflation: number;
+  inflationDeltaPp: number;
+  projectedNetReservesUsdM: number;
+  reservesDeltaUsdM: number;
+  projectedFxGap: number;
+  fxGapDeltaPp: number;
+  projectedActivityIndex: number;
+  activityDeltaPts: number;
+  projectedBanksHealth: number;
+  banksDeltaPts: number;
+  severity: 'moderate' | 'high' | 'critical';
+}
+
+export interface GhostRunPoint {
+  month: number;
+  monthlyInflation: number;
+  netReservesUsdM: number;
+  fxGap: number;
+  activityIndex: number;
+}
+
+export interface GhostRunData {
+  label: string;
+  seed: string | null;
+  scenarioId: string;
+  points: GhostRunPoint[];
+}
+
+// --- Etapa 6: Regímenes Irreversibles y Sala de Crisis 3 Fases ---
+
+export type IrreversibleRegimeType =
+  | 'none'
+  | 'strict-currency-board'
+  | 'full-dollarization';
+
+export type CrisisRoomScenarioId =
+  | 'external-court-ruling'
+  | 'simultaneous-fx-bank-run'
+  | 'imf-program-rupture';
+
+export type CrisisRoomPhase = 1 | 2 | 3;
+
+export type CrisisRoomChoiceId = 'hawkish' | 'pragmatic' | 'interventionist';
+
+export interface CrisisRoomPhaseLog {
+  phase: CrisisRoomPhase;
+  phaseName: string;
+  choiceId: CrisisRoomChoiceId;
+  choiceLabel: string;
+  marketReaction: string;
+}
+
+export interface CrisisRoomEvent {
+  id: string;
+  scenarioId: CrisisRoomScenarioId;
+  month: number;
+  title: string;
+  subtitle: string;
+  currentPhase: CrisisRoomPhase;
+  marketTensionScore: number;
+  cumulativeReservesDeltaUsdM: number;
+  cumulativeFxGapDeltaPp: number;
+  cumulativeCredibilityDelta: number;
+  cumulativeBanksDelta: number;
+  cumulativeActivityDelta: number;
+  cumulativeCountryRiskDeltaBps: number;
+  phaseLogs: CrisisRoomPhaseLog[];
 }
 
 export interface MacroSnapshot {
@@ -969,8 +1255,10 @@ export interface MacroSnapshot {
   activeRepoRateTna?: number;
   /** Minimum retail Plazo Fijo TNA (%) active in this month */
   minPlazoFijoRateTna?: number;
-  /** Active 90-day Letras term bonus (%) */
+  /** Active Letras term bonus (%) */
   term90DayBonusPct?: Term90DayBonusPct;
+  /** Active target tenor (30, 90, or 180 days) for Letras term bonus */
+  termBonusTenorDays?: TermBonusTenorDays;
   /** Active Bank FX Net Global Position cap (% of equity) */
   pgnmLimitPct?: PgnmLimitPct;
   /** Active Export Blend Scheme */
@@ -1079,12 +1367,44 @@ export interface MacroSnapshot {
   multilateralCredits?: MultilateralCreditState;
   /** Consecutive turns maintaining zero Treasury printing + coordinated monetary policy */
   fiscalDisciplineStreak?: number;
-  /** Latest allocation of Treasury primary surplus (Letras buyback + FX debt buffer) */
+  /** Monthly Treasury debt interest service cost (Trillions ARS) contributing to financial fiscal balance */
+  treasuryInterestCostTrn?: number;
+  /** Unbounded monthly Treasury financial balance (Trillions ARS: <0 financial surplus, >0 financial deficit) */
+  treasuryFinancialBalanceTrn?: number;
+  /** Latest allocation of Treasury surplus (BCRA Treasury Account deposit + Letras buyback + FX debt buffer) */
   lastTreasurySurplusAllocation?: TreasurySurplusAllocation | null;
-  /** Accumulated USD cushion purchased by Treasury out of primary fiscal surplus */
+  /** Accumulated USD cushion purchased by Treasury out of fiscal surplus */
   treasuryFxBufferUsdM?: number;
   /** Active Argentine Congressional political party composition & reactions */
   congress?: CongressionalBalanceState;
+  /** Etapa 5: Bimonetarism & transactional USD currency competition state */
+  bimonetarism?: BimonetarismState;
+  /** Etapa 5: Debt microstructure (CER vs Fixed LECAPs) and sovereign buybacks */
+  debtMicrostructure?: DebtMicrostructureState;
+  /** Etapa 5: Union wage bargaining (CGT/CTA) & public utility tariffs/subsidies */
+  unionTariff?: UnionTariffState;
+  /** Etapa 5: Pending banking stress & contagion Black Swan event */
+  pendingBankingStress?: BankingStressEvent | null;
+  /** Etapa 5: Latest resolution notice from Banking Stress event */
+  lastBankingStressNotice?: string | null;
+  /** Etapa 5: BCRA Gold reserves abroad (BIS/London) & Gold Repo operations */
+  goldOperations?: GoldOperationsState;
+  /** Etapa 6: Direct BCRA Board Comunicaciones "A" regulatory levers */
+  normativaComA?: NormativaComAState;
+  /** Etapa 6: Legislative bills pushed by BCRA, Budget Technical Opinion, and State Entities */
+  governance?: GovernanceLegislationState;
+  /** Etapa 6: Monthly Monetary Base variation decomposition history */
+  baseMoneyFactorsHistory?: BaseMoneyFactorEntry[];
+  /** Etapa 6: Structural irreversible monetary regime enacted */
+  irreversibleRegime?: IrreversibleRegimeType;
+  /** Etapa 6: Whether player accepted reelection for Months 49-96 */
+  secondMandateActive?: boolean;
+  /** Etapa 6: Pending 3-phase intraturn Crisis Room event */
+  pendingCrisisRoom?: CrisisRoomEvent | null;
+  /** Etapa 6: Latest resolution notice from Crisis Room */
+  lastCrisisRoomNotice?: string | null;
+  /** Etapa 6: Number of Crisis Room events already triggered in this mandate */
+  crisisRoomCount?: number;
 }
 
 export interface MarketEvaluation {
@@ -1180,6 +1500,7 @@ export type MandateOutcomeType =
   | 'term-completed-partial'
   | 'gameover-hyperinflation'
   | 'gameover-default'
+  | 'gameover-sovereign-default'
   | 'gameover-dismissed';
 
 export interface MandateAssessment {
@@ -1188,6 +1509,8 @@ export interface MandateAssessment {
   subtitle: string;
   historicalStyle: string;
   historicalDescription: string;
+  /** Etapa 6: Eligible to accept a Second Term (Months 49-96) after high-consensus Month 48 victory */
+  reelectionEligible?: boolean;
   targets: {
     inflationMet: boolean;
     reservesMet: boolean;

@@ -17,7 +17,10 @@ import {
   Sparkles,
   Vote,
 } from 'lucide-react';
-import { POLITICAL_PARTY_CATALOG } from '../engine/macroEngine';
+import {
+  evaluateMinisterPresidentSynergy,
+  POLITICAL_PARTY_CATALOG,
+} from '../engine/macroEngine';
 import type {
   CityLeakChoice,
   CityLeakDenialCommitment,
@@ -30,11 +33,14 @@ import type {
   LegislativeAgendaEvent,
   LegislativeDefenseChoice,
   MarketMemoryState,
+  PresidentArchetypeId,
   PresidentTraitTreeState,
   PressRoomQuestion,
+  PreventiveRiskSemaphore,
   SectorMessages,
   SectorRelations,
   TurnLogEntry,
+  UnionTariffState,
 } from '../simulation/types';
 import { formatNumber, formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
@@ -43,6 +49,7 @@ interface PodiumPanelProps {
   currentShock: EconomicShock;
   sectors: SectorRelations;
   minister?: EconomyMinisterState;
+  presidentArchetype?: PresidentArchetypeId;
   congress?: CongressionalBalanceState;
   lastCabinetEvent?: string | null;
   lastElectionOutcome?: ElectionOutcome | null;
@@ -70,12 +77,16 @@ interface PodiumPanelProps {
   onResolveLegislativeBill?: (choice: LegislativeDefenseChoice) => void;
   presidentTraits?: PresidentTraitTreeState;
   marketMemory?: MarketMemoryState;
+  unionTariff?: UnionTariffState;
+  lastBankingStressNotice?: string | null;
   livePreview?: {
     endogenousEmissionTrn: number;
     exAnteRealSpreadPp: number;
     projectedItcrm: number;
+    expectedFiscalResultTrn: number;
     effectiveTna: number;
     fxBandCeilingDefenseUsdM?: number;
+    riskSemaphore?: PreventiveRiskSemaphore;
   };
 }
 
@@ -150,6 +161,7 @@ export function PodiumPanel({
   currentShock,
   sectors,
   minister,
+  presidentArchetype = 'monetary-hawk',
   congress,
   lastCabinetEvent,
   lastElectionOutcome,
@@ -177,6 +189,8 @@ export function PodiumPanel({
   onResolveLegislativeBill,
   presidentTraits,
   marketMemory,
+  unionTariff,
+  lastBankingStressNotice,
   livePreview,
 }: PodiumPanelProps) {
   const [optionalExpanded, setOptionalExpanded] = useState(false);
@@ -374,7 +388,7 @@ export function PodiumPanel({
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Handshake className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Negociar respaldo con Cámaras y Bancos</span>
+                  <span>Negociar respaldo con Cámaras, Bancos y Bloques Federales</span>
                 </span>
                 <span className="font-mono text-[10px] text-sky-100 shrink-0">+4 Cred</span>
               </button>
@@ -513,19 +527,35 @@ export function PodiumPanel({
                 />
               </div>
 
-              {minister && (
-                <div className="space-y-0.5 text-[10px] text-slate-400 leading-snug">
-                  {minister.specialty && (
-                    <div className="text-sky-300/90 font-mono truncate">
-                      {minister.specialty}
+              {minister && (() => {
+                const synergy = evaluateMinisterPresidentSynergy(minister, presidentArchetype);
+                return (
+                  <div className="space-y-1 text-[10px] text-slate-400 leading-snug">
+                    {minister.specialty && (
+                      <div className="text-sky-300/90 font-mono truncate">
+                        {minister.specialty}
+                      </div>
+                    )}
+                    <div
+                      data-testid="minister-president-synergy"
+                      title={synergy.summary}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border font-mono text-[9.5px] ${
+                        synergy.tone === 'synergy'
+                          ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                          : synergy.tone === 'tension'
+                            ? 'bg-red-950/45 border-red-500/40 text-red-300'
+                            : 'bg-slate-900/70 border-slate-700/60 text-slate-300'
+                      }`}
+                    >
+                      <span>{synergy.label}</span>
                     </div>
-                  )}
-                  <p>
-                    <span className="text-slate-300 font-medium">Agenda: </span>
-                    {minister.mandateSummary}
-                  </p>
-                </div>
-              )}
+                    <p>
+                      <span className="text-slate-300 font-medium">Agenda: </span>
+                      {minister.mandateSummary}
+                    </p>
+                  </div>
+                );
+              })()}
 
               <p className="text-[11px] text-slate-400 leading-snug">
                 {sectors.economyMinistry <= 0 ? (
@@ -652,6 +682,136 @@ export function PodiumPanel({
           </section>
         )}
 
+        {/* 1a-bis. Frente Sindical (Paritarias CGT/CTA) y Tarifas Públicas */}
+        {unionTariff && (
+          <section
+            aria-label="Frente Sindical y Tarifas Públicas"
+            data-testid="union-tariff-panel"
+            className="space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <h3 className="inline-flex items-center gap-1 font-display text-xs font-semibold text-slate-200">
+                <Scale className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>Frente Sindical y Tarifas</span>
+              </h3>
+              <span
+                data-testid="union-paritaria-badge"
+                className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${
+                  unionTariff.wageFrequency === 'monthly'
+                    ? 'bg-red-950/50 border-red-500/50 text-red-300'
+                    : unionTariff.wageFrequency === 'bimonthly'
+                      ? 'bg-amber-950/50 border-amber-500/50 text-amber-300'
+                      : 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                }`}
+              >
+                Paritarias:{' '}
+                {unionTariff.wageFrequency === 'monthly'
+                  ? 'Mensual'
+                  : unionTariff.wageFrequency === 'bimonthly'
+                    ? 'Bimestral'
+                    : 'Trimestral'}
+                {unionTariff.wageInertiaPp > 0
+                  ? ` (+${formatNumber(unionTariff.wageInertiaPp, 2)} pp)`
+                  : ''}
+              </span>
+            </div>
+
+            <div className="p-2.5 bg-[#0E131D] border border-[#222B3B] rounded-md space-y-2">
+              <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums">
+                <div className="px-2 py-1.5 rounded bg-[#131A27] border border-[#1E2636]">
+                  <span className="block font-sans text-[9.5px] text-slate-400">Salario Real</span>
+                  <span
+                    data-testid="union-real-wage"
+                    className={`text-xs font-semibold ${
+                      unionTariff.realWageIndex >= 98
+                        ? 'text-emerald-400'
+                        : unionTariff.realWageIndex >= 88
+                          ? 'text-amber-300'
+                          : 'text-red-400'
+                    }`}
+                  >
+                    {formatNumber(unionTariff.realWageIndex, 1)}
+                  </span>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#131A27] border border-[#1E2636]">
+                  <span className="block font-sans text-[9.5px] text-slate-400">Tarifas Cub.</span>
+                  <span
+                    data-testid="union-tariff-coverage"
+                    className={`text-xs font-semibold ${
+                      unionTariff.tariffCostCoveragePct >= 80
+                        ? 'text-emerald-400'
+                        : unionTariff.tariffCostCoveragePct >= 55
+                          ? 'text-amber-300'
+                          : 'text-red-400'
+                    }`}
+                  >
+                    {Math.round(unionTariff.tariffCostCoveragePct)}%
+                  </span>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#131A27] border border-[#1E2636]">
+                  <span className="block font-sans text-[9.5px] text-slate-400">Subsidios/mes</span>
+                  <span
+                    data-testid="union-subsidies-trn"
+                    className={`text-xs font-semibold ${
+                      unionTariff.monthlySubsidyCostTrn <= 0.3
+                        ? 'text-emerald-400'
+                        : unionTariff.monthlySubsidyCostTrn <= 0.75
+                          ? 'text-amber-300'
+                          : 'text-red-400'
+                    }`}
+                  >
+                    ${formatNumber(unionTariff.monthlySubsidyCostTrn, 2)} B
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-400">Tensión CGT / CTA</span>
+                  <span
+                    className={`font-mono font-semibold tabular-nums ${
+                      unionTariff.unionTension >= 70
+                        ? 'text-red-400'
+                        : unionTariff.unionTension >= 45
+                          ? 'text-amber-300'
+                          : 'text-emerald-400'
+                    }`}
+                  >
+                    {Math.round(unionTariff.unionTension)}%
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[#1B2230] overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${
+                      unionTariff.unionTension >= 70
+                        ? 'bg-red-500'
+                        : unionTariff.unionTension >= 45
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, Math.round(unionTariff.unionTension)))}%` }}
+                  />
+                </div>
+              </div>
+
+              {unionTariff.lastNotice && (
+                <p className="text-[10.5px] text-slate-300 leading-snug pt-1 border-t border-[#1A2230]">
+                  {unionTariff.lastNotice}
+                </p>
+              )}
+
+              {lastBankingStressNotice && (
+                <p
+                  data-testid="banking-stress-notice"
+                  className="text-[10.5px] text-amber-200 leading-snug pt-1 border-t border-[#1A2230]"
+                >
+                  {lastBankingStressNotice}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
         {/* 1b. Dynamic President Trait Tree & Market Credibility Memory */}
         {presidentTraits && (
           <section
@@ -685,7 +845,9 @@ export function PodiumPanel({
                     ? 'bg-sky-500'
                     : trait.tone === 'emerald'
                       ? 'bg-emerald-500'
-                      : 'bg-amber-500';
+                      : trait.tone === 'violet'
+                        ? 'bg-violet-500'
+                        : 'bg-amber-500';
                 return (
                   <div
                     key={trait.id}
@@ -1135,46 +1297,110 @@ export function PodiumPanel({
             <div
               data-testid="live-turn-math-preview"
               aria-label="Previsualización matemática al cierre del turno"
-              className="mt-3 px-2.5 py-2 rounded-md bg-[#0B0E14] border border-[#222B3B] grid grid-cols-3 gap-2 font-mono tabular-nums text-[10.5px]"
+              className="mt-3 rounded-md bg-[#0B0E14] border border-[#222B3B] overflow-hidden"
             >
-              <div className="min-w-0">
-                <div className="text-[9.5px] text-slate-400 truncate">Emisión intereses</div>
-                <div
-                  data-testid="preview-endogenous-emission"
-                  className="font-semibold text-amber-300 whitespace-nowrap"
-                >
-                  ${formatNumber(livePreview.endogenousEmissionTrn, 2)} B
+              <div className="px-2.5 py-2 grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono tabular-nums text-[10.5px]">
+                <div className="min-w-0">
+                  <div className="text-[9.5px] text-slate-400 truncate">Spread real ex-ante</div>
+                  <div
+                    data-testid="preview-ex-ante-spread"
+                    className={`font-semibold whitespace-nowrap ${
+                      livePreview.exAnteRealSpreadPp >= 0 ? 'text-emerald-400' : 'text-red-400'
+                    }`}
+                  >
+                    {livePreview.exAnteRealSpreadPp >= 0
+                      ? `+${formatNumber(livePreview.exAnteRealSpreadPp, 2)}`
+                      : formatNumber(livePreview.exAnteRealSpreadPp, 2)}{' '}
+                    pp
+                  </div>
                 </div>
-              </div>
-              <div className="min-w-0 border-l border-[#1C2434] pl-2">
-                <div className="text-[9.5px] text-slate-400 truncate">Spread real ex-ante</div>
-                <div
-                  data-testid="preview-ex-ante-spread"
-                  className={`font-semibold whitespace-nowrap ${
-                    livePreview.exAnteRealSpreadPp >= 0 ? 'text-emerald-400' : 'text-red-400'
-                  }`}
-                >
-                  {livePreview.exAnteRealSpreadPp >= 0
-                    ? `+${formatNumber(livePreview.exAnteRealSpreadPp, 2)}`
-                    : formatNumber(livePreview.exAnteRealSpreadPp, 2)}{' '}
-                  pp
+                <div className="min-w-0 border-l border-[#1C2434] pl-2.5">
+                  <div className="text-[9.5px] text-slate-400 truncate">Emisión intereses</div>
+                  <div
+                    data-testid="preview-endogenous-emission"
+                    className="font-semibold text-amber-300 whitespace-nowrap"
+                  >
+                    ${formatNumber(livePreview.endogenousEmissionTrn, 2)} B
+                  </div>
                 </div>
-              </div>
-              <div className="min-w-0 border-l border-[#1C2434] pl-2">
-                <div className="text-[9.5px] text-slate-400 truncate">ITCRM proyectado</div>
-                <div
-                  data-testid="preview-projected-itcrm"
-                  className={`font-semibold whitespace-nowrap ${
-                    livePreview.projectedItcrm < 80
-                      ? 'text-red-400'
-                      : livePreview.projectedItcrm > 120
+                <div className="min-w-0 pt-1.5 border-t border-[#18202E]">
+                  <div className="text-[9.5px] text-slate-400 truncate">ITCRM proyectado</div>
+                  <div
+                    data-testid="preview-projected-itcrm"
+                    className={`font-semibold whitespace-nowrap ${
+                      livePreview.projectedItcrm < 80
+                        ? 'text-red-400'
+                        : livePreview.projectedItcrm > 120
+                          ? 'text-emerald-400'
+                          : 'text-slate-100'
+                    }`}
+                  >
+                    {formatNumber(livePreview.projectedItcrm, 1)} pts
+                  </div>
+                </div>
+                <div className="min-w-0 pt-1.5 border-t border-l border-[#18202E] pl-2.5">
+                  <div className="text-[9.5px] text-slate-400 truncate">Resultado Fiscal esp.</div>
+                  <div
+                    data-testid="preview-expected-fiscal"
+                    className={`font-semibold whitespace-nowrap ${
+                      livePreview.expectedFiscalResultTrn <= 0
                         ? 'text-emerald-400'
-                        : 'text-slate-100'
-                  }`}
-                >
-                  {formatNumber(livePreview.projectedItcrm, 1)} pts
+                        : 'text-red-400'
+                    }`}
+                  >
+                    {livePreview.expectedFiscalResultTrn <= 0
+                      ? `+$${formatNumber(Math.abs(livePreview.expectedFiscalResultTrn), 2)} B`
+                      : `-$${formatNumber(livePreview.expectedFiscalResultTrn, 2)} B`}
+                  </div>
                 </div>
               </div>
+
+              {livePreview.riskSemaphore && (
+                <div
+                  data-testid="preventive-risk-semaphore"
+                  data-risk-level={livePreview.riskSemaphore.level}
+                  className={`px-2.5 py-1.5 border-t text-[10px] leading-snug ${
+                    livePreview.riskSemaphore.level === 'red'
+                      ? 'bg-red-950/35 border-red-700/45 text-red-200'
+                      : livePreview.riskSemaphore.level === 'amber'
+                        ? 'bg-amber-950/30 border-amber-600/40 text-amber-200'
+                        : 'bg-emerald-950/20 border-[#1C2434] text-emerald-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 font-mono">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <span
+                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+                          livePreview.riskSemaphore.level === 'red'
+                            ? 'bg-red-400'
+                            : livePreview.riskSemaphore.level === 'amber'
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>Semáforo de Riesgo · {livePreview.riskSemaphore.label}</span>
+                    </span>
+                    {livePreview.riskSemaphore.warnings.length > 0 && (
+                      <span className="text-[9.5px] opacity-80">
+                        {livePreview.riskSemaphore.warnings.length}{' '}
+                        {livePreview.riskSemaphore.warnings.length === 1 ? 'alerta' : 'alertas'}
+                      </span>
+                    )}
+                  </div>
+                  {livePreview.riskSemaphore.warnings.length > 0 ? (
+                    <ul className="mt-1 space-y-0.5 text-[10px] opacity-95 list-disc pl-3.5">
+                      {livePreview.riskSemaphore.warnings.map((w, idx) => (
+                        <li key={idx}>{w}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="mt-0.5 text-[9.5px] text-emerald-300/85">
+                      Sin inconsistencias críticas detectadas antes de cerrar el mes.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

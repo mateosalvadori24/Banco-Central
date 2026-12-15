@@ -25,7 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { evaluateMandateAchievements } from '../engine/macroEngine';
+import { computeBcraRealSolvency, evaluateMandateAchievements } from '../engine/macroEngine';
 import type {
   AutopilotComparisonResult,
   FinalReportData,
@@ -60,6 +60,7 @@ interface MandateOutcomeModalProps {
   isSandboxPreview?: boolean;
   onClosePreview?: () => void;
   onOpenBulletin?: () => void;
+  onAcceptReelection?: () => void;
   onRetryReport: () => void;
   onRestartScenario: () => void;
   onChangeScenario: () => void;
@@ -82,6 +83,7 @@ export function MandateOutcomeModal({
   isSandboxPreview = false,
   onClosePreview,
   onOpenBulletin,
+  onAcceptReelection,
   onRetryReport,
   onRestartScenario,
   onChangeScenario,
@@ -95,6 +97,7 @@ export function MandateOutcomeModal({
   }, [copiedSummary]);
   const isVictory = assessment.outcome === 'victory';
   const isPartial = assessment.outcome === 'term-completed-partial';
+  const isSovereignDefault = assessment.outcome === 'gameover-sovereign-default';
   const displayedArchetype = finalReport?.archetype ?? assessment.historicalStyle;
   const displayedLead = finalReport?.chronicleLead ?? assessment.historicalDescription;
   const achievements = evaluateMandateAchievements(mandateHistory, turnLogs, assessment);
@@ -115,7 +118,9 @@ export function MandateOutcomeModal({
       ? 'VICTORIA'
       : isPartial
         ? 'MANDATO COMPLETO (PARCIAL)'
-        : 'DESTITUCIÓN / SALIDA ANTICIPADA';
+        : isSovereignDefault
+          ? 'DEFAULT Y REESTRUCTURACIÓN SOBERANA'
+          : 'DESTITUCIÓN / SALIDA ANTICIPADA';
 
   const unlockedTraits = (finalState.presidentTraits?.traits ?? []).filter((t) => t.level > 0);
   const unlockedTraitsSummary =
@@ -123,14 +128,24 @@ export function MandateOutcomeModal({
       ? unlockedTraits.map((t) => `${t.name} Nv.${t.level === 2 ? 'II' : 'I'}`).join(', ')
       : null;
 
+  // Include mandate months (starting at initialState.month) merged with parallel Autopilot Baseline series
+  const playerPoints = mandateHistory.filter((s) => s.month >= initialState.month);
+  const minInflationPct =
+    playerPoints.length > 0
+      ? Math.min(...playerPoints.map((p) => p.monthlyInflation))
+      : finalState.monthlyInflation;
+  const reservesAccumulatedUsdM = Math.round(
+    finalState.netReservesUsdM - initialState.netReservesUsdM
+  );
+  const finalRealSolvency = finalState.realSolvency ?? computeBcraRealSolvency(finalState);
+
   const competitiveSummaryText = [
     `BCRA Simulator · ${outcomeHeadline}`,
-    `Coyuntura: ${scenarioName} (${turnsPlayed} meses)`,
-    `Seed: ${competitiveSeed || 'Estándar'}`,
-    `Puntaje: ${totalScore.toLocaleString('es-AR')} / 1.000`,
+    `Coyuntura: ${scenarioName} (${turnsPlayed} meses sobrevividos)`,
+    `Seed: ${competitiveSeed || 'Estándar'} | Puntaje: ${totalScore.toLocaleString('es-AR')} / 1.000`,
     `Estilo: ${displayedArchetype}`,
     ...(unlockedTraitsSummary ? [`Rasgos: ${unlockedTraitsSummary}`] : []),
-    `IPC Final: ${formatNumber(finalState.monthlyInflation, 1)}% | Reservas Netas: ${formatUsdM(finalState.netReservesUsdM)} | Brecha: ${formatNumber(finalState.fxGap, 1)}% | Actividad: ${formatNumber(finalState.activityIndex, 1)} pts`,
+    `IPC mínimo: ${formatNumber(minInflationPct, 1)}% (cierre ${formatNumber(finalState.monthlyInflation, 1)}%) | Reservas acumuladas: ${formatSignedIntDelta(reservesAccumulatedUsdM, 'USD ', 'M')} (netas ${formatUsdM(finalState.netReservesUsdM)}) | Solvencia Real: ${formatNumber(finalRealSolvency.solvencyRatioPct, 1)}% (${finalRealSolvency.gradeLabel})`,
   ].join('\n');
 
   const handleCopyCompetitiveSummary = async () => {
@@ -144,8 +159,6 @@ export function MandateOutcomeModal({
     }
   };
 
-  // Include mandate months (starting at initialState.month) merged with parallel Autopilot Baseline series
-  const playerPoints = mandateHistory.filter((s) => s.month >= initialState.month);
   const chartData = playerPoints.map((snap, idx) => {
     const base = autopilotComparison.baselineHistory[idx];
     return {
@@ -673,6 +686,82 @@ export function MandateOutcomeModal({
           </section>
         )}
 
+        {/* Shareable Competitive Summary Card */}
+        <section
+          aria-label="Tarjeta compartible de gestión"
+          data-testid="shareable-summary-card"
+          className="mt-5 p-4 rounded-md bg-[#0B0E14] border border-amber-500/35 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1E2636]">
+            <div className="flex items-center gap-2">
+              <Award className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+              <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-slate-100">
+                Tarjeta Compartible de Gestión
+              </h3>
+            </div>
+            <div className="flex items-center gap-2 font-mono text-[11px]">
+              <span className="text-slate-400">{displayedArchetype}</span>
+              <span className="px-2 py-0.5 rounded bg-amber-950/40 border border-amber-500/45 text-amber-300 font-semibold">
+                Seed: {competitiveSeed || 'Estándar'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono tabular-nums">
+            <div className="p-2.5 rounded bg-[#111621] border border-[#222B3B]">
+              <div className="text-[10px] text-slate-400">Puntaje Total</div>
+              <div className="mt-0.5 text-base font-semibold text-amber-400">
+                {totalScore.toLocaleString('es-AR')}
+                <span className="text-[10px] text-slate-500 font-normal"> / 1.000</span>
+              </div>
+            </div>
+            <div className="p-2.5 rounded bg-[#111621] border border-[#222B3B]">
+              <div className="text-[10px] text-slate-400">Meses Sobrevividos</div>
+              <div className="mt-0.5 text-base font-semibold text-slate-100">
+                {turnsPlayed}{' '}
+                <span className="text-[10px] text-slate-400 font-normal">
+                  {turnsPlayed === 1 ? 'mes' : 'meses'}
+                </span>
+              </div>
+            </div>
+            <div className="p-2.5 rounded bg-[#111621] border border-[#222B3B]">
+              <div className="text-[10px] text-slate-400">Inflación Mínima</div>
+              <div
+                data-testid="shareable-min-inflation"
+                className="mt-0.5 text-base font-semibold text-emerald-400"
+              >
+                {formatNumber(minInflationPct, 1)}%
+              </div>
+            </div>
+            <div className="p-2.5 rounded bg-[#111621] border border-[#222B3B]">
+              <div className="text-[10px] text-slate-400">Reservas Acumuladas</div>
+              <div
+                data-testid="shareable-reserves-delta"
+                className={`mt-0.5 text-sm font-semibold ${
+                  reservesAccumulatedUsdM >= 0 ? 'text-emerald-400' : 'text-red-400'
+                }`}
+              >
+                {formatSignedIntDelta(reservesAccumulatedUsdM, 'USD ', 'M')}
+              </div>
+            </div>
+            <div className="p-2.5 rounded bg-[#111621] border border-[#222B3B] col-span-2 sm:col-span-1">
+              <div className="text-[10px] text-slate-400">Solvencia Real</div>
+              <div
+                data-testid="shareable-real-solvency"
+                className={`mt-0.5 text-base font-semibold ${
+                  finalRealSolvency.tone === 'critical'
+                    ? 'text-red-400'
+                    : finalRealSolvency.tone === 'warning'
+                      ? 'text-amber-300'
+                      : 'text-emerald-400'
+                }`}
+              >
+                {formatNumber(finalRealSolvency.solvencyRatioPct, 1)}%
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Actions */}
         <div className="mt-6 pt-4 border-t border-[#1E2636] flex flex-col sm:flex-row items-center justify-end gap-3">
           <button
@@ -715,6 +804,17 @@ export function MandateOutcomeModal({
           >
             Elegir otro escenario
           </button>
+          {assessment.reelectionEligible && !isSandboxPreview && onAcceptReelection && (
+            <button
+              type="button"
+              onClick={onAcceptReelection}
+              data-testid="btn-accept-reelection"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              <span>Asumir Segundo Mandato (Meses 49–96)</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onRestartScenario}
