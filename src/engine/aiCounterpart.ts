@@ -5,30 +5,34 @@ import type {
   HaciendaBcraNegotiationAction,
   MacroSnapshot,
   MinisterLegislativeProposalId,
+  MinisterSpeechTone,
   NormativaComAState,
   PolicyDecision,
 } from '../simulation/types';
 import {
   DEFAULT_DIFFERENTIATED_RETENTIONS,
   computeWeightedRetentionsPct,
+  createDefaultDisaggregatedTaxMatrix,
+  createDefaultTariffSegments,
   createInitialMinisterAdvancedState,
   evaluateEtapa10MinisterTurn,
   normalizeDifferentiatedRetentions,
+  normalizeDisaggregatedTaxMatrix,
   normalizeDistortiveTaxCutLevel,
   normalizeFgsMarketSupportMode,
   normalizeLegislativeTrackMode,
   normalizeMinisterAdvancedState,
   normalizeTariffSegmentationMode,
+  normalizeTariffSegments,
 } from './etapa10MinisterEngine';
 import { normalizeNormativaComA } from './etapa6Engine';
-import { normalizeWageBargainingMode } from './jurisdictionEngine';
 import {
-  DEFAULT_TARIFF_SEGMENTS,
-  DEFAULT_TAX_MATRIX,
+  normalizeCompetitionPolicyMode,
   normalizePensionMobilityFormula,
-  normalizeTariffSegments,
-  normalizeTaxMatrix,
-} from './secretariatsEngine';
+  normalizeProductiveCreditLineMode,
+  normalizeSmvmUpdateMode,
+  normalizeWageBargainingMode,
+} from './jurisdictionEngine';
 
 function safeFinite(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -100,6 +104,44 @@ export const AI_BCRA_PROFILE_LIST: AiBcraProfileSpec[] = [
   AI_BCRA_PROFILES['heterodoxo'],
 ];
 
+export interface MinisterSpeechToneSpec {
+  id: MinisterSpeechTone;
+  label: string;
+  shortLabel: string;
+  summary: string;
+  reactionBias: string;
+}
+
+export const MINISTER_SPEECH_TONES: Record<MinisterSpeechTone, MinisterSpeechToneSpec> = {
+  'tecnico-tranquilizador': {
+    id: 'tecnico-tranquilizador',
+    label: 'Técnico / Tranquilizador',
+    shortLabel: 'Técnico',
+    summary: 'Prioriza previsibilidad fiscal, respeto contractual y señales claras a bonistas e inversores.',
+    reactionBias: 'Bonistas +4 · Riesgo País -35 pb · Sindicatos neutro',
+  },
+  'confrontativo-reformista': {
+    id: 'confrontativo-reformista',
+    label: 'Confrontativo / Reformista',
+    shortLabel: 'Confrontativo',
+    summary: 'Discurso firme de ajuste e impulso reformista sin concesiones ante corporaciones ni gobernadores.',
+    reactionBias: 'Bonistas +2 · Confianza Pres. +2 · Gremios +4% tensión · Congreso -2%',
+  },
+  'dialoguista-federal': {
+    id: 'dialoguista-federal',
+    label: 'Dialoguista Federal',
+    shortLabel: 'Dialoguista',
+    summary: 'Convoca a gobernadores, Congreso y centrales obreras a consensos graduales y pactos territoriales.',
+    reactionBias: 'Congreso +3% · Gremios -4% tensión · Bonistas -1 (cautela fiscal)',
+  },
+};
+
+export const MINISTER_SPEECH_TONE_LIST: MinisterSpeechToneSpec[] = [
+  MINISTER_SPEECH_TONES['tecnico-tranquilizador'],
+  MINISTER_SPEECH_TONES['confrontativo-reformista'],
+  MINISTER_SPEECH_TONES['dialoguista-federal'],
+];
+
 export interface MinisterLegislativeProposalSpec {
   id: MinisterLegislativeProposalId;
   title: string;
@@ -164,23 +206,17 @@ export function createDefaultEconomyMinisterPolicy(): EconomyMinisterPolicy {
   return {
     agroRetentionsPct: 25,
     differentiatedRetentions: { ...DEFAULT_DIFFERENTIATED_RETENTIONS },
-    taxMatrix: { ...DEFAULT_TAX_MATRIX },
-    vatRefundActive: false,
-    customsAuditActive: false,
     paisTaxCutLevel: 0,
     payrollChequeCutLevel: 0,
     fxTaxAndTariffsPct: 12,
     domesticTaxPressurePct: 100,
+    taxMatrix: createDefaultDisaggregatedTaxMatrix(),
     publicWorksPct: 100,
     economicSubsidiesPct: 100,
     tariffSegmentationMode: 'tarifa-social-focalizada',
-    tariffSegments: { ...DEFAULT_TARIFF_SEGMENTS },
+    tariffSegments: createDefaultTariffSegments(),
     provincialTransfersPct: 100,
     socialAndPensionsPct: 100,
-    pensionMobilityFormula: 'ipc-mensual',
-    smvmIndexPct: 100,
-    productiveCreditLineActive: false,
-    competitionAgreementsActive: false,
     auctionCutOffSpreadPp: 1.5,
     lecapSharePct: 50,
     boncerSharePct: 30,
@@ -188,7 +224,12 @@ export function createDefaultEconomyMinisterPolicy(): EconomyMinisterPolicy {
     fgsMarketSupportMode: 'none',
     atnAllocationBnArs: 120,
     governorWorksCompact: false,
+    provincialWorksTransfer: false,
     legislativeTrack: 'ley',
+    competitionPolicyMode: 'libre-competencia',
+    productiveCreditLineMode: 'inactiva',
+    pensionMobilityFormula: 'ipc-mensual',
+    smvmUpdateMode: 'indexado-ipc',
     wageBargainingMode: 'pauta-acordada',
   };
 }
@@ -225,15 +266,13 @@ export function normalizeEconomyMinisterPolicy(
   return {
     agroRetentionsPct: derivedAgroPct,
     differentiatedRetentions: differentiatedRetentions ?? { ...DEFAULT_DIFFERENTIATED_RETENTIONS },
-    taxMatrix: normalizeTaxMatrix(raw.taxMatrix),
-    vatRefundActive: Boolean(raw.vatRefundActive),
-    customsAuditActive: Boolean(raw.customsAuditActive),
     paisTaxCutLevel: normalizeDistortiveTaxCutLevel(raw.paisTaxCutLevel),
     payrollChequeCutLevel: normalizeDistortiveTaxCutLevel(raw.payrollChequeCutLevel),
     fxTaxAndTariffsPct: Math.round(clamp(raw.fxTaxAndTariffsPct ?? def.fxTaxAndTariffsPct, 0, 35)),
     domesticTaxPressurePct: Math.round(
       clamp(raw.domesticTaxPressurePct ?? def.domesticTaxPressurePct, 70, 130)
     ),
+    taxMatrix: normalizeDisaggregatedTaxMatrix(raw.taxMatrix),
     publicWorksPct: Math.round(clamp(raw.publicWorksPct ?? def.publicWorksPct, 0, 150)),
     economicSubsidiesPct: Math.round(
       clamp(raw.economicSubsidiesPct ?? def.economicSubsidiesPct, 0, 150)
@@ -246,10 +285,6 @@ export function normalizeEconomyMinisterPolicy(
     socialAndPensionsPct: Math.round(
       clamp(raw.socialAndPensionsPct ?? def.socialAndPensionsPct, 60, 140)
     ),
-    pensionMobilityFormula: normalizePensionMobilityFormula(raw.pensionMobilityFormula),
-    smvmIndexPct: Math.round(clamp(raw.smvmIndexPct ?? def.smvmIndexPct ?? 100, 80, 120)),
-    productiveCreditLineActive: Boolean(raw.productiveCreditLineActive),
-    competitionAgreementsActive: Boolean(raw.competitionAgreementsActive),
     auctionCutOffSpreadPp: round1(
       clamp(raw.auctionCutOffSpreadPp ?? def.auctionCutOffSpreadPp, -4, 8)
     ),
@@ -259,7 +294,12 @@ export function normalizeEconomyMinisterPolicy(
     fgsMarketSupportMode: normalizeFgsMarketSupportMode(raw.fgsMarketSupportMode),
     atnAllocationBnArs: Math.round(clamp(raw.atnAllocationBnArs ?? def.atnAllocationBnArs, 0, 600)),
     governorWorksCompact: Boolean(raw.governorWorksCompact),
+    provincialWorksTransfer: Boolean(raw.provincialWorksTransfer),
     legislativeTrack: normalizeLegislativeTrackMode(raw.legislativeTrack),
+    competitionPolicyMode: normalizeCompetitionPolicyMode(raw.competitionPolicyMode),
+    productiveCreditLineMode: normalizeProductiveCreditLineMode(raw.productiveCreditLineMode),
+    pensionMobilityFormula: normalizePensionMobilityFormula(raw.pensionMobilityFormula),
+    smvmUpdateMode: normalizeSmvmUpdateMode(raw.smvmUpdateMode),
     wageBargainingMode: normalizeWageBargainingMode(raw.wageBargainingMode),
   };
 }
@@ -630,7 +670,12 @@ export function evaluateEconomyMinisterTurn(
   projectedMonthlyInflation: number,
   projectedFxGap: number,
   projectedActivityIndex: number,
-  aiBcraMeta?: { stanceLabel: string; summary: string; actionsTaken: string[] }
+  aiBcraMeta?: { stanceLabel: string; summary: string; actionsTaken: string[] },
+  speechMeta?: {
+    tone?: MinisterSpeechTone;
+    customDeclaration?: string;
+    statement?: string;
+  }
 ): MinisterTurnMacroDelta {
   const mp = normalizeEconomyMinisterPolicy(rawMinisterPolicy);
   const prevState = normalizeMinisterModeState(current.ministerModeState);
@@ -918,6 +963,55 @@ export function evaluateEconomyMinisterTurn(
     ])
   );
 
+  // Speech Tone & Custom Declaration modulation for El Atril · Palacio de Hacienda
+  const speechTone = speechMeta?.tone ?? 'tecnico-tranquilizador';
+  const combinedSpeechText = `${speechMeta?.statement ?? ''} ${speechMeta?.customDeclaration ?? ''}`.trim().toLowerCase();
+  const hasSpeech = combinedSpeechText.length >= 10 || Boolean(speechMeta?.tone);
+
+  let toneBanksDelta = 0;
+  let toneRiskDeltaBps = 0;
+  let toneUnrestDelta = 0;
+  let toneCongressDelta = 0;
+  let tonePresidentialDelta = 0;
+  let toneCredibilityDelta = 0;
+
+  if (hasSpeech) {
+    if (speechTone === 'tecnico-tranquilizador') {
+      toneBanksDelta += 3;
+      toneRiskDeltaBps -= 35;
+      toneCredibilityDelta += effectiveDeficitAfterAll <= 0.6 ? 2 : 0;
+    } else if (speechTone === 'confrontativo-reformista') {
+      toneBanksDelta += 2;
+      toneRiskDeltaBps -= 15;
+      toneUnrestDelta += 4;
+      toneCongressDelta -= 2;
+      tonePresidentialDelta += 2;
+      toneCredibilityDelta += 1;
+    } else if (speechTone === 'dialoguista-federal') {
+      toneBanksDelta -= 1;
+      toneRiskDeltaBps += 10;
+      toneUnrestDelta -= 4;
+      toneCongressDelta += 3;
+      toneCredibilityDelta += 1;
+    }
+
+    if (combinedSpeechText.includes('superávit') || combinedSpeechText.includes('superavit') || combinedSpeechText.includes('déficit cero') || combinedSpeechText.includes('deficit cero')) {
+      toneRiskDeltaBps -= 18;
+      toneBanksDelta += 1;
+    }
+    if (combinedSpeechText.includes('gobernador') || combinedSpeechText.includes('provincia') || combinedSpeechText.includes('federal') || combinedSpeechText.includes('congreso')) {
+      toneCongressDelta += 2;
+    }
+    if (combinedSpeechText.includes('salario') || combinedSpeechText.includes('paritaria') || combinedSpeechText.includes('jubil') || combinedSpeechText.includes('empleo')) {
+      toneUnrestDelta -= 2;
+    }
+  }
+
+  const finalSocialUnrestPct = Math.round(clamp(socialUnrestPct + toneUnrestDelta, 5, 100));
+  const finalCongressSupportDeltaPct = Math.round(clamp(congressSupportDeltaPct + toneCongressDelta, -10, 12));
+  const finalPresidentialTrustPct = Math.round(clamp(presidentialTrustPct + tonePresidentialDelta, 0, 100));
+  const finalCountryRiskDeltaBps = Math.round(clamp(countryRiskDeltaBps + toneRiskDeltaBps, -360, 340));
+
   const nextMinisterModeState: EconomyMinisterModeState = {
     ...prevState,
     aiBcraLastActionSummary: aiBcraMeta?.summary ?? prevState.aiBcraLastActionSummary,
@@ -930,17 +1024,19 @@ export function evaluateEconomyMinisterTurn(
     rolloverFailureStreak,
     uncontrolledDeficitStreak,
     realWageIndex,
-    socialUnrestPct,
-    criticalSocialUnrestStreak,
-    presidentialTrustPct,
-    zeroPresidentialTrustStreak,
+    socialUnrestPct: finalSocialUnrestPct,
+    criticalSocialUnrestStreak:
+      finalSocialUnrestPct >= 90 ? prevState.criticalSocialUnrestStreak + 1 : 0,
+    presidentialTrustPct: finalPresidentialTrustPct,
+    zeroPresidentialTrustStreak:
+      finalPresidentialTrustPct <= 0 ? prevState.zeroPresidentialTrustStreak + 1 : 0,
     legislativeBlockadeStreak,
     passedLaws: nextPassedLaws,
     lastLegislativeNotice:
       etapa10.newlyPassedLaws.length > 0 || etapa10.overturnedDnuLaws.length > 0
         ? (etapa10.turnNotice ?? prevState.lastLegislativeNotice)
         : prevState.lastLegislativeNotice,
-    lastFiscalSummary: `Rollover ${lastAuctionRolloverPct.toFixed(0)}% (LECAP ${mp.lecapSharePct}% / CER ${mp.boncerSharePct}% / DL ${mp.dollarLinkedSharePct}%) · Salario real ${realWageIndex.toFixed(1)} · Confianza Pres. ${presidentialTrustPct}%`,
+    lastFiscalSummary: `Rollover ${lastAuctionRolloverPct.toFixed(0)}% (LECAP ${mp.lecapSharePct}% / CER ${mp.boncerSharePct}% / DL ${mp.dollarLinkedSharePct}%) · Salario real ${realWageIndex.toFixed(1)} · Confianza Pres. ${finalPresidentialTrustPct}%`,
     advanced: etapa10.nextAdvancedState,
   };
 
@@ -950,17 +1046,23 @@ export function evaluateEconomyMinisterTurn(
     inflationDeltaPp: combinedInflationDeltaPp,
     fxGapDeltaPp: combinedFxGapDeltaPp,
     activityDeltaPts: combinedActivityDeltaPts,
-    countryRiskDeltaBps,
-    congressSupportDeltaPct,
+    countryRiskDeltaBps: finalCountryRiskDeltaBps,
+    congressSupportDeltaPct: finalCongressSupportDeltaPct,
     sectorDeltas: {
       exporters: Math.round(clamp(-agroDiff * 0.45, -9, 9)),
-      banks: Math.round(clamp(mp.auctionCutOffSpreadPp * 1.4 + (lastAuctionRolloverPct >= 100 ? 2 : -4), -8, 8)),
+      banks: Math.round(
+        clamp(
+          mp.auctionCutOffSpreadPp * 1.4 + (lastAuctionRolloverPct >= 100 ? 2 : -4) + toneBanksDelta,
+          -8,
+          10
+        )
+      ),
       imf: Math.round(clamp(effectiveDeficitAfterAll <= 0 ? 4 : -Math.min(8, effectiveDeficitAfterAll * 2.5), -9, 6)),
-      economyMinistry: presidentialTrustDelta,
+      economyMinistry: presidentialTrustDelta + tonePresidentialDelta,
     },
     nextMinisterModeState,
     treasuryCashAccountDeltaTrn: rolloverCashDeltaTrn,
-    credibilityDeltaPts: etapa10.credibilityDeltaPts,
+    credibilityDeltaPts: etapa10.credibilityDeltaPts + toneCredibilityDelta,
     blockProvincialScrip: etapa10.blockProvincialScrip,
     fiscalSummary: nextMinisterModeState.lastFiscalSummary ?? '',
   };

@@ -48,6 +48,7 @@ import type {
   AutopilotComparisonResult,
   BankingStressChoice,
   BankingStressEvent,
+  BcraIdentityId,
   BilateralSmlBrazilState,
   BimonetarismState,
   BlackSwanEventId,
@@ -83,6 +84,7 @@ import type {
   ExportDollarState,
   FactorContribution,
   FiscalPactType,
+  FiscalProgramId,
   FxBandDefenseMode,
   FxBandWidthPct,
   GameMode,
@@ -116,6 +118,7 @@ import type {
   NominalAnchorRegime,
   NominalAnchorState,
   PgnmLimitPct,
+  PlayerRole,
   PolicyDecision,
   PoliticalPartyId,
   PoliticalPartyState,
@@ -224,6 +227,62 @@ export const NOMINAL_ANCHOR_META: Record<
     riskSummary: 'Anclaje más flexible frente al dólar en corridas financieras locales.',
   },
 };
+
+export interface FiscalProgramSpec {
+  id: FiscalProgramId;
+  label: string;
+  shortLabel: string;
+  ruleSummary: string;
+  bonusSummary: string;
+  riskSummary: string;
+  mappedAnchor: NominalAnchorRegime;
+}
+
+export const FISCAL_PROGRAM_META: Record<FiscalProgramId, FiscalProgramSpec> = {
+  'deficit-zero': {
+    id: 'deficit-zero',
+    label: 'Déficit Cero Innegociable',
+    shortLabel: 'Déficit Cero',
+    ruleSummary: 'Prioriza superávit financiero mensual, emisión cero y desplome del Riesgo País.',
+    bonusSummary: '+Rollover, menor sobretasa en LECAPs y sintonía plena con un BCRA ortodoxo.',
+    riskSummary: 'Recorte rápido de obra pública y subsidios exige contener tensión social y federal.',
+    mappedAnchor: 'monetary-aggregates',
+  },
+  'gradual-consolidation': {
+    id: 'gradual-consolidation',
+    label: 'Consolidación Gradual',
+    shortLabel: 'Gradualismo',
+    ruleSummary: 'Convergencia fiscal escalonada con foco en paritarias ordenadas, rollover CER/LECAP y gobernabilidad.',
+    bonusSummary: 'Preserva respaldo legislativo inicial y amortigua caídas bruscas en salario real.',
+    riskSummary: 'Mayor exigencia de financiamiento en mercado hasta alcanzar el equilibrio primario.',
+    mappedAnchor: 'inflation-targeting',
+  },
+  'deregulation-openness': {
+    id: 'deregulation-openness',
+    label: 'Shock Desregulador y Apertura',
+    shortLabel: 'Desregulación',
+    ruleSummary: 'Reformas estructurales, desburocratización, baja de impuestos distorsivos e incentivos RIGI.',
+    bonusSummary: 'Acelera inversión energética/minera, exportaciones y compresión estructural de costos.',
+    riskSummary: 'Fuerte fricción inicial con gremios, provincias e industrias protegidas.',
+    mappedAnchor: 'fx-bands',
+  },
+  'productive-reactivation': {
+    id: 'productive-reactivation',
+    label: 'Reactivación Productiva',
+    shortLabel: 'Reactivación',
+    ruleSummary: 'Prioriza crédito productivo, alivio impositivo al consumo y obras estratégicas en provincias.',
+    bonusSummary: 'Sostiene actividad por encima de 95 pts y fortalece acuerdos con gobernadores.',
+    riskSummary: 'Menor margen fiscal ante shocks externos y mayor presión sobre el rollover de deuda.',
+    mappedAnchor: 'regional-basket',
+  },
+};
+
+export const FISCAL_PROGRAM_ORDER: FiscalProgramId[] = [
+  'deficit-zero',
+  'gradual-consolidation',
+  'deregulation-openness',
+  'productive-reactivation',
+];
 
 export interface MaturityWallBucketView {
   monthOffset: number;
@@ -1523,6 +1582,52 @@ export const REAL_MINISTER_LIST: RealMinisterSpec[] = [
   REAL_MINISTER_CATALOG['domingo-cavallo'],
 ];
 
+export interface RealBcraGovernorSpec {
+  id: BcraIdentityId;
+  name: string;
+  archetypeId: PresidentArchetypeId;
+  specialty: string;
+  summary: string;
+}
+
+export const REAL_BCRA_GOVERNOR_CATALOG: Record<BcraIdentityId, RealBcraGovernorSpec> = {
+  'santiago-bausili': {
+    id: 'santiago-bausili',
+    name: 'Santiago Bausili',
+    archetypeId: 'monetary-hawk',
+    specialty: 'Saneamiento de Pasivos y Emisión Cero',
+    summary: 'Prioriza licuación ordenada de pasivos remunerados, emisión cero y coordinación con el Tesoro.',
+  },
+  'guido-sandleris': {
+    id: 'guido-sandleris',
+    name: 'Guido Sandleris',
+    archetypeId: 'monetary-hawk',
+    specialty: 'Metas de Base y Bandas Cambiarias',
+    summary: 'Firmeza monetaria con bandas cambiarias y tasa real positiva para anclar expectativas.',
+  },
+  'martin-redrado': {
+    id: 'martin-redrado',
+    name: 'Martín Redrado',
+    archetypeId: 'pragmatic-desk',
+    specialty: 'Acumulación de Reservas y Flotación Administrada',
+    summary: 'Enfoque pragmático orientado a blindar reservas netas, ITCRM competitivo y estabilidad bancaria.',
+  },
+  'alfonso-prat-gay': {
+    id: 'alfonso-prat-gay',
+    name: 'Alfonso Prat-Gay',
+    archetypeId: 'developmentalist',
+    specialty: 'Normalización Cambiaria y Crédito Productivo',
+    summary: 'Busca salida ordenada del cepo con transición gradual y menor costo sobre la actividad real.',
+  },
+};
+
+export const REAL_BCRA_GOVERNOR_LIST: RealBcraGovernorSpec[] = [
+  REAL_BCRA_GOVERNOR_CATALOG['santiago-bausili'],
+  REAL_BCRA_GOVERNOR_CATALOG['guido-sandleris'],
+  REAL_BCRA_GOVERNOR_CATALOG['martin-redrado'],
+  REAL_BCRA_GOVERNOR_CATALOG['alfonso-prat-gay'],
+];
+
 export function evaluateMinisterPresidentSynergy(
   minister: Pick<EconomyMinisterState, 'id' | 'name' | 'profile'> | undefined,
   archetypeId: PresidentArchetypeId
@@ -2624,6 +2729,12 @@ export function clonePolicyBaseline(
             ...(policy.ministerPolicy.differentiatedRetentions
               ? { differentiatedRetentions: { ...policy.ministerPolicy.differentiatedRetentions } }
               : {}),
+            ...(policy.ministerPolicy.taxMatrix
+              ? { taxMatrix: { ...policy.ministerPolicy.taxMatrix } }
+              : {}),
+            ...(policy.ministerPolicy.tariffSegments
+              ? { tariffSegments: { ...policy.ministerPolicy.tariffSegments } }
+              : {}),
           },
         }
       : {}),
@@ -3723,8 +3834,8 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
     activeLegislativeBill: snapshot.activeLegislativeBill ?? null,
     lastLegislativeNotice: snapshot.lastLegislativeNotice ?? null,
     presidentTraits: snapshot.presidentTraits
-      ? normalizePresidentTraitTree(snapshot.presidentTraits)
-      : createInitialPresidentTraitTree(),
+      ? normalizePresidentTraitTree(snapshot.presidentTraits, snapshot.playerRole)
+      : createInitialPresidentTraitTree(snapshot.playerRole),
     consecutiveZeroCredibilityMonths:
       credibility <= 0
         ? Math.max(
@@ -3817,6 +3928,8 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
         ? normalizeMinisterModeState(snapshot.ministerModeState)
         : undefined,
     sefycSupervision: normalizeSefycState(snapshot.sefycSupervision),
+    fiscalProgram: snapshot.fiscalProgram,
+    bcraIdentityName: snapshot.bcraIdentityName,
   };
 }
 
@@ -7116,7 +7229,12 @@ export function calculateBaseTurn(
             summary: aiBcraDecision.summary,
             actionsTaken: aiBcraDecision.actionsTaken,
           }
-        : undefined
+        : undefined,
+      {
+        tone: policy.ministerSpeechTone,
+        customDeclaration: policy.ministerCustomDeclaration,
+        statement: policy.statement,
+      }
     );
 
     const adjInflation = round1(
@@ -7263,6 +7381,31 @@ export function calculateBaseTurn(
           }
         : nextBaseDraft.provincialQuasiCurrency;
 
+    const prevPassedLawsCount = current.ministerModeState?.passedLaws?.length ?? 0;
+    const prevDeregCount = (current.ministerModeState?.advanced?.deregulationPackages ?? []).filter(
+      (d) => d.status !== 'inactive'
+    ).length;
+    const nextPassedLawsCount = ministerEval.nextMinisterModeState.passedLaws.length;
+    const nextDeregCount = (
+      ministerEval.nextMinisterModeState.advanced?.deregulationPackages ?? []
+    ).filter((d) => d.status !== 'inactive').length;
+    const prevRegionalPactsCount = (current.ministerModeState?.advanced?.regionalPacts ?? []).filter(
+      (p) => p.active
+    ).length;
+    const nextRegionalPactsCount = (
+      ministerEval.nextMinisterModeState.advanced?.regionalPacts ?? []
+    ).filter((p) => p.active).length;
+
+    const nextMinisterTraits = evolveMinisterTraitTree(current.presidentTraits, {
+      treasuryDeficitTrn: adjDeficitTrn,
+      rolloverPct: ministerEval.nextMinisterModeState.lastAuctionRolloverPct,
+      congressSupportPct: adjCongress?.governingSupportPct ?? 45,
+      regionalPactSigned: nextRegionalPactsCount > 0 || nextRegionalPactsCount > prevRegionalPactsCount,
+      governorCompactActive: Boolean(policy.ministerPolicy?.governorWorksCompact),
+      reformsCount: nextPassedLawsCount + nextDeregCount,
+      newReformThisTurn: nextPassedLawsCount > prevPassedLawsCount || nextDeregCount > prevDeregCount,
+    });
+
     roleAdjustedDraft = sanitizeSnapshot({
       ...nextBaseDraft,
       credibility: Math.round(
@@ -7309,6 +7452,7 @@ export function calculateBaseTurn(
       lastTurnBreakdown: adjBreakdown,
       playerRole: 'economy-minister',
       ministerModeState: ministerEval.nextMinisterModeState,
+      presidentTraits: nextMinisterTraits,
     });
   }
 
@@ -7740,15 +7884,24 @@ export function evaluateMandateStatus(
   if (isMinisterRole) {
     const mState = normalizeMinisterModeState(state.ministerModeState);
     const fiscalMet = state.treasuryDeficitTrn <= 0.1;
-    const rolloverOrReservesMet =
-      mState.lastAuctionRolloverPct >= 95 && state.netReservesUsdM >= -2000;
+    const isRigiChallenge = activeScenarioId === 'short-minister-federal-rigi';
+    const hasRigiLaw =
+      mState.passedLaws.includes('regimen-incentivos-rigi') ||
+      (mState.advanced?.rigiProjects ?? []).some((p) => p.status !== 'available');
+    const rolloverOrReservesMet = isRigiChallenge
+      ? hasRigiLaw && mState.lastAuctionRolloverPct >= 90
+      : mState.lastAuctionRolloverPct >= 95 && state.netReservesUsdM >= -2000;
     const ministerTargetsObj = {
       ...targetsObj,
       reservesMet: fiscalMet,
       reservesLabel: 'Meta Equilibrio Fiscal (≤ $0,1 B)',
       extraMet: rolloverOrReservesMet,
-      extraLabel: 'Rollover Deuda ≥ 95%',
-      extraValue: `${mState.lastAuctionRolloverPct.toFixed(0)}%`,
+      extraLabel: isRigiChallenge ? 'Ley RIGI / Pacto Federal' : 'Rollover Deuda ≥ 95%',
+      extraValue: isRigiChallenge
+        ? hasRigiLaw
+          ? 'RIGI Activo'
+          : 'RIGI Pendiente'
+        : `${mState.lastAuctionRolloverPct.toFixed(0)}%`,
     };
     const ministerAllTargetsMet =
       inflationMet && fiscalMet && activityMet && rolloverOrReservesMet;
@@ -9900,6 +10053,7 @@ export const PROBLEM_FOCUS_META: Record<
     label: string;
     shortLabel: string;
     description: string;
+    role: 'shared' | 'bcra-president' | 'economy-minister';
   }
 > = {
   random: {
@@ -9907,26 +10061,81 @@ export const PROBLEM_FOCUS_META: Record<
     label: 'Aleatorio',
     shortLabel: 'Aleatorio',
     description: 'Sortea libremente el foco principal de desequilibrio macroeconómico.',
+    role: 'shared',
   },
   'inflation-crisis': {
     id: 'inflation-crisis',
     label: 'Crisis Inflacionaria',
     shortLabel: 'Inflación',
     description: 'Sesga la herencia hacia mayor IPC, inercia REM elevada y atraso de tasas reales.',
+    role: 'bcra-president',
   },
   'fx-reserves-crisis': {
     id: 'fx-reserves-crisis',
-    label: 'Crisis Cambiaria / Reservas',
-    shortLabel: 'Cambiaria',
+    label: 'Corrida Cambiaria / Reservas Negativas',
+    shortLabel: 'Corrida FX',
     description: 'Presiona hacia el piso de reservas netas, mayor brecha cambiaria e ITCRM atrasado.',
+    role: 'bcra-president',
   },
   'debt-liabilities-bomb': {
     id: 'debt-liabilities-bomb',
-    label: 'Bomba de Deuda / Pasivos',
+    label: 'Bomba de Pasivos Remunerados',
     shortLabel: 'Pasivos',
     description: 'Concentra pasivos remunerados cerca del techo del rango con vencimientos exigentes.',
+    role: 'bcra-president',
+  },
+  'cepo-exit': {
+    id: 'cepo-exit',
+    label: 'Desarme de Cepo',
+    shortLabel: 'Desarme Cepo',
+    description: 'Herencia con 3 capas cambiarias activas, brecha tensa e importaciones represadas listas para unificar.',
+    role: 'bcra-president',
+  },
+  'fiscal-deficit-subsidies': {
+    id: 'fiscal-deficit-subsidies',
+    label: 'Déficit Fiscal Crónico y Subsidios',
+    shortLabel: 'Déficit y Subsidios',
+    description: 'Desequilibrio primario elevado por subsidios energéticos, tarifas atrasadas y alta emisión fiscal.',
+    role: 'economy-minister',
+  },
+  'maturity-wall-default': {
+    id: 'maturity-wall-default',
+    label: 'Pared de Vencimientos y Riesgo de Default',
+    shortLabel: 'Vencimientos',
+    description: 'Concentración crítica de vencimientos en pesos y dólares con Riesgo País en zona de estrés.',
+    role: 'economy-minister',
+  },
+  'stagflation-tax-pressure': {
+    id: 'stagflation-tax-pressure',
+    label: 'Estanflación y Presión Tributaria',
+    shortLabel: 'Estanflación',
+    description: 'Actividad estancada debajo de 94 pts, alta informalidad impositiva e inercia inflacionaria.',
+    role: 'economy-minister',
+  },
+  'federal-provinces-crisis': {
+    id: 'federal-provinces-crisis',
+    label: 'Crisis Federal y Provincias',
+    shortLabel: 'Crisis Federal',
+    description: 'Fuerte tensión con gobernadores por transferencias ATN, obra pública y bloqueo en el Congreso.',
+    role: 'economy-minister',
   },
 };
+
+export const BCRA_FOCUS_ORDER: ScenarioProblemFocus[] = [
+  'random',
+  'inflation-crisis',
+  'fx-reserves-crisis',
+  'debt-liabilities-bomb',
+  'cepo-exit',
+];
+
+export const MINISTER_FOCUS_ORDER: ScenarioProblemFocus[] = [
+  'random',
+  'fiscal-deficit-subsidies',
+  'maturity-wall-default',
+  'stagflation-tax-pressure',
+  'federal-provinces-crisis',
+];
 
 export const START_MODE_META: Record<
   ScenarioStartMode,
@@ -10050,6 +10259,7 @@ function buildAdaptiveVictoryTargets(params: {
 export interface GenerateScenarioOptions {
   focus?: ScenarioProblemFocus;
   startMode?: ScenarioStartMode;
+  role?: PlayerRole;
   seed?: number;
   rng?: () => number;
 }
@@ -10068,15 +10278,27 @@ export function generateScenarioByDifficulty(
     (options?.seed !== undefined ? createSeededRng(options.seed) : () => Math.random());
 
   const requestedFocus: ScenarioProblemFocus = options?.focus ?? 'random';
-  const focusPool: Array<Exclude<ScenarioProblemFocus, 'random'>> = [
-    'inflation-crisis',
-    'fx-reserves-crisis',
-    'debt-liabilities-bomb',
-  ];
+  const focusPool: Array<Exclude<ScenarioProblemFocus, 'random'>> =
+    options?.role === 'economy-minister'
+      ? [
+          'fiscal-deficit-subsidies',
+          'maturity-wall-default',
+          'stagflation-tax-pressure',
+          'federal-provinces-crisis',
+        ]
+      : ['inflation-crisis', 'fx-reserves-crisis', 'debt-liabilities-bomb', 'cepo-exit'];
   const problemFocus: Exclude<ScenarioProblemFocus, 'random'> =
     requestedFocus === 'random'
       ? focusPool[Math.floor(rng() * focusPool.length)]
       : requestedFocus;
+
+  const isInflationHeavy =
+    problemFocus === 'inflation-crisis' || problemFocus === 'stagflation-tax-pressure';
+  const isFxHeavy = problemFocus === 'fx-reserves-crisis' || problemFocus === 'cepo-exit';
+  const isDebtHeavy =
+    problemFocus === 'debt-liabilities-bomb' || problemFocus === 'maturity-wall-default';
+  const isFiscalHeavy =
+    problemFocus === 'fiscal-deficit-subsidies' || problemFocus === 'federal-provinces-crisis';
 
   const startMode: ScenarioStartMode = options?.startMode ?? 'month-1';
   const isEmergencyRelief =
@@ -10094,7 +10316,7 @@ export function generateScenarioByDifficulty(
         rng,
         profile.inflationRange[0],
         profile.inflationRange[1],
-        problemFocus === 'inflation-crisis' ? 'upper' : 'neutral'
+        isInflationHeavy ? 'upper' : 'neutral'
       ),
       profile.inflationRange[0],
       profile.inflationRange[1]
@@ -10107,7 +10329,7 @@ export function generateScenarioByDifficulty(
         rng,
         profile.netReservesRange[0],
         profile.netReservesRange[1],
-        problemFocus === 'fx-reserves-crisis' ? 'lower' : 'neutral'
+        isFxHeavy ? 'lower' : 'neutral'
       ),
       profile.netReservesRange[0],
       profile.netReservesRange[1]
@@ -10120,7 +10342,7 @@ export function generateScenarioByDifficulty(
         rng,
         profile.fxGapRange[0],
         profile.fxGapRange[1],
-        problemFocus === 'fx-reserves-crisis' ? 'upper' : 'neutral'
+        isFxHeavy ? 'upper' : 'neutral'
       ),
       profile.fxGapRange[0],
       profile.fxGapRange[1]
@@ -10129,7 +10351,12 @@ export function generateScenarioByDifficulty(
 
   const credibility = Math.round(
     safeClamp(
-      drawBetween(rng, profile.credibilityRange[0], profile.credibilityRange[1]),
+      drawBiased(
+        rng,
+        profile.credibilityRange[0],
+        profile.credibilityRange[1],
+        isDebtHeavy ? 'lower' : 'neutral'
+      ),
       profile.credibilityRange[0],
       profile.credibilityRange[1]
     )
@@ -10137,7 +10364,12 @@ export function generateScenarioByDifficulty(
 
   const activityIndex = round1(
     safeClamp(
-      drawBetween(rng, profile.activityRange[0], profile.activityRange[1]),
+      drawBiased(
+        rng,
+        profile.activityRange[0],
+        profile.activityRange[1],
+        problemFocus === 'stagflation-tax-pressure' ? 'lower' : 'neutral'
+      ),
       profile.activityRange[0],
       profile.activityRange[1]
     )
@@ -10149,7 +10381,7 @@ export function generateScenarioByDifficulty(
         rng,
         profile.remuneratedRatioRange[0],
         profile.remuneratedRatioRange[1],
-        problemFocus === 'debt-liabilities-bomb' ? 'upper' : 'neutral'
+        isDebtHeavy ? 'upper' : 'neutral'
       ),
       profile.remuneratedRatioRange[0],
       profile.remuneratedRatioRange[1]
@@ -10215,7 +10447,13 @@ export function generateScenarioByDifficulty(
 
   // 7. Coherent Inherited Cepo Layers
   let cepoLayers: CepoLayers;
-  if (difficultyId === 'estabilizacion-ordenada') {
+  if (problemFocus === 'cepo-exit') {
+    cepoLayers = {
+      importQuotas: true,
+      financialDollarIntervention: true,
+      retailSavingsRestriction: true,
+    };
+  } else if (difficultyId === 'estabilizacion-ordenada') {
     const roll = rng();
     cepoLayers =
       roll < 0.35
@@ -10223,7 +10461,7 @@ export function generateScenarioByDifficulty(
         : { importQuotas: false, financialDollarIntervention: false, retailSavingsRestriction: true };
   } else if (difficultyId === 'equilibrio-fragil') {
     cepoLayers = {
-      importQuotas: rng() < (problemFocus === 'fx-reserves-crisis' ? 0.8 : 0.55),
+      importQuotas: rng() < (isFxHeavy ? 0.8 : 0.55),
       financialDollarIntervention: rng() < 0.35,
       retailSavingsRestriction: true,
     };
@@ -10253,7 +10491,7 @@ export function generateScenarioByDifficulty(
           : drawBetween(rng, 66, 86);
   const itcrm = round1(
     safeClamp(
-      problemFocus === 'fx-reserves-crisis' ? baseItcrm - 6 : baseItcrm,
+      isFxHeavy ? baseItcrm - 6 : baseItcrm,
       64,
       122
     )
@@ -10268,7 +10506,7 @@ export function generateScenarioByDifficulty(
           ? drawBetween(rng, 0.9, 2.2)
           : drawBetween(rng, 1.8, 3.8);
   const remInflation3m = round1(
-    monthlyInflation + remSpread + (problemFocus === 'inflation-crisis' ? 0.5 : 0)
+    monthlyInflation + remSpread + (isInflationHeavy ? 0.5 : 0)
   );
 
   const trailingMonthlyInflations: number[] = [];
@@ -10304,7 +10542,7 @@ export function generateScenarioByDifficulty(
   );
   const treasuryDeficitTrn = round2(
     drawBetween(rng, profile.treasuryDeficitRange[0], profile.treasuryDeficitRange[1]) +
-      (problemFocus === 'debt-liabilities-bomb' ? 0.2 : 0)
+      (isDebtHeavy ? 0.2 : isFiscalHeavy ? 0.42 : 0)
   );
 
   const baseSector =
@@ -10316,17 +10554,23 @@ export function generateScenarioByDifficulty(
           ? 38
           : 24;
   const sectors: SectorRelations = {
-    economyMinistry: Math.round(safeClamp(baseSector + drawBetween(rng, -8, 10), 18, 86)),
+    economyMinistry: Math.round(
+      safeClamp(
+        baseSector + (problemFocus === 'federal-provinces-crisis' ? -10 : 0) + drawBetween(rng, -8, 10),
+        18,
+        86
+      )
+    ),
     banks: Math.round(
       safeClamp(
-        baseSector + (problemFocus === 'debt-liabilities-bomb' ? -8 : 0) + drawBetween(rng, -8, 8),
+        baseSector + (isDebtHeavy ? -8 : 0) + drawBetween(rng, -8, 8),
         16,
         85
       )
     ),
     exporters: Math.round(
       safeClamp(
-        baseSector + (problemFocus === 'fx-reserves-crisis' ? -10 : 0) + drawBetween(rng, -8, 10),
+        baseSector + (isFxHeavy ? -10 : 0) + drawBetween(rng, -8, 10),
         15,
         88
       )
@@ -10495,11 +10739,17 @@ export function generateScenarioByDifficulty(
           activityImpact: isSevere ? -0.6 : -0.2,
           treasuryNeedDeltaBn: isSevere ? 0.3 : 0.1,
         }
-      : problemFocus === 'fx-reserves-crisis'
+      : problemFocus === 'fx-reserves-crisis' || problemFocus === 'cepo-exit'
         ? {
             id: `init-${dossierCode}`,
-            title: 'Retención exportadora y presión dolarizadora sobre el mercado financiero',
-            description: `Con brecha del ${formatNumber(fxGap, 1)}% y reservas netas en ${formatUsdM(netReservesUsdM)}, los operadores anticipan corrección cambiaria y frenan liquidaciones.`,
+            title:
+              problemFocus === 'cepo-exit'
+                ? 'Tensión en las 3 capas del Cepo e importaciones represadas'
+                : 'Retención exportadora y presión dolarizadora sobre el mercado financiero',
+            description:
+              problemFocus === 'cepo-exit'
+                ? `Con brecha del ${formatNumber(fxGap, 1)}% y las 3 capas cambiarias activas, el mercado aguarda la hoja de ruta de unificación sin corrida.`
+                : `Con brecha del ${formatNumber(fxGap, 1)}% y reservas netas en ${formatUsdM(netReservesUsdM)}, los operadores anticipan corrección cambiaria y frenan liquidaciones.`,
             category: 'Externo',
             severity,
             inflationPressure: isSevere ? 0.6 : 0.25,
@@ -10508,18 +10758,70 @@ export function generateScenarioByDifficulty(
             activityImpact: isSevere ? -0.7 : -0.2,
             treasuryNeedDeltaBn: isSevere ? 0.25 : 0.1,
           }
-        : {
-            id: `init-${dossierCode}`,
-            title: 'Megavencimiento de Letras del BCRA y tensión en la renovación bancaria',
-            description: `Los pasivos remunerados equivalen al ${formatNumber(remuneratedRatioPct, 0)}% de la Base Monetaria ($${formatNumber(remuneratedLiabilitiesTrn, 1)} B), elevando el riesgo de emisión endógena.`,
-            category: 'Financiero',
-            severity,
-            inflationPressure: isSevere ? 0.7 : 0.3,
-            reservesImpactUsdM: isSevere ? -350 : -160,
-            fxGapPressure: isSevere ? 4.0 : 2.0,
-            activityImpact: isSevere ? -0.6 : -0.3,
-            treasuryNeedDeltaBn: isSevere ? 0.35 : 0.15,
-          };
+        : problemFocus === 'fiscal-deficit-subsidies'
+          ? {
+              id: `init-${dossierCode}`,
+              title: 'Desborde del déficit primario y deuda flotante en energía',
+              description: `El déficit del Tesoro ($${formatNumber(treasuryDeficitTrn, 2)} B/mes) y tarifas rezagadas presionan las cuentas públicas y exigen reordenar subsidios.`,
+              category: 'Fiscal',
+              severity,
+              inflationPressure: isSevere ? 0.7 : 0.3,
+              reservesImpactUsdM: isSevere ? -260 : -110,
+              fxGapPressure: isSevere ? 3.5 : 1.8,
+              activityImpact: isSevere ? -0.5 : -0.2,
+              treasuryNeedDeltaBn: isSevere ? 0.45 : 0.25,
+            }
+          : problemFocus === 'maturity-wall-default'
+            ? {
+                id: `init-${dossierCode}`,
+                title: 'Pared de vencimientos soberanos y tensión en licitaciones LECAP/CER',
+                description: `Los vencimientos concentrados y un Riesgo País exigente tensionan el rollover mensual y elevan las tasas de corte del Tesoro.`,
+                category: 'Financiero',
+                severity,
+                inflationPressure: isSevere ? 0.5 : 0.25,
+                reservesImpactUsdM: isSevere ? -390 : -180,
+                fxGapPressure: isSevere ? 4.2 : 2.1,
+                activityImpact: isSevere ? -0.6 : -0.25,
+                treasuryNeedDeltaBn: isSevere ? 0.35 : 0.2,
+              }
+            : problemFocus === 'stagflation-tax-pressure'
+              ? {
+                  id: `init-${dossierCode}`,
+                  title: 'Estanflación productiva, presión impositiva e informalidad creciente',
+                  description: `Con actividad en ${formatNumber(activityIndex, 1)} pts y alta carga tributaria distorsiva, cae la recaudación real y persiste la inercia de precios.`,
+                  category: 'Sector Real',
+                  severity,
+                  inflationPressure: isSevere ? 0.65 : 0.35,
+                  reservesImpactUsdM: isSevere ? -240 : -100,
+                  fxGapPressure: isSevere ? 2.8 : 1.4,
+                  activityImpact: isSevere ? -0.9 : -0.45,
+                  treasuryNeedDeltaBn: isSevere ? 0.3 : 0.15,
+                }
+              : problemFocus === 'federal-provinces-crisis'
+                ? {
+                    id: `init-${dossierCode}`,
+                    title: 'Conflicto federal por transferencias, ATN y bloqueo legislativo',
+                    description: `Gobernadores reclaman fondos y reactivación de obra pública mientras peligra el quórum para aprobar reformas clave en el Congreso.`,
+                    category: 'Político',
+                    severity,
+                    inflationPressure: isSevere ? 0.45 : 0.2,
+                    reservesImpactUsdM: isSevere ? -210 : -90,
+                    fxGapPressure: isSevere ? 3.2 : 1.5,
+                    activityImpact: isSevere ? -0.5 : -0.2,
+                    treasuryNeedDeltaBn: isSevere ? 0.35 : 0.2,
+                  }
+                : {
+                    id: `init-${dossierCode}`,
+                    title: 'Megavencimiento de Letras del BCRA y tensión en la renovación bancaria',
+                    description: `Los pasivos remunerados equivalen al ${formatNumber(remuneratedRatioPct, 0)}% de la Base Monetaria ($${formatNumber(remuneratedLiabilitiesTrn, 1)} B), elevando el riesgo de emisión endógena.`,
+                    category: 'Financiero',
+                    severity,
+                    inflationPressure: isSevere ? 0.7 : 0.3,
+                    reservesImpactUsdM: isSevere ? -350 : -160,
+                    fxGapPressure: isSevere ? 4.0 : 2.0,
+                    activityImpact: isSevere ? -0.6 : -0.3,
+                    treasuryNeedDeltaBn: isSevere ? 0.35 : 0.15,
+                  };
 
   const initialSectorMessages: SectorMessages = {
     economyMinistry:
@@ -10541,9 +10843,17 @@ export function generateScenarioByDifficulty(
   const initialAdvisorTip =
     problemFocus === 'inflation-crisis'
       ? `Diagnóstico ${dossierCode}: IPC en ${formatNumber(monthlyInflation, 1)}% con tasa real de ${formatSignedDelta(initialRealRateDiffPct, 1, ' pp')}. Necesitás recomponer el ancla monetaria para enfriar el REM (${formatNumber(remInflation3m, 1)}%).`
-      : problemFocus === 'fx-reserves-crisis'
+      : problemFocus === 'fx-reserves-crisis' || problemFocus === 'cepo-exit'
         ? `Diagnóstico ${dossierCode}: reservas netas en ${formatUsdM(netReservesUsdM)} y brecha en ${formatNumber(fxGap, 1)}%. Priorizá recomponer divisas antes de desarmar todas las capas del cepo.`
-        : `Diagnóstico ${dossierCode}: pasivos remunerados al ${formatNumber(remuneratedRatioPct, 0)}% de la Base ($${formatNumber(remuneratedLiabilitiesTrn, 1)} B). Controlá la estrategia de esterilización y evaluá un Canje Voluntario.`;
+        : problemFocus === 'fiscal-deficit-subsidies'
+          ? `Diagnóstico ${dossierCode}: déficit mensual de -$${formatNumber(treasuryDeficitTrn, 2)} B. Segmentá tarifas N1/N2/N3 y auditá gastos en Hacienda para alcanzar el equilibrio sin desbordar el IPC.`
+          : problemFocus === 'maturity-wall-default'
+            ? `Diagnóstico ${dossierCode}: pared de vencimientos exigente. Combiná LECAPs y BONCER con canjes voluntarios para despejar la curva a 24 meses y bajar el Riesgo País.`
+            : problemFocus === 'stagflation-tax-pressure'
+              ? `Diagnóstico ${dossierCode}: actividad en ${formatNumber(activityIndex, 1)} pts con presión impositiva alta. Calibrá alivio selectivo en tributos distorsivos y acuerdos de competitividad.`
+              : problemFocus === 'federal-provinces-crisis'
+                ? `Diagnóstico ${dossierCode}: tensión federal latente. Negociá ATN y Pactos Regionales con gobernadores para destrabar reformas clave en el Congreso.`
+                : `Diagnóstico ${dossierCode}: pasivos remunerados al ${formatNumber(remuneratedRatioPct, 0)}% de la Base ($${formatNumber(remuneratedLiabilitiesTrn, 1)} B). Controlá la estrategia de esterilización y evaluá un Canje Voluntario.`;
 
   const initialPolicy: Omit<PolicyDecision, 'statement'> = {
     policyRateTna,
@@ -12674,7 +12984,53 @@ export const DYNAMIC_TRAIT_SPECS: Record<
     lv2Bonus: '+2 Credibilidad/mes, -20% prima de licitaciones y -0,35 pp REM.',
     tradeoffSummary: 'Exige sostener disciplina patrimonial continua sin licuar balance.',
   },
+  'golden-scissors': {
+    name: 'Tijera de Oro',
+    tone: 'emerald',
+    criteriaSummary: 'Sostener superávit primario o equilibrio fiscal (≤ $0,05 B) durante 3 / 6 turnos.',
+    lv1Bonus: '+1 Credibilidad/mes y compresión de Riesgo País fiscal.',
+    lv2Bonus: '+2 Credibilidad/mes, -0,30 pp REM y mayor sintonía con el BCRA.',
+    tradeoffSummary: 'Requiere sostener contención del gasto sin disparar conflictividad.',
+  },
+  'rollover-architect': {
+    name: 'Arquitecto del Rollover',
+    tone: 'cyan',
+    criteriaSummary: 'Lograr renovación > 110% en licitaciones primarias del Tesoro (3 / 6 turnos).',
+    lv1Bonus: '+1 Credibilidad/mes y -10% sobretasa exigida en LECAP/BONCER.',
+    lv2Bonus: '+2 Credibilidad/mes, -20% prima de corte y mejor liquidez de caja.',
+    tradeoffSummary: 'Exige mantener consistencia de tasa de corte y perfil de vencimientos.',
+  },
+  'governor-tamer': {
+    name: 'Domador de Gobernadores',
+    tone: 'amber',
+    criteriaSummary: 'Respaldo legislativo ≥ 52% con pactos federales o acuerdo de obras (3 / 6 turnos).',
+    lv1Bonus: '+1 sintonía política/mes y menor riesgo de bloqueo parlamentario.',
+    lv2Bonus: '+2 sintonía política/mes y +USD 120M en flujos de inversión federal.',
+    tradeoffSummary: 'Demanda sostener diálogo territorial con provincias y bloques aliados.',
+  },
+  'structural-reformer': {
+    name: 'Reformador Estructural',
+    tone: 'violet',
+    criteriaSummary: 'Sancionar leyes o paquetes desregulatorios de alto impacto (3 / 6 turnos).',
+    lv1Bonus: '+1 Credibilidad/mes y -0,25 pp expectativas REM.',
+    lv2Bonus: '+2 Credibilidad/mes, +USD 200M inversión RIGI y -0,40 pp REM.',
+    tradeoffSummary: 'Genera fricción inicial con sectores protegidos y gremios.',
+  },
 };
+
+const BCRA_TRAIT_IDS: readonly DynamicPresidentTraitId[] = [
+  'monetary-hawk',
+  'pragmatic-developer',
+  'fx-architect',
+  'balance-cleaner',
+];
+
+const MINISTER_TRAIT_IDS: readonly DynamicPresidentTraitId[] = [
+  'golden-scissors',
+  'rollover-architect',
+  'governor-tamer',
+  'structural-reformer',
+];
 
 function buildDynamicTrait(id: DynamicPresidentTraitId, progressTurns: number): DynamicPresidentTrait {
   const spec = DYNAMIC_TRAIT_SPECS[id];
@@ -12693,40 +13049,38 @@ function buildDynamicTrait(id: DynamicPresidentTraitId, progressTurns: number): 
   };
 }
 
-export function createInitialPresidentTraitTree(): PresidentTraitTreeState {
+export function createInitialPresidentTraitTree(
+  role: PlayerRole = 'bcra-president'
+): PresidentTraitTreeState {
+  const traitIds = role === 'economy-minister' ? MINISTER_TRAIT_IDS : BCRA_TRAIT_IDS;
   return {
-    traits: [
-      buildDynamicTrait('monetary-hawk', 0),
-      buildDynamicTrait('pragmatic-developer', 0),
-      buildDynamicTrait('fx-architect', 0),
-      buildDynamicTrait('balance-cleaner', 0),
-    ],
+    traits: traitIds.map((id) => buildDynamicTrait(id, 0)),
     dominantTraitId: null,
     summaryLabel: 'Sin rasgos desbloqueados aún',
   };
 }
 
 export function normalizePresidentTraitTree(
-  raw: Partial<PresidentTraitTreeState>
+  raw: Partial<PresidentTraitTreeState>,
+  role?: PlayerRole
 ): PresidentTraitTreeState {
+  const inferredIsMinister =
+    role === 'economy-minister' ||
+    (role === undefined &&
+      Boolean(
+        raw.traits?.some((t) => t && MINISTER_TRAIT_IDS.includes(t.id))
+      ));
+  const traitIds = inferredIsMinister ? MINISTER_TRAIT_IDS : BCRA_TRAIT_IDS;
+
   const byId = new Map<DynamicPresidentTraitId, number>();
   for (const t of raw.traits ?? []) {
-    if (
-      t &&
-      (t.id === 'monetary-hawk' ||
-        t.id === 'pragmatic-developer' ||
-        t.id === 'fx-architect' ||
-        t.id === 'balance-cleaner')
-    ) {
+    if (t && traitIds.includes(t.id)) {
       byId.set(t.id, Math.max(0, Math.round(safeFinite(t.progressTurns, 0))));
     }
   }
-  const traits: DynamicPresidentTrait[] = [
-    buildDynamicTrait('monetary-hawk', byId.get('monetary-hawk') ?? 0),
-    buildDynamicTrait('pragmatic-developer', byId.get('pragmatic-developer') ?? 0),
-    buildDynamicTrait('fx-architect', byId.get('fx-architect') ?? 0),
-    buildDynamicTrait('balance-cleaner', byId.get('balance-cleaner') ?? 0),
-  ];
+  const traits: DynamicPresidentTrait[] = traitIds.map((id) =>
+    buildDynamicTrait(id, byId.get(id) ?? 0)
+  );
   const unlocked = traits
     .filter((t) => t.level > 0)
     .sort((a, b) => b.level - a.level || b.progressTurns - a.progressTurns);
@@ -12754,7 +13108,9 @@ export function evolvePresidentTraitTree(
     balanceImproved?: boolean;
   }
 ): PresidentTraitTreeState {
-  const base = prev ? normalizePresidentTraitTree(prev) : createInitialPresidentTraitTree();
+  const base = prev
+    ? normalizePresidentTraitTree(prev, 'bcra-president')
+    : createInitialPresidentTraitTree('bcra-president');
   const prevMap = new Map(base.traits.map((t) => [t.id, t.progressTurns]));
 
   const hawkQualified = metrics.realRatePositive && !metrics.treasuryAssistance;
@@ -12766,20 +13122,71 @@ export function evolvePresidentTraitTree(
     (Boolean(metrics.balanceImproved) ||
       (typeof metrics.realSolvencyRatioPct === 'number' && metrics.realSolvencyRatioPct >= 45));
 
-  return normalizePresidentTraitTree({
-    traits: [
-      buildDynamicTrait('monetary-hawk', (prevMap.get('monetary-hawk') ?? 0) + (hawkQualified ? 1 : 0)),
-      buildDynamicTrait(
-        'pragmatic-developer',
-        (prevMap.get('pragmatic-developer') ?? 0) + (devQualified ? 1 : 0)
-      ),
-      buildDynamicTrait('fx-architect', (prevMap.get('fx-architect') ?? 0) + (fxQualified ? 1 : 0)),
-      buildDynamicTrait(
-        'balance-cleaner',
-        (prevMap.get('balance-cleaner') ?? 0) + (balanceCleanerQualified ? 1 : 0)
-      ),
-    ],
-  });
+  return normalizePresidentTraitTree(
+    {
+      traits: [
+        buildDynamicTrait('monetary-hawk', (prevMap.get('monetary-hawk') ?? 0) + (hawkQualified ? 1 : 0)),
+        buildDynamicTrait(
+          'pragmatic-developer',
+          (prevMap.get('pragmatic-developer') ?? 0) + (devQualified ? 1 : 0)
+        ),
+        buildDynamicTrait('fx-architect', (prevMap.get('fx-architect') ?? 0) + (fxQualified ? 1 : 0)),
+        buildDynamicTrait(
+          'balance-cleaner',
+          (prevMap.get('balance-cleaner') ?? 0) + (balanceCleanerQualified ? 1 : 0)
+        ),
+      ],
+    },
+    'bcra-president'
+  );
+}
+
+export function evolveMinisterTraitTree(
+  prev: PresidentTraitTreeState | undefined,
+  metrics: {
+    treasuryDeficitTrn: number;
+    rolloverPct: number;
+    congressSupportPct: number;
+    regionalPactSigned: boolean;
+    governorCompactActive: boolean;
+    reformsCount: number;
+    newReformThisTurn: boolean;
+  }
+): PresidentTraitTreeState {
+  const base = prev
+    ? normalizePresidentTraitTree(prev, 'economy-minister')
+    : createInitialPresidentTraitTree('economy-minister');
+  const prevMap = new Map(base.traits.map((t) => [t.id, t.progressTurns]));
+
+  const scissorsQualified = metrics.treasuryDeficitTrn <= 0.05;
+  const rolloverQualified = metrics.rolloverPct >= 110;
+  const governorQualified =
+    metrics.congressSupportPct >= 52 && (metrics.regionalPactSigned || metrics.governorCompactActive);
+  const reformerQualified = metrics.newReformThisTurn || metrics.reformsCount >= 2;
+
+  return normalizePresidentTraitTree(
+    {
+      traits: [
+        buildDynamicTrait(
+          'golden-scissors',
+          (prevMap.get('golden-scissors') ?? 0) + (scissorsQualified ? 1 : 0)
+        ),
+        buildDynamicTrait(
+          'rollover-architect',
+          (prevMap.get('rollover-architect') ?? 0) + (rolloverQualified ? 1 : 0)
+        ),
+        buildDynamicTrait(
+          'governor-tamer',
+          (prevMap.get('governor-tamer') ?? 0) + (governorQualified ? 1 : 0)
+        ),
+        buildDynamicTrait(
+          'structural-reformer',
+          (prevMap.get('structural-reformer') ?? 0) + (reformerQualified ? 1 : 0)
+        ),
+      ],
+    },
+    'economy-minister'
+  );
 }
 
 export function getActiveTraitModifiers(tree: PresidentTraitTreeState | undefined): {
@@ -12840,6 +13247,26 @@ export function getActiveTraitModifiers(tree: PresidentTraitTreeState | undefine
       mods.auctionPremiumDiscountPct += trait.level === 2 ? 0.2 : 0.1;
       if (trait.level === 2) {
         mods.remReliefPp += 0.35;
+      }
+    } else if (trait.id === 'golden-scissors') {
+      mods.credibilityBonusPts += trait.level === 2 ? 2 : 1;
+      if (trait.level === 2) {
+        mods.remReliefPp += 0.3;
+        mods.ministryBonusPts += 1;
+      }
+    } else if (trait.id === 'rollover-architect') {
+      mods.credibilityBonusPts += trait.level === 2 ? 2 : 1;
+      mods.auctionPremiumDiscountPct += trait.level === 2 ? 0.2 : 0.1;
+    } else if (trait.id === 'governor-tamer') {
+      mods.ministryBonusPts += trait.level === 2 ? 2 : 1;
+      if (trait.level === 2) {
+        mods.reservesBonusUsdM += 120;
+      }
+    } else if (trait.id === 'structural-reformer') {
+      mods.credibilityBonusPts += trait.level === 2 ? 2 : 1;
+      mods.remReliefPp += trait.level === 2 ? 0.4 : 0.25;
+      if (trait.level === 2) {
+        mods.reservesBonusUsdM += 200;
       }
     }
   }

@@ -7,6 +7,7 @@ import {
   CalendarDays,
   FileText,
   FlaskConical,
+  Ghost,
   Globe2,
   Landmark,
   RefreshCw,
@@ -62,6 +63,8 @@ interface TopKpiBarProps {
   onOpenStaffReport?: () => void;
   boardMode?: BoardComplexityMode;
   onBoardModeChange?: (mode: BoardComplexityMode) => void;
+  isGhostBarOpen?: boolean;
+  onToggleGhostBar?: () => void;
 }
 
 interface DeltaBadgeProps {
@@ -102,6 +105,42 @@ function DeltaIndicator({
       {arrow} {formatted}
     </span>
   );
+}
+
+function computePublicDebtGdpPct(snap: MacroSnapshot): {
+  debtGdpPct: number;
+  maturity24MTrn: number;
+} {
+  const adv = snap.ministerModeState?.advanced;
+  const maturity24MTrn = (adv?.sovereignMaturity24M ?? []).reduce(
+    (acc, b) => acc + b.fixedTrn + b.cerTrn + b.fxDualTrn,
+    0
+  );
+  const localCurveTrn = maturity24MTrn > 0 ? maturity24MTrn : 22.0;
+  const cammesaDebtTrn = adv?.cammesaFloatingDebtTrn ?? 0;
+  const officialFx = Math.max(100, snap.officialFx);
+  const externalAndLongUsdM = Math.max(
+    180000,
+    375000 +
+      (snap.activeSwapsUsdM ?? 0) +
+      (snap.boprealLiabilityUsdM ?? 0) +
+      (snap.multilateralCredits?.totalDisbursedUsdM ?? 0) +
+      (adv?.nyLawBondsIssuedUsdM ?? 0) -
+      (snap.ministerModeState?.totalSovereignBuybacksUsdM ?? 0) -
+      Math.max(0, snap.treasuryFxBufferUsdM ?? 0) * 0.4
+  );
+  const totalDebtTrn = localCurveTrn + cammesaDebtTrn + (externalAndLongUsdM * officialFx) / 1_000_000;
+  const annualNominalGdpTrn = Math.max(
+    120,
+    650 * (snap.activityIndex / 95) * (1 + Math.max(-0.15, (officialFx - 1000) / 3500))
+  );
+  const debtGdpPct = Number(
+    Math.max(25, Math.min(185, (totalDebtTrn / annualNominalGdpTrn) * 100)).toFixed(1)
+  );
+  return {
+    debtGdpPct,
+    maturity24MTrn: Number(localCurveTrn.toFixed(1)),
+  };
 }
 
 function buildInflationBreakdown(current: MacroSnapshot): TooltipBreakdownData | undefined {
@@ -312,6 +351,8 @@ export function TopKpiBar({
   onOpenStaffReport,
   boardMode = 'full',
   onBoardModeChange,
+  isGhostBarOpen = false,
+  onToggleGhostBar,
 }: TopKpiBarProps) {
   const prev = previous ?? current;
   const realSolvency = computeBcraRealSolvency(current, activeRofexContracts);
@@ -663,12 +704,29 @@ export function TopKpiBar({
               </button>
             </div>
           )}
+          {onToggleGhostBar && (
+            <button
+              type="button"
+              onClick={onToggleGhostBar}
+              data-testid="toggle-ghost-bar-btn"
+              aria-expanded={isGhostBarOpen}
+              title="Mostrar u ocultar comparador Ghost Run y exportación CSV"
+              className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isGhostBarOpen
+                  ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                  : 'bg-[#171E2C] hover:bg-[#1F293B] border-[#283347] text-slate-300 hover:text-slate-100'
+              }`}
+            >
+              <Ghost className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+              <span>Ghost / CSV</span>
+            </button>
+          )}
           {onOpenBulletin && (
             <button
               type="button"
               onClick={onOpenBulletin}
               data-testid="open-technical-bulletin-btn"
-              title="Exportar Boletín Técnico Oficial del BCRA"
+              title="Exportar Boletín Técnico Oficial"
               className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium text-amber-200 hover:text-amber-50 bg-amber-950/40 hover:bg-amber-900/55 border border-amber-500/45 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileText className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
@@ -1220,28 +1278,65 @@ export function TopKpiBar({
           )}
         </div>
 
-        {/* 5. Base Monetaria + Pasivos Remunerados */}
-        <div className="px-3.5 py-2">
-          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-            <MacroTooltip tooltipKey="monetaryStock" preferredPlacement="bottom">
-              <span className="truncate">Base + Pasivos</span>
-            </MacroTooltip>
-            <DeltaIndicator
-              delta={current.totalMonetaryStockTrn - prev.totalMonetaryStockTrn}
-              decimals={2}
-              suffix=" B"
-              lowerIsBetter
-            />
+        {/* 5. Base + Pasivos (BCRA) OR Riesgo País EMBI+ (Minister) */}
+        {isEconomyMinister ? (() => {
+          const currentRisk = Math.round(current.capitalMarkets?.countryRiskBps ?? 1200);
+          const prevRisk = Math.round(prev.capitalMarkets?.countryRiskBps ?? 1200);
+          const al30Parity = current.capitalMarkets?.al30dParityUsd ?? 54;
+          return (
+            <div className="px-3.5 py-2" data-testid="kpi-country-risk">
+              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                <MacroTooltip tooltipKey="capitalMarkets" preferredPlacement="bottom">
+                  <span className="truncate">Riesgo País (EMBI+)</span>
+                </MacroTooltip>
+                <DeltaIndicator
+                  delta={currentRisk - prevRisk}
+                  isInteger
+                  suffix=" pb"
+                  lowerIsBetter
+                />
+              </div>
+              <div className="mt-1">
+                <span
+                  className={`font-mono tabular-nums text-base font-semibold whitespace-nowrap ${
+                    currentRisk < 750
+                      ? 'text-emerald-400'
+                      : currentRisk >= 1600
+                        ? 'text-red-400'
+                        : 'text-amber-300'
+                  }`}
+                >
+                  {currentRisk.toLocaleString('es-AR')} pb
+                </span>
+              </div>
+              <div className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5 whitespace-nowrap">
+                AL30D USD {formatNumber(al30Parity, 1)} · {currentRisk < 750 ? 'Ley NY Abierta' : 'Mercado Cerrado'}
+              </div>
+            </div>
+          );
+        })() : (
+          <div className="px-3.5 py-2">
+            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+              <MacroTooltip tooltipKey="monetaryStock" preferredPlacement="bottom">
+                <span className="truncate">Base + Pasivos</span>
+              </MacroTooltip>
+              <DeltaIndicator
+                delta={current.totalMonetaryStockTrn - prev.totalMonetaryStockTrn}
+                decimals={2}
+                suffix=" B"
+                lowerIsBetter
+              />
+            </div>
+            <div className="mt-1">
+              <span className="font-mono tabular-nums text-base font-semibold text-slate-100 whitespace-nowrap">
+                ${formatNumber(current.totalMonetaryStockTrn, 2)} B
+              </span>
+            </div>
+            <div className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5 whitespace-nowrap">
+              BM ${formatNumber(current.monetaryBaseTrn, 1)} · PR ${formatNumber(current.remuneratedLiabilitiesTrn, 1)}
+            </div>
           </div>
-          <div className="mt-1">
-            <span className="font-mono tabular-nums text-base font-semibold text-slate-100 whitespace-nowrap">
-              ${formatNumber(current.totalMonetaryStockTrn, 2)} B
-            </span>
-          </div>
-          <div className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5 whitespace-nowrap">
-            BM ${formatNumber(current.monetaryBaseTrn, 1)} · PR ${formatNumber(current.remuneratedLiabilitiesTrn, 1)}
-          </div>
-        </div>
+        )}
 
         {/* 6. Índice de Actividad Económica */}
         <div className="relative px-3.5 py-2">
@@ -1371,49 +1466,87 @@ export function TopKpiBar({
           </div>
         </div>
 
-        {/* 8. Solvencia Patrimonial Real del BCRA */}
-        <div className="px-3.5 py-2" data-testid="kpi-real-solvency">
-          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-            <MacroTooltip
-              tooltipKey="realSolvency"
-              breakdown={realSolvencyBreakdown}
-              preferredPlacement="bottom"
-            >
-              <span className="truncate">Solvencia Real</span>
-            </MacroTooltip>
-            <span
-              className={`font-mono tabular-nums text-[10px] font-semibold whitespace-nowrap ${
-                realSolvency.tone === 'positive'
-                  ? 'text-emerald-400'
-                  : realSolvency.tone === 'warning'
-                    ? 'text-amber-300'
-                    : 'text-red-400'
-              }`}
-            >
-              {realSolvency.gradeLabel}
-            </span>
+        {/* 8. Solvencia Patrimonial Real (BCRA) OR Deuda Pública / PBI (Minister) */}
+        {isEconomyMinister ? (() => {
+          const debtNow = computePublicDebtGdpPct(current);
+          const debtPrev = computePublicDebtGdpPct(prev);
+          const debtTone =
+            debtNow.debtGdpPct <= 60
+              ? 'text-emerald-400'
+              : debtNow.debtGdpPct >= 88
+                ? 'text-red-400'
+                : 'text-amber-300';
+          return (
+            <div className="px-3.5 py-2" data-testid="kpi-public-debt-gdp">
+              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                <MacroTooltip tooltipKey="treasurySurplusDynamics" preferredPlacement="bottom">
+                  <span className="truncate">Deuda Pública / PBI</span>
+                </MacroTooltip>
+                <DeltaIndicator
+                  delta={debtNow.debtGdpPct - debtPrev.debtGdpPct}
+                  decimals={1}
+                  suffix=" pp"
+                  lowerIsBetter
+                />
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1">
+                <span className={`font-mono tabular-nums text-base font-semibold ${debtTone}`}>
+                  {formatNumber(debtNow.debtGdpPct, 1)}%
+                </span>
+                <span className="font-mono tabular-nums text-[10px] text-slate-400">
+                  {creditRating.grade}
+                </span>
+              </div>
+              <div className="mt-1 text-[10px] font-mono tabular-nums text-slate-400 whitespace-nowrap truncate">
+                Curva 24M: ${formatNumber(debtNow.maturity24MTrn, 1)}B ·{' '}
+                {current.treasuryDeficitTrn <= 0 ? 'Superávit' : 'Déficit'}
+              </div>
+            </div>
+          );
+        })() : (
+          <div className="px-3.5 py-2" data-testid="kpi-real-solvency">
+            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+              <MacroTooltip
+                tooltipKey="realSolvency"
+                breakdown={realSolvencyBreakdown}
+                preferredPlacement="bottom"
+              >
+                <span className="truncate">Solvencia Real</span>
+              </MacroTooltip>
+              <span
+                className={`font-mono tabular-nums text-[10px] font-semibold whitespace-nowrap ${
+                  realSolvency.tone === 'positive'
+                    ? 'text-emerald-400'
+                    : realSolvency.tone === 'warning'
+                      ? 'text-amber-300'
+                      : 'text-red-400'
+                }`}
+              >
+                {realSolvency.gradeLabel}
+              </span>
+            </div>
+            <div className="mt-1 flex items-baseline justify-between gap-1">
+              <span
+                data-testid="kpi-real-solvency-ratio"
+                className={`font-mono tabular-nums text-base font-semibold ${
+                  realSolvency.tone === 'positive'
+                    ? 'text-emerald-400'
+                    : realSolvency.tone === 'warning'
+                      ? 'text-amber-300'
+                      : 'text-red-400'
+                }`}
+              >
+                {formatNumber(realSolvency.solvencyRatioPct, 1)}%
+              </span>
+            </div>
+            <div className="mt-1 text-[10px] font-mono tabular-nums text-slate-400 whitespace-nowrap truncate">
+              PN Real:{' '}
+              <span className={realSolvency.realNetWorthUsdM >= 0 ? 'text-emerald-300' : 'text-slate-200'}>
+                {formatUsdM(realSolvency.realNetWorthUsdM)}
+              </span>
+            </div>
           </div>
-          <div className="mt-1 flex items-baseline justify-between gap-1">
-            <span
-              data-testid="kpi-real-solvency-ratio"
-              className={`font-mono tabular-nums text-base font-semibold ${
-                realSolvency.tone === 'positive'
-                  ? 'text-emerald-400'
-                  : realSolvency.tone === 'warning'
-                    ? 'text-amber-300'
-                    : 'text-red-400'
-              }`}
-            >
-              {formatNumber(realSolvency.solvencyRatioPct, 1)}%
-            </span>
-          </div>
-          <div className="mt-1 text-[10px] font-mono tabular-nums text-slate-400 whitespace-nowrap truncate">
-            PN Real:{' '}
-            <span className={realSolvency.realNetWorthUsdM >= 0 ? 'text-emerald-300' : 'text-slate-200'}>
-              {formatUsdM(realSolvency.realNetWorthUsdM)}
-            </span>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Ministerial Critical KPI Sub-Bar (Economy Minister Role) */}

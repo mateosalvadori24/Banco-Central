@@ -338,18 +338,35 @@ async function startServer() {
       high: 'Alto (USD 3.200M a 3 meses)',
     };
 
+    const isMinisterRole = currentState.playerRole === 'economy-minister';
     const statementText =
       typeof policy.statement === 'string' && policy.statement.trim().length > 0
         ? policy.statement.trim().slice(0, 300)
-        : '(El Directorio publicó las medidas sin comunicado explicativo ni forward guidance)';
+        : isMinisterRole
+          ? '(El Palacio de Hacienda publicó las medidas fiscales sin comunicado explicativo)'
+          : '(El Directorio publicó las medidas sin comunicado explicativo ni forward guidance)';
+    const customDeclarationText =
+      typeof policy.ministerCustomDeclaration === 'string' &&
+      policy.ministerCustomDeclaration.trim().length > 0
+        ? policy.ministerCustomDeclaration.trim().slice(0, 240)
+        : null;
+    const toneLabels: Record<string, string> = {
+      'tecnico-tranquilizador': 'Técnico / Tranquilizador (señal pro-bonistas y previsibilidad)',
+      'confrontativo-reformista': 'Confrontativo / Reformista (ajuste firme, mayor fricción gremial/federal)',
+      'dialoguista-federal': 'Dialoguista Federal (consenso con gobernadores, Congreso y sindicatos)',
+    };
+    const speechToneLabel =
+      toneLabels[String(policy.ministerSpeechTone ?? 'tecnico-tranquilizador')] ??
+      'Técnico / Tranquilizador';
 
     const liabilitiesToBasePct = Math.round(
       (Number(currentState.remuneratedLiabilitiesTrn) / Math.max(1, Number(currentState.monetaryBaseTrn))) * 100
     );
 
     const prompt = `
-Contexto del simulador macroeconómico: "BCRA Simulator: Presidente del Banco Central"
-Escenario: ${String(scenarioName ?? 'Mandato BCRA')}
+Contexto del simulador macroeconómico: "BCRA Simulator: ${isMinisterRole ? 'Ministro de Economía de la Nación' : 'Presidente del Banco Central'}"
+Rol del jugador: ${isMinisterRole ? 'Ministro de Economía (Palacio de Hacienda)' : 'Presidente del BCRA'}
+Escenario: ${String(scenarioName ?? 'Mandato')}
 Mes del mandato: ${currentState.month} de 48 (${currentState.dateLabel})
 
 ESTADO MACRO PREVIO AL TURNO:
@@ -358,41 +375,42 @@ ESTADO MACRO PREVIO AL TURNO:
 - ITCRM (Tipo de Cambio Real Multilateral, Base 100): ${currentState.itcrm} (${currentState.itcrm < 80 ? 'ATRASO CAMBIARIO' : currentState.itcrm > 120 ? 'DÓLAR COMPETITIVO' : 'EQUILIBRIO'})
 - Reservas Internacionales: Brutas USD ${currentState.grossReservesUsdM ?? 'N/D'}M | Netas Líquidas USD ${currentState.netReservesUsdM}M${currentState.netReservesUsdM < -2000 ? ' (ALERTA: USO DE ENCAJES PRIVADOS)' : ''}
 - Base Monetaria: $${currentState.monetaryBaseTrn} B | Pasivos Remunerados: $${currentState.remuneratedLiabilitiesTrn} B (Ratio Pasivos/Base: ${liabilitiesToBasePct}%)
+- Resultado Fiscal del Tesoro: ${Number(currentState.treasuryDeficitTrn) <= 0 ? `Superávit +$${Math.abs(Number(currentState.treasuryDeficitTrn)).toFixed(2)} B` : `Déficit -$${Number(currentState.treasuryDeficitTrn).toFixed(2)} B`} | Riesgo País: ${currentState.capitalMarkets?.countryRiskBps ?? 1200} pb
 - Índice de Actividad Económica: ${currentState.activityIndex} (Base 100)
-- Credibilidad actual del BCRA: ${currentState.credibility}%
+- Credibilidad actual: ${currentState.credibility}%
 
-RELACIÓN CON LOS 3 SECTORES CLAVE (0-100%, proyectado tras medidas):
-- Ministro de Economía en funciones: ${currentState.minister ? `${currentState.minister.name} (Perfil: ${currentState.minister.profileLabel} · ${currentState.minister.monthsInOffice} meses en el cargo)` : 'Titular de Hacienda'} | Sintonía: ${baseProjection.sectors?.economyMinistry ?? currentState.sectors?.economyMinistry ?? 50}%${baseProjection.cabinetChangeHeadline ? ` | ${baseProjection.cabinetChangeHeadline}` : ''}
+RELACIÓN CON LOS ACTORES CLAVE (0-100%, proyectado tras medidas):
+- ${isMinisterRole ? `Presidente del BCRA (IA): ${currentState.ministerModeState?.aiBcraLastStanceLabel ?? 'Conducción monetaria'} | Sintonía Hacienda-BCRA` : `Ministro de Economía en funciones: ${currentState.minister ? `${currentState.minister.name} (Perfil: ${currentState.minister.profileLabel} · ${currentState.minister.monthsInOffice} meses en el cargo)` : 'Titular de Hacienda'} | Sintonía`}: ${baseProjection.sectors?.economyMinistry ?? currentState.sectors?.economyMinistry ?? 50}%${baseProjection.cabinetChangeHeadline ? ` | ${baseProjection.cabinetChangeHeadline}` : ''}
 - Calendario Electoral: ${baseProjection.electoralCycle?.isPreElectoral ? `VENTANA PREELECTORAL ACTIVA (${baseProjection.electoralCycle.label}, dolarización +${baseProjection.electoralCycle.dollarizationPressurePct}% y presión política 2x)` : baseProjection.electoralCycle?.label ?? 'Fuera de ventana electoral'}${baseProjection.electionOutcome ? ` | RESULTADO ELECTORAL: ${baseProjection.electionOutcome.headline}` : ''}
-- Asociación de Bancos (ADEBA/ABA): ${baseProjection.sectors?.banks ?? currentState.sectors?.banks ?? 50}%
-- Sector Exportador (Agro y Energía): ${baseProjection.sectors?.exporters ?? currentState.sectors?.exporters ?? 50}%
+- ${isMinisterRole ? 'Bonistas, Bancos y Tesorería Local' : 'Asociación de Bancos (ADEBA/ABA)'}: ${baseProjection.sectors?.banks ?? currentState.sectors?.banks ?? 50}%
+- ${isMinisterRole ? 'Agro, Industria y Cámaras Productivas' : 'Sector Exportador (Agro y Energía)'}: ${baseProjection.sectors?.exporters ?? currentState.sectors?.exporters ?? 50}%
 
 SHOCK DEL MES EN CURSO:
 - [${currentShock.category}] ${currentShock.title}: ${currentShock.description}
 
-MEDIDAS DECIDIDAS POR EL PRESIDENTE DEL BCRA ESTE MES:
-- Tasa de Política Monetaria: ${policy.policyRateTna}% TNA (${baseProjection.policyRateTem}% TEM; spread real: ${baseProjection.realRateDiffPct > 0 ? '+' : ''}${baseProjection.realRateDiffPct} pp)
+MEDIDAS DECIDIDAS ESTE MES:
+- Tasa de Política Monetaria (Pases BCRA): ${policy.policyRateTna}% TNA (${baseProjection.policyRateTem}% TEM; spread real: ${baseProjection.realRateDiffPct > 0 ? '+' : ''}${baseProjection.realRateDiffPct} pp)
 - Encajes Bancarios: ${policy.reserveRequirementPct}% (previo: ${currentState.reserveRequirementPct}%)
-- Esterilización Monetaria: ${policy.sterilizationPct}% | Estrategia Licitación Letras: ${policy.sterilizationStrategy === 'absorb-quantity' ? 'Absorber Cantidad (convalida prima de tasa para secar 100%)' : 'Fijar Tasa (tope de rendimiento, riesgo de renovación parcial)'} (Letras absorbidas: $${baseProjection.sterilizedLetrasTrn ?? 0} B; pesos líquidos a plaza: $${baseProjection.unsterilizedPesosTrn ?? 0} B)
+- Esterilización Monetaria: ${policy.sterilizationPct}% | Estrategia Licitación Letras: ${policy.sterilizationStrategy === 'absorb-quantity' ? 'Absorber Cantidad' : 'Fijar Tasa'}
 - Régimen Cambiario: ${regimeLabels[policy.exchangeRegime] ?? policy.exchangeRegime} (Pass-Through dinámico estimado: ${baseProjection.passThroughRatePct ?? 'N/D'}%)
 - Intervención cambiaria spot: ${policy.fxInterventionUsdM >= 0 ? `Compra de USD ${policy.fxInterventionUsdM}M` : `Venta de USD ${Math.abs(policy.fxInterventionUsdM)}M`}
-- Intervención en Dólar Futuro (ROFEX 3m): ${rofexLabels[policy.rofexIntervention] ?? 'Nulo'} (Contratos vigentes previos: ${activeRofexCount ?? 0}; emisión por pérdida ROFEX vencido este mes: $${baseProjection.rofexLossEmissionTrn ?? 0} B)
+- Intervención en Dólar Futuro (ROFEX 3m): ${rofexLabels[policy.rofexIntervention] ?? 'Nulo'}
 - Asistencia al Tesoro (Emisión Fiscal): ${policy.treasuryAssistance ? `ACEPTADA ($${baseProjection.fiscalEmissionTrn} B)` : 'RECHAZADA (cero emisión fiscal directa)'}
-- Emisión endógena por intereses de pasivos remunerados: $${baseProjection.endogenousEmissionTrn} B
 - Acuerdo Internacional (FMI / Repo): ${activeAgreement ? `${activeAgreement.name} (${activeAgreement.targetDescription}; Waivers usados: ${activeAgreement.waiversUsed ?? 0}/2)` : 'Ninguno activo'}${baseProjection.agreementEvent ? ` | EVENTO: ${baseProjection.agreementEvent}` : ''}
 
 PROYECCIÓN BASE ANTES DE EXPECTATIVAS:
 - Inflación mensual base: ${baseProjection.monthlyInflation}% | ITCRM proyectado: ${baseProjection.itcrm}
 - Reservas Netas proyectadas: USD ${baseProjection.netReservesUsdM}M | Brecha proyectada: ${baseProjection.fxGap}%
+- Resultado Fiscal proyectado: ${Number(baseProjection.treasuryDeficitTrn) <= 0 ? `+$${Math.abs(Number(baseProjection.treasuryDeficitTrn)).toFixed(2)} B` : `-$${Number(baseProjection.treasuryDeficitTrn).toFixed(2)} B`}
 
-COMUNICADO OFICIAL DEL DIRECTORIO (FORWARD GUIDANCE):
-"${statementText}"
+COMUNICADO OFICIAL (${isMinisterRole ? `EL ATRIL · PALACIO DE HACIENDA · Tono: ${speechToneLabel}` : 'DIRECTORIO DEL BCRA'}):
+"${statementText}"${customDeclarationText ? `\nDECLARACIÓN PERSONALIZADA ADICIONAL DEL MINISTRO:\n"${customDeclarationText}"` : ''}
 
 Evalúa con rigor financiero realista de Wall Street y la City porteña:
-1. Consistencia entre el comunicado oficial y las medidas efectivas (incluyendo tasa real, esterilización, ITCRM, ROFEX y acuerdos internacionales).
+1. Consistencia entre el comunicado oficial${isMinisterRole ? ', el tono del mensaje (técnico/confrontativo/dialoguista), las metas fiscales/rollover' : ''} y las medidas efectivas.
 2. Reacción de expectativas inflacionarias, titular financiero y cita de economista jefe.
-3. sectorReactions: reacción breve y específica del Ministerio de Economía, Asociación de Bancos (ADEBA/ABA) y Sector Exportador (Agro/Energía).
-4. advisorTip: alerta concreta del equipo técnico sobre el principal riesgo oculto actual (bola de letras vs base monetaria, pérdida potencial ROFEX, atraso del ITCRM, o quiebre con algún sector).
+3. sectorReactions: reacción breve y específica de ${isMinisterRole ? 'Presidente del BCRA (IA) en economyMinistry, Bonistas/Bancos en banks y Agro/Industria en exporters' : 'Ministerio de Economía, Asociación de Bancos (ADEBA/ABA) y Sector Exportador (Agro/Energía)'}.
+4. advisorTip: alerta concreta del equipo técnico sobre el principal riesgo oculto actual.
 5. nextMonthShock: evento económico o político realista para el mes siguiente.
 `.trim();
 

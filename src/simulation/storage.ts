@@ -14,6 +14,7 @@ import {
   safeFinite,
   sanitizeSnapshot,
 } from '../engine/macroEngine';
+import { normalizeEconomyMinisterPolicy } from '../engine/aiCounterpart';
 import { getScenarioConfigById, SCENARIOS, SHORT_CHALLENGE_CATALOG } from './scenarios';
 import type {
   AiBcraProfileId,
@@ -219,6 +220,9 @@ export function loadMandateSession(
       cepoLayers: normalizedPolicyCepo,
       exchangeRegime: deriveExchangeRegimeFromCepo(normalizedPolicyCepo),
       sterilizationStrategy: normalizeSterilizationStrategy(parsed.policy.sterilizationStrategy),
+      ...(parsed.policy.ministerPolicy
+        ? { ministerPolicy: normalizeEconomyMinisterPolicy(parsed.policy.ministerPolicy) }
+        : {}),
     };
 
     return {

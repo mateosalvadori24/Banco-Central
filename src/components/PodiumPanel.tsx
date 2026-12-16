@@ -21,13 +21,19 @@ import {
   evaluateMinisterPresidentSynergy,
   POLITICAL_PARTY_CATALOG,
 } from '../engine/macroEngine';
+import {
+  AI_BCRA_PROFILES,
+  MINISTER_SPEECH_TONE_LIST,
+} from '../engine/aiCounterpart';
 import type {
+  AiBcraProfileId,
   CityLeakChoice,
   CityLeakDenialCommitment,
   CityLeakEvent,
   CommunicationRequirement,
   CongressionalBalanceState,
   EconomicShock,
+  EconomyMinisterModeState,
   EconomyMinisterState,
   ElectionOutcome,
   InstitutionalCapitalState,
@@ -35,6 +41,7 @@ import type {
   LegislativeDefenseChoice,
   MarketMemoryState,
   MinisterCrossImpactPreview,
+  MinisterSpeechTone,
   OffTheRecordIntelItem,
   PlayerRole,
   PresidentArchetypeId,
@@ -50,7 +57,6 @@ import type {
 } from '../simulation/types';
 import { formatNumber, formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
-import { MinisterCrossImpactPanel } from './minister/MinisterCrossImpactPanel';
 import { OffTheRecordIntelPanel } from './OffTheRecordIntelPanel';
 
 interface PodiumPanelProps {
@@ -102,7 +108,13 @@ interface PodiumPanelProps {
   provincialQuasiCurrency?: ProvincialQuasiCurrencyState;
   onResolveProvincialScrip?: (choice: Exclude<ProvincialQuasiCurrencyChoice, 'pending'>) => void;
   playerRole?: PlayerRole;
-  ministerCrossPreview?: MinisterCrossImpactPreview;
+  ministerCrossImpact?: MinisterCrossImpactPreview | null;
+  aiBcraProfile?: AiBcraProfileId;
+  ministerModeState?: EconomyMinisterModeState;
+  speechTone?: MinisterSpeechTone;
+  onSpeechToneChange?: (tone: MinisterSpeechTone) => void;
+  customDeclaration?: string;
+  onCustomDeclarationChange?: (value: string) => void;
 }
 
 const STATEMENT_TEMPLATES = [
@@ -228,9 +240,16 @@ export function PodiumPanel({
   provincialQuasiCurrency,
   onResolveProvincialScrip,
   playerRole = 'bcra-president',
-  ministerCrossPreview,
+  ministerCrossImpact = null,
+  aiBcraProfile = 'gradualista-coordinado',
+  ministerModeState,
+  speechTone = 'tecnico-tranquilizador',
+  onSpeechToneChange,
+  customDeclaration = '',
+  onCustomDeclarationChange,
 }: PodiumPanelProps) {
   const [optionalExpanded, setOptionalExpanded] = useState(false);
+  const [crossDetailExpanded, setCrossDetailExpanded] = useState(false);
   const isMinister = playerRole === 'economy-minister';
   const activeStatementTemplates = isMinister ? MINISTER_STATEMENT_TEMPLATES : STATEMENT_TEMPLATES;
 
@@ -508,128 +527,186 @@ export function PodiumPanel({
           </div>
 
           <div className="p-2.5 bg-[#0E131D] border border-[#222B3B] rounded-md space-y-2.5">
-            {/* Dynamic Economy Minister Card (tied to sectors.economyMinistry 0-100%) */}
-            <div data-testid="economy-minister-card" className="space-y-1.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
-                    <Briefcase className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
-                    <MacroTooltip tooltipKey="economyMinister" preferredPlacement="left">
-                      <span>Ministro de Economía</span>
-                    </MacroTooltip>
-                  </div>
-                  <div
-                    data-testid="economy-minister-name"
-                    className="text-xs font-semibold text-slate-100 truncate mt-0.5"
-                  >
-                    {minister?.name ?? 'Titular de Hacienda'}
-                  </div>
-                </div>
-                <span
-                  className={`font-mono tabular-nums text-[11px] font-semibold shrink-0 ${
-                    sectors.economyMinistry <= 15
-                      ? 'text-red-400'
-                      : sectors.economyMinistry <= 40
-                        ? 'text-amber-400'
-                        : 'text-emerald-400'
-                  }`}
-                >
-                  {sectors.economyMinistry}%
-                  {sectors.economyMinistry <= 0
-                    ? ' · CRISIS'
-                    : sectors.economyMinistry < 15
-                      ? ' · RUPTURA'
-                      : ''}
-                </span>
-              </div>
-
-              {minister && (
-                <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      data-testid="economy-minister-profile"
-                      className={`px-1.5 py-0.5 rounded-xs border truncate ${
-                        minister.profile === 'orthodox-fiscal'
-                          ? 'bg-sky-950/60 border-sky-500/40 text-sky-300'
-                          : minister.profile === 'pro-consumption'
-                            ? 'bg-amber-950/55 border-amber-500/40 text-amber-300'
-                            : 'bg-slate-800/80 border-slate-600/60 text-slate-200'
-                      }`}
-                    >
-                      {minister.profileLabel}
-                    </span>
-                    {minister.partyAffiliation && (
-                      <span
-                        data-testid="economy-minister-party"
-                        className="text-slate-300 font-semibold shrink-0"
-                      >
-                        {POLITICAL_PARTY_CATALOG[minister.partyAffiliation].shortName}
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-slate-500 tabular-nums shrink-0">
-                    {minister.lowAlignmentStreak >= 1
-                      ? '⚠ Riesgo de recambio'
-                      : minister.profile === 'pragmatic-emergency'
-                        ? `Gestión: ${minister.monthsInOffice}/6 m`
-                        : `En funciones: ${minister.monthsInOffice} m`}
-                  </span>
-                </div>
-              )}
-
-              <div className="h-1.5 w-full bg-[#1C2434] rounded-xs overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    sectors.economyMinistry <= 15
-                      ? 'bg-red-500'
-                      : sectors.economyMinistry <= 40
-                        ? 'bg-amber-500'
-                        : 'bg-emerald-500'
-                  }`}
-                  style={{ width: `${sectors.economyMinistry}%` }}
-                />
-              </div>
-
-              {minister && (() => {
-                const synergy = evaluateMinisterPresidentSynergy(minister, presidentArchetype);
-                return (
-                  <div className="space-y-1 text-[10px] text-slate-400 leading-snug">
-                    {minister.specialty && (
-                      <div className="text-sky-300/90 font-mono truncate">
-                        {minister.specialty}
+            {/* Dynamic Counterpart Card: Economy Minister (BCRA mode) OR AI BCRA President (Minister mode) */}
+            {isMinister ? (() => {
+              const effectiveProfileId = ministerModeState?.aiBcraProfile ?? aiBcraProfile;
+              const aiSpec = AI_BCRA_PROFILES[effectiveProfileId] ?? AI_BCRA_PROFILES['gradualista-coordinado'];
+              const trustPct = Math.round(ministerModeState?.bcraCoordinationTrustPct ?? sectors.economyMinistry);
+              return (
+                <div data-testid="economy-minister-card" className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-400">
+                        <Briefcase className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+                        <span>Presidente del BCRA (IA)</span>
                       </div>
-                    )}
-                    <div
-                      data-testid="minister-president-synergy"
-                      title={synergy.summary}
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border font-mono text-[9.5px] ${
-                        synergy.tone === 'synergy'
-                          ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
-                          : synergy.tone === 'tension'
-                            ? 'bg-red-950/45 border-red-500/40 text-red-300'
-                            : 'bg-slate-900/70 border-slate-700/60 text-slate-300'
+                      <div
+                        data-testid="ai-bcra-president-name"
+                        className="text-xs font-semibold text-slate-100 truncate mt-0.5"
+                      >
+                        {aiSpec.name}
+                      </div>
+                    </div>
+                    <span
+                      className={`font-mono tabular-nums text-[11px] font-semibold shrink-0 ${
+                        trustPct <= 25
+                          ? 'text-red-400'
+                          : trustPct <= 45
+                            ? 'text-amber-400'
+                            : 'text-emerald-400'
                       }`}
                     >
-                      <span>{synergy.label}</span>
-                    </div>
-                    <p>
-                      <span className="text-slate-300 font-medium">Agenda: </span>
-                      {minister.mandateSummary}
-                    </p>
+                      {trustPct}%
+                      {trustPct <= 20 ? ' · TENSIÓN' : ''}
+                    </span>
                   </div>
-                );
-              })()}
 
-              <p className="text-[11px] text-slate-400 leading-snug">
-                {sectors.economyMinistry <= 0 ? (
-                  <span className="text-red-300 font-medium">
-                    Ruptura política: el Ejecutivo impulsa reformar la Carta Orgánica y exige tu renuncia.
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="px-1.5 py-0.5 rounded-xs border bg-sky-950/60 border-sky-500/40 text-sky-300 truncate">
+                      {aiSpec.shortLabel}
+                    </span>
+                    <span className="text-slate-400 truncate">
+                      {ministerModeState?.aiBcraLastStanceLabel ?? 'Sincronizado'}
+                    </span>
+                  </div>
+
+                  <div className="h-1.5 w-full bg-[#1C2434] rounded-xs overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        trustPct <= 25 ? 'bg-red-500' : trustPct <= 45 ? 'bg-amber-500' : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${Math.min(100, Math.max(0, trustPct))}%` }}
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {ministerModeState?.aiBcraLastActionSummary ?? sectorMessages.economyMinistry}
+                  </p>
+                </div>
+              );
+            })() : (
+              <div data-testid="economy-minister-card" className="space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
+                      <Briefcase className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                      <MacroTooltip tooltipKey="economyMinister" preferredPlacement="left">
+                        <span>Ministro de Economía</span>
+                      </MacroTooltip>
+                    </div>
+                    <div
+                      data-testid="economy-minister-name"
+                      className="text-xs font-semibold text-slate-100 truncate mt-0.5"
+                    >
+                      {minister?.name ?? 'Titular de Hacienda'}
+                    </div>
+                  </div>
+                  <span
+                    className={`font-mono tabular-nums text-[11px] font-semibold shrink-0 ${
+                      sectors.economyMinistry <= 15
+                        ? 'text-red-400'
+                        : sectors.economyMinistry <= 40
+                          ? 'text-amber-400'
+                          : 'text-emerald-400'
+                    }`}
+                  >
+                    {sectors.economyMinistry}%
+                    {sectors.economyMinistry <= 0
+                      ? ' · CRISIS'
+                      : sectors.economyMinistry < 15
+                        ? ' · RUPTURA'
+                        : ''}
                   </span>
-                ) : (
-                  sectorMessages.economyMinistry
+                </div>
+
+                {minister && (
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        data-testid="economy-minister-profile"
+                        className={`px-1.5 py-0.5 rounded-xs border truncate ${
+                          minister.profile === 'orthodox-fiscal'
+                            ? 'bg-sky-950/60 border-sky-500/40 text-sky-300'
+                            : minister.profile === 'pro-consumption'
+                              ? 'bg-amber-950/55 border-amber-500/40 text-amber-300'
+                              : 'bg-slate-800/80 border-slate-600/60 text-slate-200'
+                        }`}
+                      >
+                        {minister.profileLabel}
+                      </span>
+                      {minister.partyAffiliation && (
+                        <span
+                          data-testid="economy-minister-party"
+                          className="text-slate-300 font-semibold shrink-0"
+                        >
+                          {POLITICAL_PARTY_CATALOG[minister.partyAffiliation].shortName}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-slate-500 tabular-nums shrink-0">
+                      {minister.lowAlignmentStreak >= 1
+                        ? '⚠ Riesgo de recambio'
+                        : minister.profile === 'pragmatic-emergency'
+                          ? `Gestión: ${minister.monthsInOffice}/6 m`
+                          : `En funciones: ${minister.monthsInOffice} m`}
+                    </span>
+                  </div>
                 )}
-              </p>
-            </div>
+
+                <div className="h-1.5 w-full bg-[#1C2434] rounded-xs overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      sectors.economyMinistry <= 15
+                        ? 'bg-red-500'
+                        : sectors.economyMinistry <= 40
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${sectors.economyMinistry}%` }}
+                  />
+                </div>
+
+                {minister && (() => {
+                  const synergy = evaluateMinisterPresidentSynergy(minister, presidentArchetype);
+                  return (
+                    <div className="space-y-1 text-[10px] text-slate-400 leading-snug">
+                      {minister.specialty && (
+                        <div className="text-sky-300/90 font-mono truncate">
+                          {minister.specialty}
+                        </div>
+                      )}
+                      <div
+                        data-testid="minister-president-synergy"
+                        title={synergy.summary}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border font-mono text-[9.5px] ${
+                          synergy.tone === 'synergy'
+                            ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                            : synergy.tone === 'tension'
+                              ? 'bg-red-950/45 border-red-500/40 text-red-300'
+                              : 'bg-slate-900/70 border-slate-700/60 text-slate-300'
+                        }`}
+                      >
+                        <span>{synergy.label}</span>
+                      </div>
+                      <p>
+                        <span className="text-slate-300 font-medium">Agenda: </span>
+                        {minister.mandateSummary}
+                      </p>
+                    </div>
+                  );
+                })()}
+
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {sectors.economyMinistry <= 0 ? (
+                    <span className="text-red-300 font-medium">
+                      Ruptura política: el Ejecutivo impulsa reformar la Carta Orgánica y exige tu renuncia.
+                    </span>
+                  ) : (
+                    sectorMessages.economyMinistry
+                  )}
+                </p>
+              </div>
+            )}
             <div className="border-t border-[#1A2230]" />
             <SectorRow
               name={
@@ -1214,7 +1291,7 @@ export function PodiumPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <MacroTooltip tooltipKey="boardStatement" preferredPlacement="left">
               <label htmlFor="board-statement" className="text-xs font-medium text-slate-200 cursor-pointer">
-                Comunicado Oficial
+                {isMinister ? 'El Atril · Palacio de Hacienda' : 'Comunicado Oficial'}
               </label>
             </MacroTooltip>
             <span
@@ -1225,6 +1302,61 @@ export function PodiumPanel({
               {communicationRequirement.badgeLabel}
             </span>
           </div>
+
+          {/* Enlarged Minister Speech Tone & Custom Declaration */}
+          {isMinister && onSpeechToneChange && (
+            <div
+              data-testid="minister-speech-controls"
+              className="mb-2.5 p-2 rounded-md bg-[#0B1018] border border-emerald-500/30 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                <span className="text-emerald-300 font-semibold uppercase tracking-wide">
+                  Tono del Mensaje
+                </span>
+                <span className="text-slate-400">Bonistas · CGT · Congreso</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {MINISTER_SPEECH_TONE_LIST.map((toneSpec) => {
+                  const active = speechTone === toneSpec.id;
+                  return (
+                    <button
+                      key={toneSpec.id}
+                      type="button"
+                      disabled={disabled || isEvaluating}
+                      data-testid={`minister-tone-${toneSpec.id}`}
+                      aria-pressed={active}
+                      onClick={() => onSpeechToneChange(toneSpec.id)}
+                      title={toneSpec.reactionBias}
+                      className={`px-1.5 py-1 rounded border text-[10px] font-medium transition-colors cursor-pointer truncate ${
+                        active
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100 font-semibold'
+                          : 'bg-[#121824] border-[#253045] text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {toneSpec.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[10px] text-slate-400 leading-snug">
+                {MINISTER_SPEECH_TONE_LIST.find((t) => t.id === speechTone)?.reactionBias}
+              </div>
+              {onCustomDeclarationChange && (
+                <div>
+                  <input
+                    type="text"
+                    value={customDeclaration}
+                    maxLength={180}
+                    disabled={disabled || isEvaluating}
+                    data-testid="minister-custom-declaration-input"
+                    onChange={(e) => onCustomDeclarationChange(e.target.value.slice(0, 180))}
+                    placeholder="Declaración personalizada opcional (ancla, salarios, provincias...)"
+                    className="w-full rounded bg-[#080B10] border border-[#263246] focus:border-emerald-400 focus:outline-none px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {!isComposerVisible ? (
             /* Collapsed Optional Mode */
@@ -1372,15 +1504,12 @@ export function PodiumPanel({
             </div>
           )}
 
-          {isMinister && ministerCrossPreview ? (
-            <MinisterCrossImpactPanel preview={ministerCrossPreview} />
-          ) : (
-            livePreview && (
-              <div
-                data-testid="live-turn-math-preview"
-                aria-label="Previsualización matemática al cierre del turno"
-                className="mt-3 rounded-md bg-[#0B0E14] border border-[#222B3B] overflow-hidden"
-              >
+          {livePreview && (
+            <div
+              data-testid="live-turn-math-preview"
+              aria-label="Previsualización matemática al cierre del turno"
+              className="mt-3 rounded-md bg-[#0B0E14] border border-[#222B3B] overflow-hidden"
+            >
               <div className="px-2.5 py-2 grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono tabular-nums text-[10.5px]">
                 <div className="min-w-0">
                   <div className="text-[9.5px] text-slate-400 truncate">Spread real ex-ante</div>
@@ -1484,7 +1613,152 @@ export function PodiumPanel({
                 </div>
               )}
             </div>
-            )
+          )}
+
+          {isMinister && ministerCrossImpact && (
+            <div
+              data-testid="minister-cross-impact-panel"
+              aria-label="Panel de Impacto Cruzado en Vivo entre Secretarías"
+              className="mt-2.5 rounded-md bg-[#0A1019] border border-emerald-500/35 overflow-hidden"
+            >
+              <div className="px-2.5 py-1.5 bg-[#0E1624] border-b border-[#1B2638] flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-wider font-semibold text-emerald-300">
+                  Impacto Cruzado en Vivo
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCrossDetailExpanded((prev) => !prev)}
+                  className="text-[9.5px] font-mono text-sky-300 hover:text-sky-200 cursor-pointer"
+                >
+                  {crossDetailExpanded ? 'Ocultar detalle' : 'Ver 6 Secretarías'}
+                </button>
+              </div>
+
+              <div className="px-2.5 py-2 grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono tabular-nums text-[10px]">
+                <div>
+                  <div className="text-[9px] text-slate-400">Primario / Fin. (% PBI)</div>
+                  <div className="font-semibold">
+                    <span
+                      className={
+                        ministerCrossImpact.primaryBalancePctGdp >= 0
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                      }
+                    >
+                      {ministerCrossImpact.primaryBalancePctGdp >= 0 ? '+' : ''}
+                      {formatNumber(ministerCrossImpact.primaryBalancePctGdp, 2)}%
+                    </span>
+                    <span className="text-slate-600"> / </span>
+                    <span
+                      className={
+                        ministerCrossImpact.financialBalancePctGdp >= 0
+                          ? 'text-emerald-300'
+                          : 'text-amber-300'
+                      }
+                    >
+                      {ministerCrossImpact.financialBalancePctGdp >= 0 ? '+' : ''}
+                      {formatNumber(ministerCrossImpact.financialBalancePctGdp, 2)}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="border-l border-[#1A2333] pl-2.5">
+                  <div className="text-[9px] text-slate-400">IPC Estimado</div>
+                  <div className="font-semibold text-slate-100">
+                    {formatNumber(ministerCrossImpact.projectedInflationPct, 2)}%{' '}
+                    <span
+                      className={
+                        ministerCrossImpact.inflationDeltaPp <= 0
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                      }
+                    >
+                      ({ministerCrossImpact.inflationDeltaPp >= 0 ? '+' : ''}
+                      {formatNumber(ministerCrossImpact.inflationDeltaPp, 2)}pp)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-1 border-t border-[#18202E]">
+                  <div className="text-[9px] text-slate-400">Actividad Económica</div>
+                  <div className="font-semibold text-slate-100">
+                    {formatNumber(ministerCrossImpact.projectedActivityPts, 1)} pts{' '}
+                    <span
+                      className={
+                        ministerCrossImpact.activityDeltaPts >= 0
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
+                      }
+                    >
+                      ({ministerCrossImpact.activityDeltaPts >= 0 ? '+' : ''}
+                      {formatNumber(ministerCrossImpact.activityDeltaPts, 1)})
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-1 border-t border-l border-[#18202E] pl-2.5">
+                  <div className="text-[9px] text-slate-400">Humor Soc. / Gobernab.</div>
+                  <div className="font-semibold">
+                    <span
+                      className={
+                        ministerCrossImpact.socialMoodPct >= 60
+                          ? 'text-emerald-400'
+                          : ministerCrossImpact.socialMoodPct < 35
+                            ? 'text-rose-400'
+                            : 'text-amber-300'
+                      }
+                    >
+                      {ministerCrossImpact.socialMoodPct}%
+                    </span>
+                    <span className="text-slate-600"> / </span>
+                    <span
+                      className={
+                        ministerCrossImpact.governabilityPct >= 55
+                          ? 'text-sky-300'
+                          : 'text-amber-300'
+                      }
+                    >
+                      {ministerCrossImpact.governabilityPct}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {(ministerCrossImpact.lafferErosionTrn > 0 ||
+                ministerCrossImpact.cammesaDebtTrn > 0.6) && (
+                <div className="px-2.5 py-1 border-t border-[#1A2333] bg-[#0D131E] flex flex-wrap items-center justify-between gap-2 text-[9px] font-mono">
+                  {ministerCrossImpact.lafferErosionTrn > 0 && (
+                    <span className="text-amber-300">
+                      Laffer -{formatNumber(ministerCrossImpact.lafferErosionTrn, 2)}B · Inf.{' '}
+                      {formatNumber(ministerCrossImpact.informalityPct, 1)}%
+                    </span>
+                  )}
+                  {ministerCrossImpact.cammesaDebtTrn > 0.6 && (
+                    <span className="text-rose-300">
+                      CAMMESA ${formatNumber(ministerCrossImpact.cammesaDebtTrn, 2)}B
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {crossDetailExpanded && (
+                <div className="px-2.5 py-2 border-t border-[#1A2333] bg-[#080C13] space-y-1 font-mono text-[9px]">
+                  {ministerCrossImpact.secretariatImpacts.map((sec) => (
+                    <div key={sec.id} className="flex items-center justify-between gap-2">
+                      <span className="text-slate-300 truncate">{sec.label}</span>
+                      <span className="text-slate-400 whitespace-nowrap">
+                        Fis {sec.fiscalDeltaPctGdp >= 0 ? '+' : ''}
+                        {formatNumber(sec.fiscalDeltaPctGdp, 2)}% · IPC{' '}
+                        {sec.cpiDeltaPp >= 0 ? '+' : ''}
+                        {formatNumber(sec.cpiDeltaPp, 2)} · Act{' '}
+                        {sec.activityDeltaPts >= 0 ? '+' : ''}
+                        {formatNumber(sec.activityDeltaPts, 1)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           <div className="mt-2.5 flex items-stretch gap-2">

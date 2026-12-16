@@ -20,30 +20,39 @@ import {
 import {
   applyEconomyMinisterToSnapshot,
   applyPresidentArchetypeToSnapshot,
+  BCRA_FOCUS_ORDER,
   createInitialCreditRating,
   createShortChallengeScenario,
   DEFAULT_PRESIDENT_ARCHETYPE,
   DIFFICULTY_LIST,
+  FISCAL_PROGRAM_META,
+  FISCAL_PROGRAM_ORDER,
   generateScenarioByDifficulty,
   hashSeedToUint32,
+  MINISTER_FOCUS_ORDER,
   NOMINAL_ANCHOR_META,
   POLITICAL_PARTY_CATALOG,
   PRESIDENT_ARCHETYPE_LIST,
   PRESIDENT_ARCHETYPES,
   PROBLEM_FOCUS_META,
+  REAL_BCRA_GOVERNOR_CATALOG,
+  REAL_BCRA_GOVERNOR_LIST,
   REAL_MINISTER_LIST,
   START_MODE_META,
 } from '../engine/macroEngine';
 import {
+  BCRA_SHORT_CHALLENGE_LIST,
   getScenarioConfigById,
+  MINISTER_SHORT_CHALLENGE_LIST,
   SCENARIOS,
-  SHORT_CHALLENGE_LIST,
   TOTAL_MANDATE_MONTHS,
 } from '../simulation/scenarios';
 import type { SavedMandateSession } from '../simulation/storage';
 import { AI_BCRA_PROFILE_LIST, AI_BCRA_PROFILES } from '../engine/aiCounterpart';
 import type {
   AiBcraProfileId,
+  BcraIdentityId,
+  FiscalProgramId,
   GameMode,
   LegacyScenarioId,
   MandateHistoryRecord,
@@ -74,7 +83,11 @@ interface ScenarioSelectorProps {
     competitiveSeed?: string | null,
     ministerId?: RealMinisterId | null,
     playerRole?: PlayerRole,
-    aiBcraProfile?: AiBcraProfileId
+    aiBcraProfile?: AiBcraProfileId,
+    launchMeta?: {
+      fiscalProgram?: FiscalProgramId;
+      bcraIdentityName?: string | null;
+    }
   ) => void;
 }
 
@@ -145,14 +158,15 @@ function rollDistinctScenario(
   difficultyId: ScenarioDifficultyId,
   focus: ScenarioProblemFocus,
   startMode: ScenarioStartMode,
-  previousDossierCode?: string
+  previousDossierCode?: string,
+  role: PlayerRole = 'bcra-president'
 ): ScenarioConfig {
-  let rolled = generateScenarioByDifficulty(difficultyId, { focus, startMode });
+  let rolled = generateScenarioByDifficulty(difficultyId, { focus, startMode, role });
   for (let attempt = 0; attempt < 4; attempt++) {
     if (!previousDossierCode || rolled.proceduralMeta?.dossierCode !== previousDossierCode) {
       break;
     }
-    rolled = generateScenarioByDifficulty(difficultyId, { focus, startMode });
+    rolled = generateScenarioByDifficulty(difficultyId, { focus, startMode, role });
   }
   return rolled;
 }
@@ -169,21 +183,16 @@ function buildSeededScenario(
   seedCode: string,
   difficultyId: ScenarioDifficultyId,
   focus: ScenarioProblemFocus,
-  startMode: ScenarioStartMode
+  startMode: ScenarioStartMode,
+  role: PlayerRole = 'bcra-president'
 ): ScenarioConfig {
   return generateScenarioByDifficulty(difficultyId, {
     focus,
     startMode,
+    role,
     seed: hashSeedToUint32(`${seedCode}::${difficultyId}::${focus}::${startMode}`),
   });
 }
-
-const FOCUS_ORDER: ScenarioProblemFocus[] = [
-  'random',
-  'inflation-crisis',
-  'fx-reserves-crisis',
-  'debt-liabilities-bomb',
-];
 
 const START_MODE_ORDER: ScenarioStartMode[] = ['month-1', 'random', 'emergency-relief'];
 
@@ -200,7 +209,7 @@ export function ScenarioSelector({
 
   const [formatMode, setFormatMode] = useState<'campaign-48m' | 'short-12m'>('campaign-48m');
   const [selectedShortChallengeId, setSelectedShortChallengeId] = useState<ShortChallengeId>(
-    'short-unify-no-reserves'
+    'short-bcra-leliq-disarm'
   );
   const [selectedDifficulty, setSelectedDifficulty] =
     useState<ScenarioDifficultyId>('equilibrio-fragil');
@@ -208,9 +217,11 @@ export function ScenarioSelector({
   const [selectedStartMode, setSelectedStartMode] = useState<ScenarioStartMode>('month-1');
   const [selectedMode, setSelectedMode] = useState<GameMode>('standard');
   const [selectedAnchor, setSelectedAnchor] = useState<NominalAnchorRegime>('inflation-targeting');
+  const [selectedFiscalProgram, setSelectedFiscalProgram] = useState<FiscalProgramId>('deficit-zero');
   const [selectedArchetype, setSelectedArchetype] = useState<PresidentArchetypeId>(
     DEFAULT_PRESIDENT_ARCHETYPE
   );
+  const [selectedBcraIdentity, setSelectedBcraIdentity] = useState<BcraIdentityId | null>(null);
   const [selectedRole, setSelectedRole] = useState<PlayerRole>('bcra-president');
   const [selectedAiBcraProfile, setSelectedAiBcraProfile] =
     useState<AiBcraProfileId>('gradualista-coordinado');
@@ -221,6 +232,7 @@ export function ScenarioSelector({
     generateScenarioByDifficulty('equilibrio-fragil', {
       focus: 'random',
       startMode: 'month-1',
+      role: 'bcra-president',
     })
   );
 
@@ -241,16 +253,51 @@ export function ScenarioSelector({
     }
   };
 
+  const handleSelectRole = (nextRole: PlayerRole) => {
+    setSelectedRole(nextRole);
+    const allowedFocuses = nextRole === 'economy-minister' ? MINISTER_FOCUS_ORDER : BCRA_FOCUS_ORDER;
+    const nextFocus = allowedFocuses.includes(selectedFocus) ? selectedFocus : 'random';
+    if (nextFocus !== selectedFocus) {
+      setSelectedFocus(nextFocus);
+    }
+    const allowedChallenges =
+      nextRole === 'economy-minister' ? MINISTER_SHORT_CHALLENGE_LIST : BCRA_SHORT_CHALLENGE_LIST;
+    if (!allowedChallenges.some((c) => c.id === selectedShortChallengeId)) {
+      setSelectedShortChallengeId(allowedChallenges[0].id as ShortChallengeId);
+    }
+    if (nextRole === 'economy-minister') {
+      setSelectedAnchor(FISCAL_PROGRAM_META[selectedFiscalProgram].mappedAnchor);
+    }
+    setPreviewScenario((prev) =>
+      normalizedSeed
+        ? buildSeededScenario(normalizedSeed, selectedDifficulty, nextFocus, selectedStartMode, nextRole)
+        : rollDistinctScenario(
+            selectedDifficulty,
+            nextFocus,
+            selectedStartMode,
+            prev.proceduralMeta?.dossierCode,
+            nextRole
+          )
+    );
+  };
+
   const handleSelectDifficulty = (difficultyId: ScenarioDifficultyId) => {
     setSelectedDifficulty(difficultyId);
     setPreviewScenario((prev) =>
       normalizedSeed
-        ? buildSeededScenario(normalizedSeed, difficultyId, selectedFocus, selectedStartMode)
+        ? buildSeededScenario(
+            normalizedSeed,
+            difficultyId,
+            selectedFocus,
+            selectedStartMode,
+            selectedRole
+          )
         : rollDistinctScenario(
             difficultyId,
             selectedFocus,
             selectedStartMode,
-            prev.proceduralMeta?.dossierCode
+            prev.proceduralMeta?.dossierCode,
+            selectedRole
           )
     );
   };
@@ -259,12 +306,19 @@ export function ScenarioSelector({
     setSelectedFocus(focus);
     setPreviewScenario((prev) =>
       normalizedSeed
-        ? buildSeededScenario(normalizedSeed, selectedDifficulty, focus, selectedStartMode)
+        ? buildSeededScenario(
+            normalizedSeed,
+            selectedDifficulty,
+            focus,
+            selectedStartMode,
+            selectedRole
+          )
         : rollDistinctScenario(
             selectedDifficulty,
             focus,
             selectedStartMode,
-            prev.proceduralMeta?.dossierCode
+            prev.proceduralMeta?.dossierCode,
+            selectedRole
           )
     );
   };
@@ -273,12 +327,19 @@ export function ScenarioSelector({
     setSelectedStartMode(startMode);
     setPreviewScenario((prev) =>
       normalizedSeed
-        ? buildSeededScenario(normalizedSeed, selectedDifficulty, selectedFocus, startMode)
+        ? buildSeededScenario(
+            normalizedSeed,
+            selectedDifficulty,
+            selectedFocus,
+            startMode,
+            selectedRole
+          )
         : rollDistinctScenario(
             selectedDifficulty,
             selectedFocus,
             startMode,
-            prev.proceduralMeta?.dossierCode
+            prev.proceduralMeta?.dossierCode,
+            selectedRole
           )
     );
   };
@@ -291,7 +352,13 @@ export function ScenarioSelector({
     setCompetitiveSeed(upperSanitized);
     if (upperSanitized.length > 0) {
       setPreviewScenario(
-        buildSeededScenario(upperSanitized, selectedDifficulty, selectedFocus, selectedStartMode)
+        buildSeededScenario(
+          upperSanitized,
+          selectedDifficulty,
+          selectedFocus,
+          selectedStartMode,
+          selectedRole
+        )
       );
     }
   };
@@ -300,7 +367,13 @@ export function ScenarioSelector({
     const newCode = `BCRA-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     setCompetitiveSeed(newCode);
     setPreviewScenario(
-      buildSeededScenario(newCode, selectedDifficulty, selectedFocus, selectedStartMode)
+      buildSeededScenario(
+        newCode,
+        selectedDifficulty,
+        selectedFocus,
+        selectedStartMode,
+        selectedRole
+      )
     );
   };
 
@@ -311,7 +384,8 @@ export function ScenarioSelector({
         selectedDifficulty,
         selectedFocus,
         selectedStartMode,
-        prev.proceduralMeta?.dossierCode
+        prev.proceduralMeta?.dossierCode,
+        selectedRole
       )
     );
   };
@@ -326,7 +400,8 @@ export function ScenarioSelector({
         selectedDifficulty,
         selectedFocus,
         selectedStartMode,
-        prev.proceduralMeta?.dossierCode
+        prev.proceduralMeta?.dossierCode,
+        selectedRole
       )
     );
   };
@@ -475,7 +550,7 @@ export function ScenarioSelector({
                       type="button"
                       data-testid="role-btn-bcra"
                       aria-pressed={selectedRole === 'bcra-president'}
-                      onClick={() => setSelectedRole('bcra-president')}
+                      onClick={() => handleSelectRole('bcra-president')}
                       className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         selectedRole === 'bcra-president'
                           ? 'bg-amber-500 text-slate-950 font-semibold'
@@ -488,7 +563,7 @@ export function ScenarioSelector({
                       type="button"
                       data-testid="role-btn-minister"
                       aria-pressed={selectedRole === 'economy-minister'}
-                      onClick={() => setSelectedRole('economy-minister')}
+                      onClick={() => handleSelectRole('economy-minister')}
                       className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         selectedRole === 'economy-minister'
                           ? 'bg-emerald-500 text-slate-950 font-semibold'
@@ -613,7 +688,10 @@ export function ScenarioSelector({
                     </div>
 
                     <div className="space-y-2" data-testid="short-challenge-selector">
-                      {SHORT_CHALLENGE_LIST.map((challenge, idx) => {
+                      {(selectedRole === 'economy-minister'
+                        ? MINISTER_SHORT_CHALLENGE_LIST
+                        : BCRA_SHORT_CHALLENGE_LIST
+                      ).map((challenge, idx) => {
                         const active = selectedShortChallengeId === challenge.id;
                         return (
                           <button
@@ -696,17 +774,22 @@ export function ScenarioSelector({
                       </div>
                     </section>
 
-                    {/* 2. Optional Problem Focus Selector */}
+                    {/* 2. Optional Problem Focus Selector (Role-Dynamic) */}
                     <section aria-label="Enfoque del problema" className="pt-3 border-t border-[#1E2636]">
                       <div className="flex items-center justify-between gap-2 mb-2">
                         <h2 className="font-display text-sm font-semibold text-slate-100">
                           02. Enfoque del Problema
                         </h2>
-                        <span className="text-[11px] text-slate-400">Opcional</span>
+                        <span className="text-[11px] text-slate-400">
+                          {selectedRole === 'economy-minister' ? 'Foco Fiscal/Real' : 'Foco Monetario'}
+                        </span>
                       </div>
 
                       <div className="grid grid-cols-2 gap-1.5" data-testid="problem-focus-selector">
-                        {FOCUS_ORDER.map((focusKey) => {
+                        {(selectedRole === 'economy-minister'
+                          ? MINISTER_FOCUS_ORDER
+                          : BCRA_FOCUS_ORDER
+                        ).map((focusKey) => {
                           const focusInfo = PROBLEM_FOCUS_META[focusKey];
                           const active = selectedFocus === focusKey;
                           return (
@@ -718,7 +801,9 @@ export function ScenarioSelector({
                               onClick={() => handleSelectFocus(focusKey)}
                               className={`px-2.5 py-1.5 rounded-md border text-left text-xs font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
                                 active
-                                  ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
+                                  ? selectedRole === 'economy-minister'
+                                    ? 'bg-emerald-500/15 border-emerald-500/75 text-emerald-200 font-semibold'
+                                    : 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
                                   : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059] hover:text-slate-100'
                               }`}
                               title={focusInfo.description}
@@ -768,60 +853,110 @@ export function ScenarioSelector({
                   </>
                 )}
 
-                {/* 4. Official Nominal Anchor Selector */}
-                <section
-                  aria-label="Régimen de Metas Monetarias (Ancla Nominal)"
-                  data-testid="start-anchor-selector"
-                  className="pt-3 border-t border-[#1E2636]"
-                >
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-1.5">
-                      <Anchor className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                      <MacroTooltip tooltipKey="nominalAnchor" preferredPlacement="right">
+                {/* 4. Official Nominal Anchor (BCRA) OR Economic Program / Fiscal Anchor (Minister) */}
+                {selectedRole === 'economy-minister' ? (
+                  <section
+                    aria-label="Programa Económico y Ancla Fiscal"
+                    data-testid="start-fiscal-program-selector"
+                    className="pt-3 border-t border-[#1E2636]"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <Anchor className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                         <span className="font-display text-sm font-semibold text-slate-100">
-                          04. Ancla Nominal
+                          04. Programa Económico / Ancla Fiscal
                         </span>
-                      </MacroTooltip>
+                      </div>
+                      <span className="text-[11px] font-mono text-emerald-400">Hacienda</span>
                     </div>
-                    <span className="text-[11px] font-mono text-slate-400">Oficial BCRA</span>
-                  </div>
 
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        'inflation-targeting',
-                        'monetary-aggregates',
-                        'fx-bands',
-                        'regional-basket',
-                      ] as NominalAnchorRegime[]
-                    ).map((regimeKey) => {
-                      const anchorMeta = NOMINAL_ANCHOR_META[regimeKey];
-                      const active = selectedAnchor === regimeKey;
-                      return (
-                        <button
-                          key={regimeKey}
-                          type="button"
-                          data-testid={`start-anchor-${regimeKey}`}
-                          aria-pressed={active}
-                          onClick={() => setSelectedAnchor(regimeKey)}
-                          className={`px-2 py-1.5 rounded-md border text-center text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                            active
-                              ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
-                              : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059]'
-                          }`}
-                        >
-                          {anchorMeta.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
-                    <span className="text-slate-200 font-medium">
-                      {NOMINAL_ANCHOR_META[selectedAnchor].label}:
-                    </span>{' '}
-                    {NOMINAL_ANCHOR_META[selectedAnchor].ruleSummary}
-                  </p>
-                </section>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {FISCAL_PROGRAM_ORDER.map((progId) => {
+                        const progMeta = FISCAL_PROGRAM_META[progId];
+                        const active = selectedFiscalProgram === progId;
+                        return (
+                          <button
+                            key={progId}
+                            type="button"
+                            data-testid={`start-fiscal-program-${progId}`}
+                            aria-pressed={active}
+                            onClick={() => {
+                              setSelectedFiscalProgram(progId);
+                              setSelectedAnchor(progMeta.mappedAnchor);
+                            }}
+                            className={`px-2 py-1.5 rounded-md border text-center text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
+                              active
+                                ? 'bg-emerald-500/15 border-emerald-500/75 text-emerald-200 font-semibold'
+                                : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059]'
+                            }`}
+                          >
+                            {progMeta.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                      <span className="text-slate-200 font-medium">
+                        {FISCAL_PROGRAM_META[selectedFiscalProgram].label}:
+                      </span>{' '}
+                      {FISCAL_PROGRAM_META[selectedFiscalProgram].ruleSummary}
+                    </p>
+                  </section>
+                ) : (
+                  <section
+                    aria-label="Régimen de Metas Monetarias (Ancla Nominal)"
+                    data-testid="start-anchor-selector"
+                    className="pt-3 border-t border-[#1E2636]"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <Anchor className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                        <MacroTooltip tooltipKey="nominalAnchor" preferredPlacement="right">
+                          <span className="font-display text-sm font-semibold text-slate-100">
+                            04. Ancla Nominal
+                          </span>
+                        </MacroTooltip>
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-400">Oficial BCRA</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          'inflation-targeting',
+                          'monetary-aggregates',
+                          'fx-bands',
+                          'regional-basket',
+                        ] as NominalAnchorRegime[]
+                      ).map((regimeKey) => {
+                        const anchorMeta = NOMINAL_ANCHOR_META[regimeKey];
+                        const active = selectedAnchor === regimeKey;
+                        return (
+                          <button
+                            key={regimeKey}
+                            type="button"
+                            data-testid={`start-anchor-${regimeKey}`}
+                            aria-pressed={active}
+                            onClick={() => setSelectedAnchor(regimeKey)}
+                            className={`px-2 py-1.5 rounded-md border text-center text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                              active
+                                ? 'bg-amber-500/15 border-amber-500/75 text-amber-200 font-semibold'
+                                : 'bg-[#0D111A] border-[#1E2636] text-slate-300 hover:border-[#324059]'
+                            }`}
+                          >
+                            {anchorMeta.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                      <span className="text-slate-200 font-medium">
+                        {NOMINAL_ANCHOR_META[selectedAnchor].label}:
+                      </span>{' '}
+                      {NOMINAL_ANCHOR_META[selectedAnchor].ruleSummary}
+                    </p>
+                  </section>
+                )}
 
                 {/* 5. Sandbox Mode Switch (campaign 48m only) */}
                 {!isShortFormat && (
@@ -1245,26 +1380,46 @@ export function ScenarioSelector({
 
                 {/* Section 2: Randomized Cabinet, Global Context & Inherited Cepo Layers */}
                 <div className="px-5 py-2.5 border-b border-[#1E2636] grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {/* Economy Minister */}
+                  {/* Counterpart: Economy Minister (when BCRA) OR AI BCRA President (when Minister) */}
                   <div data-testid="diag-minister">
-                    <div className="text-[11px] font-mono text-slate-400 mb-0.5">
-                      Ministro de Economía y Congreso
-                    </div>
-                    <div className="text-xs font-semibold text-slate-100">
-                      {s.minister?.name}{' '}
-                      <span className="font-mono font-normal text-amber-400">
-                        · {s.minister?.profileLabel}
-                        {s.minister?.partyAffiliation
-                          ? ` (${POLITICAL_PARTY_CATALOG[s.minister.partyAffiliation].shortName})`
-                          : ''}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[10.5px] text-slate-400 leading-snug">
-                      {s.minister?.specialty ? `${s.minister.specialty}. ` : ''}
-                      {s.congress
-                        ? s.congress.summary
-                        : s.minister?.mandateSummary}
-                    </p>
+                    {selectedRole === 'economy-minister' ? (
+                      <>
+                        <div className="text-[11px] font-mono text-emerald-400 mb-0.5">
+                          Presidente del BCRA (IA) y Congreso
+                        </div>
+                        <div className="text-xs font-semibold text-slate-100">
+                          {AI_BCRA_PROFILES[selectedAiBcraProfile].name}{' '}
+                          <span className="font-mono font-normal text-sky-400">
+                            · {AI_BCRA_PROFILES[selectedAiBcraProfile].shortLabel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[10.5px] text-slate-400 leading-snug">
+                          {AI_BCRA_PROFILES[selectedAiBcraProfile].doctrineSummary}{' '}
+                          {s.congress ? s.congress.summary : ''}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-[11px] font-mono text-slate-400 mb-0.5">
+                          Ministro de Economía y Congreso
+                        </div>
+                        <div className="text-xs font-semibold text-slate-100">
+                          {s.minister?.name}{' '}
+                          <span className="font-mono font-normal text-amber-400">
+                            · {s.minister?.profileLabel}
+                            {s.minister?.partyAffiliation
+                              ? ` (${POLITICAL_PARTY_CATALOG[s.minister.partyAffiliation].shortName})`
+                              : ''}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[10.5px] text-slate-400 leading-snug">
+                          {s.minister?.specialty ? `${s.minister.specialty}. ` : ''}
+                          {s.congress
+                            ? s.congress.summary
+                            : s.minister?.mandateSummary}
+                        </p>
+                      </>
+                    )}
                   </div>
 
                   {/* Global Context */}
@@ -1445,7 +1600,10 @@ export function ScenarioSelector({
                           type="button"
                           data-testid={`archetype-btn-${arch.id}`}
                           aria-pressed={active}
-                          onClick={() => setSelectedArchetype(arch.id)}
+                          onClick={() => {
+                            setSelectedArchetype(arch.id);
+                            setSelectedBcraIdentity(null);
+                          }}
                           className={`text-left p-2.5 rounded-md border transition-colors cursor-pointer flex flex-col justify-between gap-1.5 ${
                             active
                               ? activeAccent
@@ -1476,6 +1634,61 @@ export function ScenarioSelector({
                         </button>
                       );
                     })}
+                  </div>
+
+                  {/* Tu Identidad en el BCRA */}
+                  <div className="mt-2.5 pt-2.5 border-t border-[#1A2230]" data-testid="bcra-identity-selector">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="text-[11px] font-mono font-semibold text-slate-300">
+                        Tu Identidad en el BCRA
+                      </span>
+                      <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
+                        <span>
+                          {selectedBcraIdentity
+                            ? REAL_BCRA_GOVERNOR_CATALOG[selectedBcraIdentity].name
+                            : 'Titular genérico por arquetipo'}
+                        </span>
+                        {selectedBcraIdentity && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBcraIdentity(null)}
+                            className="text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {REAL_BCRA_GOVERNOR_LIST.map((gov) => {
+                        const active = selectedBcraIdentity === gov.id;
+                        return (
+                          <button
+                            key={gov.id}
+                            type="button"
+                            data-testid={`bcra-identity-btn-${gov.id}`}
+                            aria-pressed={active}
+                            title={`${gov.name} (${gov.specialty}) — ${gov.summary}`}
+                            onClick={() => {
+                              setSelectedBcraIdentity(gov.id);
+                              setSelectedArchetype(gov.archetypeId);
+                            }}
+                            className={`text-left px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-amber-950/35 border-amber-500/80'
+                                : 'bg-[#0D111A] border-[#1E2636] hover:border-[#324059]'
+                            }`}
+                          >
+                            <div className="text-[11px] font-semibold text-slate-100 truncate">
+                              {gov.name}
+                            </div>
+                            <div className="text-[9.5px] font-mono text-amber-400/90 truncate">
+                              {gov.specialty}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   </div>
                 )}
@@ -1619,7 +1832,9 @@ export function ScenarioSelector({
                       >
                         {selectedRole === 'economy-minister'
                           ? `Ministro de Economía (BCRA IA: ${AI_BCRA_PROFILES[selectedAiBcraProfile].shortLabel})`
-                          : activeArchetypeSpec.shortLabel}
+                          : selectedBcraIdentity
+                            ? `${REAL_BCRA_GOVERNOR_CATALOG[selectedBcraIdentity].name} (${activeArchetypeSpec.shortLabel})`
+                            : activeArchetypeSpec.shortLabel}
                       </strong>
                     </span>
                     <span aria-hidden="true">·</span>
@@ -1630,12 +1845,21 @@ export function ScenarioSelector({
                       </strong>
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>
-                      Ancla:{' '}
-                      <strong className="text-slate-200">
-                        {NOMINAL_ANCHOR_META[selectedAnchor].shortLabel}
-                      </strong>
-                    </span>
+                    {selectedRole === 'economy-minister' ? (
+                      <span>
+                        Programa:{' '}
+                        <strong className="text-emerald-300">
+                          {FISCAL_PROGRAM_META[selectedFiscalProgram].shortLabel}
+                        </strong>
+                      </span>
+                    ) : (
+                      <span>
+                        Ancla:{' '}
+                        <strong className="text-slate-200">
+                          {NOMINAL_ANCHOR_META[selectedAnchor].shortLabel}
+                        </strong>
+                      </span>
+                    )}
                     {selectedMode === 'sandbox' && (
                       <span className="text-sky-400 font-medium">· Laboratorio Sandbox</span>
                     )}
@@ -1656,6 +1880,14 @@ export function ScenarioSelector({
                       type="button"
                       data-testid={isShortFormat ? 'start-short-challenge-btn' : 'start-generated-mandate-btn'}
                       onClick={() => {
+                        const launchMeta = {
+                          fiscalProgram:
+                            selectedRole === 'economy-minister' ? selectedFiscalProgram : undefined,
+                          bcraIdentityName:
+                            selectedRole === 'bcra-president' && selectedBcraIdentity
+                              ? REAL_BCRA_GOVERNOR_CATALOG[selectedBcraIdentity].name
+                              : undefined,
+                        };
                         if (isShortFormat) {
                           onSelectScenario(
                             createShortChallengeScenario(
@@ -1669,7 +1901,8 @@ export function ScenarioSelector({
                             normalizedSeed || null,
                             selectedMinisterId,
                             selectedRole,
-                            selectedAiBcraProfile
+                            selectedAiBcraProfile,
+                            launchMeta
                           );
                         } else {
                           onSelectScenario(
@@ -1680,7 +1913,8 @@ export function ScenarioSelector({
                             normalizedSeed || null,
                             selectedMinisterId,
                             selectedRole,
-                            selectedAiBcraProfile
+                            selectedAiBcraProfile,
+                            launchMeta
                           );
                         }
                       }}

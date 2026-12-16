@@ -1149,6 +1149,295 @@ const shortPreElectionBase: MacroSnapshot = {
   },
 };
 
+const shortBcraLeliqTrailing = [7.8, 8.0, 8.2, 8.4, 8.5, 8.7, 8.8, 9.0, 9.1, 9.2, 9.3, 9.4];
+const shortBcraLeliqBase: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1),
+  monthlyInflation: 9.4,
+  remInflation3m: 10.6,
+  annualInflation: computeAnnualInflation(shortBcraLeliqTrailing),
+  officialFx: 960.0,
+  financialFx: 1584.0,
+  fxGap: 65.0,
+  itcrm: 86.0,
+  netReservesUsdM: -2100,
+  usdDepositEncajesUsdM: 8000,
+  activeSwapsUsdM: 2200,
+  grossReservesUsdM: 8100,
+  usdDepositFlightRiskPct: 4.5,
+  monetaryBaseTrn: 13.0,
+  remuneratedLiabilitiesTrn: 36.4,
+  totalMonetaryStockTrn: 49.4,
+  activityIndex: 93.8,
+  credibility: 30,
+  policyRateTna: 118,
+  policyRateTem: tnaToTem(118),
+  reserveRequirementPct: 30,
+  exchangeRegime: 'strict-controls',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: true,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 5.0,
+    commoditiesIndex: 96,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0,
+    commoditiesDelta: 0,
+    summary: 'Bomba de LELIQ/Pases en 280% de la Base Monetaria con fuerte emisión endógena por intereses.',
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 1.1,
+  politicalTension: 54,
+  sectors: {
+    economyMinistry: 52,
+    banks: 42,
+    exporters: 45,
+  },
+  minister: {
+    id: 'luis-caputo',
+    name: 'Luis Caputo',
+    profile: 'orthodox-fiscal',
+    profileLabel: 'Ortodoxo Fiscalista',
+    partyAffiliation: 'lla',
+    specialty: 'Migración de Pasivos BCRA al Tesoro',
+    mandateSummary: 'Colabora con el saneamiento del balance del BCRA si evitás emisión monetaria desordenada.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'short-bcra-leliq-disarm',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 12,
+  victoryTargets: {
+    maxMonthlyInflationPct: 3.5,
+    minNetReservesUsdM: 500,
+    minActivityIndex: 91.5,
+    minCredibility: 55,
+    summaryText:
+      'Desarmar >45% de Pasivos Remunerados sin espiral inflacionaria (IPC < 3,5%, Res ≥ +USD 500M).',
+  },
+};
+
+const shortMinisterDeficitTrailing = [8.2, 8.5, 8.8, 9.0, 9.2, 9.5, 9.6, 9.8, 10.0, 10.1, 10.3, 10.4];
+const shortMinisterDeficitBase: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1),
+  monthlyInflation: 10.4,
+  remInflation3m: 11.2,
+  annualInflation: computeAnnualInflation(shortMinisterDeficitTrailing),
+  officialFx: 950.0,
+  financialFx: 1520.0,
+  fxGap: 60.0,
+  itcrm: 85.0,
+  netReservesUsdM: -2600,
+  usdDepositEncajesUsdM: 8000,
+  activeSwapsUsdM: 2000,
+  grossReservesUsdM: 7400,
+  usdDepositFlightRiskPct: 8.5,
+  monetaryBaseTrn: 14.5,
+  remuneratedLiabilitiesTrn: 22.0,
+  totalMonetaryStockTrn: 36.5,
+  activityIndex: 94.0,
+  credibility: 34,
+  policyRateTna: 96,
+  policyRateTem: tnaToTem(96),
+  reserveRequirementPct: 26,
+  exchangeRegime: 'strict-controls',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: true,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 4.75,
+    commoditiesIndex: 98,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0,
+    commoditiesDelta: 0,
+    summary: 'Déficit primario crónico y subsidios desbordados presionan el Riesgo País por encima de 1.750 pb.',
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 2.65,
+  politicalTension: 56,
+  sectors: {
+    economyMinistry: 52,
+    banks: 45,
+    exporters: 42,
+  },
+  minister: {
+    id: 'luis-caputo',
+    name: 'Luis Caputo',
+    profile: 'orthodox-fiscal',
+    profileLabel: 'Ortodoxo Fiscalista',
+    partyAffiliation: 'lla',
+    specialty: 'Ancla Fiscal y Recorte de Subsidios',
+    mandateSummary: 'Plan de choque en 12 turnos para eliminar el déficit primario y desplomar el Riesgo País.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'short-minister-deficit-zero',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 12,
+  victoryTargets: {
+    maxMonthlyInflationPct: 3.4,
+    minNetReservesUsdM: -500,
+    minActivityIndex: 91.0,
+    summaryText:
+      'Mes 12: Superávit Fiscal (≤ $0,1 B), Rollover ≥ 95%, IPC < 3,4% y Actividad > 91 pts.',
+  },
+};
+
+const shortMinisterDebtWallTrailing = [4.9, 5.1, 5.2, 5.4, 5.5, 5.7, 5.8, 5.9, 6.0, 6.1, 6.2, 6.3];
+const shortMinisterDebtWallBase: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1),
+  monthlyInflation: 6.3,
+  remInflation3m: 7.2,
+  annualInflation: computeAnnualInflation(shortMinisterDebtWallTrailing),
+  officialFx: 1080.0,
+  financialFx: 1490.0,
+  fxGap: 38.0,
+  itcrm: 90.0,
+  netReservesUsdM: -1400,
+  usdDepositEncajesUsdM: 8000,
+  activeSwapsUsdM: 1800,
+  grossReservesUsdM: 8400,
+  usdDepositFlightRiskPct: 0,
+  monetaryBaseTrn: 15.0,
+  remuneratedLiabilitiesTrn: 27.5,
+  totalMonetaryStockTrn: 42.5,
+  activityIndex: 94.5,
+  credibility: 38,
+  policyRateTna: 74,
+  policyRateTem: tnaToTem(74),
+  reserveRequirementPct: 24,
+  exchangeRegime: 'crawling-peg',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: false,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 5.25,
+    commoditiesIndex: 95,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0.25,
+    commoditiesDelta: 0,
+    summary: 'Pared de vencimientos concentrados en los próximos 6 meses y Riesgo País elevado (1.650 pb).',
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 1.35,
+  politicalTension: 48,
+  sectors: {
+    economyMinistry: 50,
+    banks: 40,
+    exporters: 48,
+  },
+  minister: {
+    id: 'hernan-lacunza',
+    name: 'Hernán Lacunza',
+    profile: 'pragmatic-emergency',
+    profileLabel: 'Pragmático / Emergencia',
+    partyAffiliation: 'pro',
+    specialty: 'Perfilamiento de Vencimientos y Rollover',
+    mandateSummary: 'Reperfilar vencimientos cortos con canjes voluntarios y LECAP/BONCER sin caer en default.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'short-minister-debt-wall',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 12,
+  victoryTargets: {
+    maxMonthlyInflationPct: 3.0,
+    minNetReservesUsdM: -500,
+    minActivityIndex: 92.0,
+    summaryText:
+      'Mes 12: Rollover ≥ 100%, Equilibrio Fiscal, Riesgo País < 950 pb e IPC < 3,0%.',
+  },
+};
+
+const shortMinisterFederalRigiTrailing = [5.2, 5.4, 5.5, 5.6, 5.8, 5.9, 6.0, 6.1, 6.1, 6.2, 6.3, 6.4];
+const shortMinisterFederalRigiBase: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1),
+  monthlyInflation: 6.4,
+  remInflation3m: 7.0,
+  annualInflation: computeAnnualInflation(shortMinisterFederalRigiTrailing),
+  officialFx: 1050.0,
+  financialFx: 1470.0,
+  fxGap: 40.0,
+  itcrm: 91.5,
+  netReservesUsdM: -800,
+  usdDepositEncajesUsdM: 8000,
+  activeSwapsUsdM: 1500,
+  grossReservesUsdM: 8700,
+  usdDepositFlightRiskPct: 0,
+  monetaryBaseTrn: 15.6,
+  remuneratedLiabilitiesTrn: 19.8,
+  totalMonetaryStockTrn: 35.4,
+  activityIndex: 93.2,
+  credibility: 42,
+  policyRateTna: 70,
+  policyRateTem: tnaToTem(70),
+  reserveRequirementPct: 24,
+  exchangeRegime: 'crawling-peg',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: false,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 4.5,
+    commoditiesIndex: 102,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0,
+    commoditiesDelta: 0,
+    summary: 'Bloqueo de gobernadores en el Congreso frena leyes estructurales e inversiones en Vaca Muerta y Litio.',
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 1.6,
+  politicalTension: 62,
+  sectors: {
+    economyMinistry: 48,
+    banks: 50,
+    exporters: 52,
+  },
+  minister: {
+    id: 'alfonso-prat-gay',
+    name: 'Alfonso Prat-Gay',
+    profile: 'pragmatic-emergency',
+    profileLabel: 'Pragmático / Emergencia',
+    partyAffiliation: 'ucr-federal',
+    specialty: 'Pacto Fiscal Federal e Inversiones RIGI',
+    mandateSummary: 'Alinear bloques provinciales para aprobar Ley RIGI, desarmar retenciones y reactivar actividad.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'short-minister-federal-rigi',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 12,
+  victoryTargets: {
+    maxMonthlyInflationPct: 3.0,
+    minNetReservesUsdM: 500,
+    minActivityIndex: 95.0,
+    summaryText:
+      'Mes 12: Ley RIGI sancionada + Pactos Regionales activos, Equilibrio Fiscal y Actividad > 95 pts.',
+  },
+};
+
 export const SHORT_CHALLENGE_CATALOG: Record<ShortChallengeId, ScenarioConfig> = {
   'short-unify-no-reserves': {
     id: 'short-unify-no-reserves',
@@ -1321,6 +1610,234 @@ export const SHORT_CHALLENGE_CATALOG: Record<ShortChallengeId, ScenarioConfig> =
     ]),
     victoryTargets: shortPreElectionBase.victoryTargets,
   },
+  'short-bcra-leliq-disarm': {
+    id: 'short-bcra-leliq-disarm',
+    name: 'Desarme de LELIQ sin Hiperinflación',
+    difficultyLabel: 'Desafío 12 Turnos · Balance BCRA',
+    mandateLengthMonths: 12,
+    shortChallengeSummary: '12 Meses · Reducir Pasivos Remunerados >45% + IPC < 3,5%',
+    summary:
+      'Heredás una montaña de Pasivos Remunerados equivalente al 280% de la Base Monetaria ($36,4 B) e inflación del 9,4%. Desarmá la bola de intereses sin desencadenar hiperinflación.',
+    keyChallenge:
+      'Combinar canje voluntario, tasa real equilibrada y coordinación fiscal sin soltar pesos sin demanda al mercado.',
+    victorySummary:
+      'Mes 12: Pasivos Remunerados reducidos >45%, IPC < 3,5%, Reservas ≥ +USD 500M y Actividad > 91,5 pts.',
+    initialState: shortBcraLeliqBase,
+    initialPolicy: {
+      policyRateTna: 118,
+      reserveRequirementPct: 30,
+      exchangeRegime: 'strict-controls',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: true,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 4.5,
+      fxInterventionUsdM: 0,
+      sterilizationPct: 75,
+      sterilizationStrategy: 'absorb-quantity',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-short-leliq',
+      title: 'Megavencimiento semanal de Pases y Letras del BCRA por $36,4 B',
+      description:
+        'La emisión endógena por intereses amenaza con duplicar la Base Monetaria si los bancos acortan duración.',
+      category: 'Financiero',
+      severity: 'critical',
+      inflationPressure: 0.6,
+      reservesImpactUsdM: -200,
+      fxGapPressure: 4.0,
+      activityImpact: -0.3,
+      treasuryNeedDeltaBn: 0.1,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'Exige evitar una licuación abrupta que dispare el dólar financiero.',
+      banks: 'Piden Letras con premio por plazo o canje al Tesoro para estirar vencimientos.',
+      exporters: 'Observan la absorción monetaria antes de acelerar liquidaciones en el MULC.',
+    },
+    initialAdvisorTip:
+      'Usá Canjes Voluntarios y premio por plazo en Letras para estirar el muro de vencimientos mientras bajás la emisión endógena.',
+    trailingMonthlyInflations: shortBcraLeliqTrailing,
+    preMandateHistory: makeTrailingBaseline(shortBcraLeliqBase, [
+      { month: -2, infDelta: -0.8, remDelta: -0.9, tnaDelta: -8, resDelta: 650, gapDelta: -10, itcrmDelta: 3.0, actDelta: 1.4, credDelta: 6 },
+      { month: -1, infDelta: -0.5, remDelta: -0.6, tnaDelta: -4, resDelta: 400, gapDelta: -6, itcrmDelta: 1.8, actDelta: 0.8, credDelta: 3 },
+      { month: 0, infDelta: -0.2, remDelta: -0.3, tnaDelta: -2, resDelta: 180, gapDelta: -3, itcrmDelta: 0.8, actDelta: 0.3, credDelta: 1 },
+    ]),
+    victoryTargets: shortBcraLeliqBase.victoryTargets,
+  },
+  'short-minister-deficit-zero': {
+    id: 'short-minister-deficit-zero',
+    name: 'Plan Déficit Cero en 12 Meses',
+    difficultyLabel: 'Desafío Hacienda · 12 Turnos',
+    mandateLengthMonths: 12,
+    shortChallengeSummary: '12 Meses · Equilibrio Fiscal + Rollover ≥ 95% + IPC < 3,4%',
+    summary:
+      'Asumís Hacienda con déficit primario de -$2,65 B/mes, subsidios energéticos desbordados e inflación del 10,4%. Tenés 1 año para lograr Déficit Cero sin estallido social.',
+    keyChallenge:
+      'Podar subsidios con segmentación N1/N2/N3, ordenar obra pública y sostener rollover >95% sin quebrar la actividad.',
+    victorySummary:
+      'Mes 12: Equilibrio Fiscal (≤ $0,1 B), Rollover ≥ 95%, IPC < 3,4% y Actividad > 91 pts.',
+    initialState: shortMinisterDeficitBase,
+    initialPolicy: {
+      policyRateTna: 96,
+      reserveRequirementPct: 26,
+      exchangeRegime: 'strict-controls',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: true,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 3.5,
+      fxInterventionUsdM: 0,
+      sterilizationPct: 65,
+      sterilizationStrategy: 'fix-rate',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-short-min-deficit',
+      title: 'Atraso tarifario récord y reclamo inmediato de CAMMESA por deuda flotante',
+      description:
+        'Los subsidios económicos consumen 2,4% del PBI y las generadoras reclaman pagos urgentes para evitar cortes.',
+      category: 'Fiscal',
+      severity: 'critical',
+      inflationPressure: 0.5,
+      reservesImpactUsdM: -180,
+      fxGapPressure: 3.0,
+      activityImpact: -0.3,
+      treasuryNeedDeltaBn: 0.4,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'El Presidente del BCRA (IA) condicionará la baja de tasas a ver superávit primario real.',
+      banks: 'Exigen señal fiscal creíble para renovar LECAPs sin exigir sobretasa punitiva.',
+      exporters: 'Piden estabilidad macro y quita gradual de retenciones conforme mejore la caja.',
+    },
+    initialAdvisorTip:
+      'Combiná Tarifa Social Focalizada (protegiendo N2) con recorte de transferencias discrecionales y ley de Presupuesto Equilibrado.',
+    trailingMonthlyInflations: shortMinisterDeficitTrailing,
+    preMandateHistory: makeTrailingBaseline(shortMinisterDeficitBase, [
+      { month: -2, infDelta: -0.9, remDelta: -0.9, tnaDelta: -6, resDelta: 700, gapDelta: -9, itcrmDelta: 2.8, actDelta: 1.5, credDelta: 5 },
+      { month: -1, infDelta: -0.5, remDelta: -0.5, tnaDelta: -4, resDelta: 420, gapDelta: -5, itcrmDelta: 1.5, actDelta: 0.9, credDelta: 3 },
+      { month: 0, infDelta: -0.2, remDelta: -0.2, tnaDelta: -2, resDelta: 200, gapDelta: -2, itcrmDelta: 0.7, actDelta: 0.4, credDelta: 1 },
+    ]),
+    victoryTargets: shortMinisterDeficitBase.victoryTargets,
+  },
+  'short-minister-debt-wall': {
+    id: 'short-minister-debt-wall',
+    name: 'Reestructuración de Pared de Vencimientos',
+    difficultyLabel: 'Desafío Hacienda · Finanzas 12T',
+    mandateLengthMonths: 12,
+    shortChallengeSummary: '12 Meses · Rollover ≥ 100% + Equilibrio Fiscal + IPC < 3,0%',
+    summary:
+      'Pared de vencimientos concentrados en los próximos 6 meses con Riesgo País en 1.650 pb y reservas netas negativas. Evitá el default soberano y normalizá la curva.',
+    keyChallenge:
+      'Alternar LECAPs, BONCER y Canjes Duales, coordinar con ANSES (FGS) y bajar el Riesgo País para volver a emitir Ley NY.',
+    victorySummary:
+      'Mes 12: Rollover ≥ 100%, Equilibrio Fiscal, Riesgo País comprimido, IPC < 3,0% y Actividad > 92 pts.',
+    initialState: shortMinisterDebtWallBase,
+    initialPolicy: {
+      policyRateTna: 74,
+      reserveRequirementPct: 24,
+      exchangeRegime: 'crawling-peg',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: false,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 2.8,
+      fxInterventionUsdM: 0,
+      sterilizationPct: 60,
+      sterilizationStrategy: 'fix-rate',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-short-min-wall',
+      title: 'Concentración de vencimientos en M+1/M+3 supera el 55% del stock de deuda en pesos',
+      description:
+        'Fondos locales reducen duration ante la cercanía de megavencimientos y demandan cobertura CER o Dual.',
+      category: 'Financiero',
+      severity: 'critical',
+      inflationPressure: 0.35,
+      reservesImpactUsdM: -220,
+      fxGapPressure: 3.5,
+      activityImpact: -0.2,
+      treasuryNeedDeltaBn: 0.3,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'El BCRA (IA) ofrece mesa de liquidez secundaria si consolidás el déficit debajo de $0,5 B.',
+      banks: 'Exigen mix equilibrado de BONCER/LECAP y canjes de extensión para renovar >100%.',
+      exporters: 'Acompañan si el Tesoro evita reperfilamientos compulsivos.',
+    },
+    initialAdvisorTip:
+      'Ejecutá Canje Voluntario a Bonos Duales / Extensión de Curva y usá FGS en licitación primaria para asegurar rollover >105%.',
+    trailingMonthlyInflations: shortMinisterDebtWallTrailing,
+    preMandateHistory: makeTrailingBaseline(shortMinisterDebtWallBase, [
+      { month: -2, infDelta: -0.6, remDelta: -0.7, tnaDelta: -6, resDelta: 600, gapDelta: -7, itcrmDelta: 2.2, actDelta: 1.2, credDelta: 5 },
+      { month: -1, infDelta: -0.4, remDelta: -0.4, tnaDelta: -3, resDelta: 350, gapDelta: -4, itcrmDelta: 1.2, actDelta: 0.7, credDelta: 3 },
+      { month: 0, infDelta: -0.2, remDelta: -0.2, tnaDelta: -1, resDelta: 160, gapDelta: -2, itcrmDelta: 0.6, actDelta: 0.3, credDelta: 1 },
+    ]),
+    victoryTargets: shortMinisterDebtWallBase.victoryTargets,
+  },
+  'short-minister-federal-rigi': {
+    id: 'short-minister-federal-rigi',
+    name: 'Pacto Fiscal y Aprobación de Ley RIGI',
+    difficultyLabel: 'Desafío Hacienda · Federal 12T',
+    mandateLengthMonths: 12,
+    shortChallengeSummary: '12 Meses · Ley RIGI + Pactos Regionales + Actividad > 95 pts',
+    summary:
+      'Confluyen bloqueo parlamentario, amenaza de cuasi-monedas provinciales y recesión (93,2 pts). Negociá con gobernadores, aprobá la Ley RIGI y reactivá exportaciones.',
+    keyChallenge:
+      'Usar ATN y Pactos Fiscales Regionales para sumar mayorías en el Congreso, sancionar el RIGI y acelerar inversiones energéticas y mineras.',
+    victorySummary:
+      'Mes 12: Ley RIGI aprobada, Equilibrio Fiscal, Actividad > 95 pts, IPC < 3,0% y Reservas ≥ +USD 500M.',
+    initialState: shortMinisterFederalRigiBase,
+    initialPolicy: {
+      policyRateTna: 70,
+      reserveRequirementPct: 24,
+      exchangeRegime: 'crawling-peg',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: false,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 2.5,
+      fxInterventionUsdM: 0,
+      sterilizationPct: 60,
+      sterilizationStrategy: 'fix-rate',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-short-min-rigi',
+      title: 'Gobernadores rechazan el paquete fiscal inicial y condicionan votos al envío de ATN',
+      description:
+        'Las provincias advierten sobre déficits subnacionales y traban en comisiones el tratamiento del régimen RIGI.',
+      category: 'Político',
+      severity: 'negative',
+      inflationPressure: 0.3,
+      reservesImpactUsdM: -150,
+      fxGapPressure: 2.5,
+      activityImpact: -0.5,
+      treasuryNeedDeltaBn: 0.25,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'El BCRA (IA) respalda el pacto federal si no compromete la emisión ni el balance fiscal.',
+      banks: 'Valoran la sanción del RIGI por su impacto positivo en divisas futuras y crédito corporativo.',
+      exporters: 'Energía y Minería aguardan la aprobación del RIGI para liberar inversiones de USD 2.500M.',
+    },
+    initialAdvisorTip:
+      'Firmá Pactos Fiscales Regionales (Centro/Patagonia/Norte) para sumar bancas en el Congreso, sancioná la Ley RIGI y bajá retenciones distorsivas.',
+    trailingMonthlyInflations: shortMinisterFederalRigiTrailing,
+    preMandateHistory: makeTrailingBaseline(shortMinisterFederalRigiBase, [
+      { month: -2, infDelta: -0.5, remDelta: -0.6, tnaDelta: -5, resDelta: 500, gapDelta: -6, itcrmDelta: 2.0, actDelta: 1.4, credDelta: 4 },
+      { month: -1, infDelta: -0.3, remDelta: -0.3, tnaDelta: -3, resDelta: 300, gapDelta: -3, itcrmDelta: 1.1, actDelta: 0.8, credDelta: 2 },
+      { month: 0, infDelta: -0.1, remDelta: -0.1, tnaDelta: -1, resDelta: 140, gapDelta: -1, itcrmDelta: 0.5, actDelta: 0.3, credDelta: 1 },
+    ]),
+    victoryTargets: shortMinisterFederalRigiBase.victoryTargets,
+  },
 };
 
 export const SHORT_CHALLENGE_LIST: ScenarioConfig[] = [
@@ -1329,11 +1846,28 @@ export const SHORT_CHALLENGE_LIST: ScenarioConfig[] = [
   SHORT_CHALLENGE_CATALOG['short-preelection-plan'],
 ];
 
+export const BCRA_SHORT_CHALLENGE_LIST: ScenarioConfig[] = [
+  SHORT_CHALLENGE_CATALOG['short-bcra-leliq-disarm'],
+  SHORT_CHALLENGE_CATALOG['short-unify-no-reserves'],
+  SHORT_CHALLENGE_CATALOG['short-drought-high-fed'],
+  SHORT_CHALLENGE_CATALOG['short-preelection-plan'],
+];
+
+export const MINISTER_SHORT_CHALLENGE_LIST: ScenarioConfig[] = [
+  SHORT_CHALLENGE_CATALOG['short-minister-deficit-zero'],
+  SHORT_CHALLENGE_CATALOG['short-minister-debt-wall'],
+  SHORT_CHALLENGE_CATALOG['short-minister-federal-rigi'],
+];
+
 export function isShortChallengeId(id: string | undefined | null): id is ShortChallengeId {
   return (
     id === 'short-unify-no-reserves' ||
     id === 'short-drought-high-fed' ||
-    id === 'short-preelection-plan'
+    id === 'short-preelection-plan' ||
+    id === 'short-bcra-leliq-disarm' ||
+    id === 'short-minister-deficit-zero' ||
+    id === 'short-minister-debt-wall' ||
+    id === 'short-minister-federal-rigi'
   );
 }
 

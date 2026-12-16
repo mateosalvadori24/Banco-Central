@@ -64,6 +64,7 @@ import type {
   Milestone,
   MilestoneCategory,
   MinisterLegislativeProposalId,
+  MinisterSpeechTone,
   MultilateralInstitutionId,
   NormativaComAState,
   PlayerRole,
@@ -84,7 +85,11 @@ import {
   formatUsdM,
   getExchangeRegimeLabel,
 } from '../utils/formatters';
-import { createDefaultEconomyMinisterPolicy } from '../engine/aiCounterpart';
+import {
+  createDefaultEconomyMinisterPolicy,
+  MINISTER_SPEECH_TONE_LIST,
+} from '../engine/aiCounterpart';
+import { computeAuctionLiveMetrics } from '../engine/etapa10MinisterEngine';
 import { BCRAExternasTab } from './BCRAExternasTab';
 import { BCRANormativaTab } from './BCRANormativaTab';
 import { BoardMinutesCard } from './BoardMinutesCard';
@@ -188,12 +193,19 @@ interface MacroChartsPanelProps {
   onToggleImportQuotas?: () => void;
   onSignTradeAgreement?: (agreementId: BilateralTradeAgreementId) => void;
   onExecuteDualBondSwap?: () => void;
+  onExecuteCurveExtensionSwap?: () => void;
+  onSettleCammesaDebt?: (method: 'cash' | 'bond') => void;
   onPurchaseTreasuryFx?: (source: TreasuryFxPurchaseSource) => void;
   onMinisterSovereignBuyback?: () => void;
   onIssueNyLawBond?: () => void;
   onNegotiateWithBcra?: (action: HaciendaBcraNegotiationAction) => void;
   onProposeJointBcraPact?: () => void;
   onSelectStatementTemplate?: (text: string) => void;
+  isGhostBarOpen?: boolean;
+  speechTone?: MinisterSpeechTone;
+  onSpeechToneChange?: (tone: MinisterSpeechTone) => void;
+  customDeclaration?: string;
+  onCustomDeclarationChange?: (val: string) => void;
   disabled?: boolean;
 }
 
@@ -205,6 +217,9 @@ interface ChartPoint extends Partial<MacroSnapshot> {
   ghostInflation?: number;
   ghostRem?: number;
   ghostTem?: number;
+  ministerCutOffTem?: number;
+  ghostMinisterCutOffTem?: number;
+  ministerCutOffTna?: number;
   ghostReserves?: number;
   ghostFxGap?: number;
   ghostActivity?: number;
@@ -368,6 +383,9 @@ function TerminalTooltip({
               entry.dataKey === 'ghostRem' ||
               entry.dataKey === 'policyRateTem' ||
               entry.dataKey === 'ghostTem' ||
+              entry.dataKey === 'ministerCutOffTem' ||
+              entry.dataKey === 'ghostMinisterCutOffTem' ||
+              entry.dataKey === 'ministerCutOffTna' ||
               entry.dataKey === 'policyRateTna' ||
               entry.dataKey === 'fxGap' ||
               entry.dataKey === 'ghostFxGap' ||
@@ -377,7 +395,11 @@ function TerminalTooltip({
               entry.dataKey === 'fanLower' ||
               entry.dataKey === 'fanCentral'
             ) {
-              const isTem = entry.dataKey === 'policyRateTem' || entry.dataKey === 'ghostTem';
+              const isTem =
+                entry.dataKey === 'policyRateTem' ||
+                entry.dataKey === 'ghostTem' ||
+                entry.dataKey === 'ministerCutOffTem' ||
+                entry.dataKey === 'ghostMinisterCutOffTem';
               formatted = `${formatNumber(entry.value, isTem ? 2 : 1)}%`;
             } else if (entry.dataKey === 'activityIndex' || entry.dataKey === 'ghostActivity') {
               formatted = `${formatNumber(entry.value, 1)} pts`;
@@ -447,12 +469,19 @@ export function MacroChartsPanel({
   onToggleImportQuotas,
   onSignTradeAgreement,
   onExecuteDualBondSwap,
+  onExecuteCurveExtensionSwap,
+  onSettleCammesaDebt,
   onPurchaseTreasuryFx,
   onMinisterSovereignBuyback,
   onIssueNyLawBond,
   onNegotiateWithBcra,
   onProposeJointBcraPact,
   onSelectStatementTemplate,
+  isGhostBarOpen = false,
+  speechTone = 'tecnico-tranquilizador',
+  onSpeechToneChange,
+  customDeclaration = '',
+  onCustomDeclarationChange,
   disabled = false,
 }: MacroChartsPanelProps) {
   const [activeTab, setActiveTab] = useState<ChartTab>('inflation-rate');
@@ -693,17 +722,29 @@ export function MacroChartsPanel({
   });
 
   // Build dedicated IPC / Tasa series including the 4-month shaded uncertainty cone
+  const projectedAuctionMetrics = computeAuctionLiveMetrics(
+    latestSnapshot,
+    effectiveMinisterPolicy,
+    projectedNext
+  );
   const inflationFanChartData: ChartPoint[] = history.map((snap, idx) => {
     const isLastActual = idx === history.length - 1;
     const gPt = ghostPointByMonth.get(snap.month);
     const ghostRunFields = gPt ? { ghostRunInflation: gPt.monthlyInflation } : {};
-    if (!isLastActual) return { ...snap, ...ghostRunFields };
+    const snapAuction = computeAuctionLiveMetrics(snap, effectiveMinisterPolicy);
+    const ministerCurveFields = {
+      ministerCutOffTem: snapAuction.cutOffTemPct,
+      ministerCutOffTna: snapAuction.cutOffTnaPct,
+    };
+    if (!isLastActual) return { ...snap, ...ghostRunFields, ...ministerCurveFields };
     return {
       ...snap,
       ...ghostRunFields,
+      ...ministerCurveFields,
       ghostInflation: snap.monthlyInflation,
       ghostRem: snap.remInflation3m,
       ghostTem: snap.policyRateTem,
+      ghostMinisterCutOffTem: snapAuction.cutOffTemPct,
       fanOuterBand: [snap.monthlyInflation, snap.monthlyInflation],
       fanInnerBand: [snap.monthlyInflation, snap.monthlyInflation],
       fanUpper: snap.monthlyInflation,
@@ -722,6 +763,7 @@ export function MacroChartsPanel({
         ghostInflation: projectedNext.monthlyInflation,
         ghostRem: projectedNext.remInflation3m,
         ghostTem: projectedNext.policyRateTem,
+        ghostMinisterCutOffTem: projectedAuctionMetrics.cutOffTemPct,
         fanOuterBand: pt.outerBand,
         fanInnerBand: pt.innerBand,
         fanUpper: pt.outerUpper,
@@ -904,76 +946,78 @@ export function MacroChartsPanel({
         </div>
       </div>
 
-      {/* Etapa 6: Ghost Run Comparador & Exportación CSV */}
-      <div
-        data-testid="ghost-run-bar"
-        className="px-4 py-1.5 bg-[#0B1019] border-b border-[#1A2230] flex flex-wrap items-center justify-between gap-2 text-[11px]"
-      >
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Ghost className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-          <span className="font-mono text-[10px] uppercase text-violet-300 font-semibold">
-            Ghost Run
-          </span>
-          <input
-            type="text"
-            value={ghostRunInput}
-            onChange={(e) => setGhostRunInput(e.target.value)}
-            placeholder="Pegar código GHOST1:..."
-            aria-label="Código Ghost Run para comparar"
-            data-testid="ghost-run-input"
-            className="w-40 sm:w-52 px-2 py-0.5 rounded bg-[#111827] border border-slate-700 text-[10px] font-mono text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
-          />
-          <button
-            type="button"
-            data-testid="btn-load-ghost"
-            onClick={handleLoadGhostRun}
-            className="px-2 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold cursor-pointer"
-          >
-            Comparar
-          </button>
-          {activeGhostRun && (
+      {/* Etapa 6: Ghost Run Comparador & Exportación CSV (Colapsable desde el header) */}
+      {isGhostBarOpen && (
+        <div
+          data-testid="ghost-run-bar"
+          className="px-4 py-1.5 bg-[#0B1019] border-b border-[#1A2230] flex flex-wrap items-center justify-between gap-2 text-[11px]"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Ghost className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <span className="font-mono text-[10px] uppercase text-violet-300 font-semibold">
+              Ghost Run
+            </span>
+            <input
+              type="text"
+              value={ghostRunInput}
+              onChange={(e) => setGhostRunInput(e.target.value)}
+              placeholder="Pegar código GHOST1:..."
+              aria-label="Código Ghost Run para comparar"
+              data-testid="ghost-run-input"
+              className="w-40 sm:w-52 px-2 py-0.5 rounded bg-[#111827] border border-slate-700 text-[10px] font-mono text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
+            />
             <button
               type="button"
-              data-testid="btn-clear-ghost"
-              onClick={() => {
-                setActiveGhostRun(null);
-                setGhostFeedback('Superposición Ghost Run desactivada.');
-              }}
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] cursor-pointer"
+              data-testid="btn-load-ghost"
+              onClick={handleLoadGhostRun}
+              className="px-2 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold cursor-pointer"
             >
-              <X className="w-3 h-3" /> Quitar
+              Comparar
             </button>
+            {activeGhostRun && (
+              <button
+                type="button"
+                data-testid="btn-clear-ghost"
+                onClick={() => {
+                  setActiveGhostRun(null);
+                  setGhostFeedback('Superposición Ghost Run desactivada.');
+                }}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] cursor-pointer"
+              >
+                <X className="w-3 h-3" /> Quitar
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="btn-copy-ghost"
+              onClick={handleCopyGhostRun}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10px] font-medium cursor-pointer"
+            >
+              {copiedGhost ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              <span>{copiedGhost ? 'Copiado' : 'Copiar Ghost'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="btn-export-csv"
+              onClick={handleDownloadCsv}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold cursor-pointer"
+            >
+              <Download className="w-3 h-3" />
+              <span>Exportar CSV</span>
+            </button>
+          </div>
+          {ghostFeedback && (
+            <div
+              data-testid="ghost-run-feedback"
+              className="w-full text-[10px] font-mono text-violet-300"
+            >
+              {ghostFeedback}
+            </div>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="btn-copy-ghost"
-            onClick={handleCopyGhostRun}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10px] font-medium cursor-pointer"
-          >
-            {copiedGhost ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            <span>{copiedGhost ? 'Copiado' : 'Copiar Ghost'}</span>
-          </button>
-          <button
-            type="button"
-            data-testid="btn-export-csv"
-            onClick={handleDownloadCsv}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold cursor-pointer"
-          >
-            <Download className="w-3 h-3" />
-            <span>Exportar CSV</span>
-          </button>
-        </div>
-        {ghostFeedback && (
-          <div
-            data-testid="ghost-run-feedback"
-            className="w-full text-[10px] font-mono text-violet-300"
-          >
-            {ghostFeedback}
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Chart Area */}
       <div
@@ -1034,7 +1078,9 @@ export function MacroChartsPanel({
               <>
                 <span className="text-red-400">― IPC Real</span>
                 <span className="text-sky-300">┄ REM 3M</span>
-                <span className="text-amber-400">― TEM</span>
+                <span className="text-amber-400">
+                  {isMinister ? '― Tasa Corte LECAP' : '― TEM'}
+                </span>
                 <span className="text-slate-400">⋯ Proy. 1M</span>
                 <span className={fanStyle.textClass}>▒ Abanico 4M</span>
               </>
@@ -1148,6 +1194,7 @@ export function MacroChartsPanel({
               onApproveRigiProject={onApproveRigiProject}
               onEnactDeregulation={onEnactDeregulation}
               onLaunchEnergyPlan={onLaunchEnergyPlan}
+              onSettleCammesaDebt={onSettleCammesaDebt}
             />
           ) : (
             <BCRANormativaTab
@@ -1248,53 +1295,106 @@ export function MacroChartsPanel({
               </div>
 
               <div className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-2">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                  Plantillas de Comunicado Oficial ({isMinister ? 'Hacienda' : 'BCRA'})
-                </div>
-                <div className="space-y-1.5">
-                  {(isMinister
-                    ? [
-                        {
-                          label: 'Ancla Fiscal y Superávit Innegociable',
-                          text: 'El equilibrio fiscal primario no se negocia. Sostendremos el superávit del Tesoro para desplomar el Riesgo País, normalizar el crédito y garantizar el pago de vencimientos sin emisión.',
-                        },
-                        {
-                          label: 'Pacto Federal y Alivio Productivo',
-                          text: 'Convocamos a los gobernadores y al Congreso a consolidar un Pacto Fiscal Federal que elimine impuestos distorsivos, acelere inversiones RIGI y proteja el empleo formal.',
-                        },
-                        {
-                          label: 'Tarifas Focalizadas y Defensa del Salario',
-                          text: 'El ordenamiento tarifario protege a los sectores vulnerables mediante tarifa social focalizada mientras recuperamos el poder adquisitivo con baja sostenida de la inflación.',
-                        },
-                      ]
-                    : [
-                        {
-                          label: 'Halcón Anti-Inflacionario (Emisión Cero)',
-                          text: 'La prioridad absoluta del Banco Central es erradicar la inflación. Mantendremos tasas reales positivas, emisión fiscal cero y firmeza en el ancla nominal.',
-                        },
-                        {
-                          label: 'Defensa de Reservas y Estabilidad Cambiaria',
-                          text: 'El BCRA defenderá con disciplina la acumulación de reservas internacionales y la solvencia del sistema financiero supervisado por la SEFyC.',
-                        },
-                        {
-                          label: 'Normalización Cambiaria Ordenada',
-                          text: 'Avanzaremos con prudencia técnica en el levantamiento secuencial de restricciones cambiarias a medida que se consoliden las reservas netas.',
-                        },
-                      ]
-                  ).map((tpl) => (
-                    <button
-                      key={tpl.label}
-                      type="button"
-                      disabled={disabled || !onSelectStatementTemplate}
-                      onClick={() => onSelectStatementTemplate?.(tpl.text)}
-                      className="w-full text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:bg-slate-800/80 hover:border-sky-500/40 transition-colors cursor-pointer disabled:opacity-45"
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                    Plantillas de Comunicado Oficial ({isMinister ? 'Hacienda' : 'BCRA'})
+                  </div>
+
+                  {isMinister && onSpeechToneChange && (
+                    <div
+                      data-testid="central-podium-speech-tone"
+                      className="p-2.5 rounded border border-emerald-500/35 bg-emerald-950/15 space-y-2"
                     >
-                      <div className="text-[11px] font-semibold text-sky-300">{tpl.label}</div>
-                      <div className="text-[10.5px] text-slate-400 mt-0.5 line-clamp-2">
-                        {tpl.text}
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono">
+                        <span className="text-emerald-300 font-semibold uppercase">
+                          Tono del Mensaje (Palacio de Hacienda)
+                        </span>
+                        <span className="text-slate-400">Modula bonistas, CGT y Congreso</span>
                       </div>
-                    </button>
-                  ))}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                        {MINISTER_SPEECH_TONE_LIST.map((toneSpec) => {
+                          const active = speechTone === toneSpec.id;
+                          return (
+                            <button
+                              key={toneSpec.id}
+                              type="button"
+                              disabled={disabled}
+                              aria-pressed={active}
+                              onClick={() => onSpeechToneChange(toneSpec.id)}
+                              title={toneSpec.reactionBias}
+                              className={`text-left px-2 py-1.5 rounded border text-[10.5px] transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100 font-semibold'
+                                  : 'bg-[#0D111A] border-slate-800 text-slate-300 hover:border-slate-600'
+                              }`}
+                            >
+                              <div className="truncate">{toneSpec.shortLabel}</div>
+                              <div className="text-[9.5px] text-slate-400 font-normal line-clamp-1">
+                                {toneSpec.summary}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {onCustomDeclarationChange && (
+                        <input
+                          type="text"
+                          value={customDeclaration}
+                          maxLength={180}
+                          disabled={disabled}
+                          onChange={(e) => onCustomDeclarationChange(e.target.value.slice(0, 180))}
+                          placeholder="Declaración personalizada opcional al mercado, sindicatos y gobernadores..."
+                          className="w-full px-2.5 py-1.5 rounded bg-[#090D14] border border-slate-800 focus:border-emerald-400 focus:outline-none text-[11px] text-slate-100 placeholder:text-slate-500"
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    {(isMinister
+                      ? [
+                          {
+                            label: 'Ancla Fiscal y Superávit Innegociable',
+                            text: 'El equilibrio fiscal primario no se negocia. Sostendremos el superávit del Tesoro para desplomar el Riesgo País, normalizar el crédito y garantizar el pago de vencimientos sin emisión.',
+                          },
+                          {
+                            label: 'Pacto Federal y Alivio Productivo',
+                            text: 'Convocamos a los gobernadores y al Congreso a consolidar un Pacto Fiscal Federal que elimine impuestos distorsivos, acelere inversiones RIGI y proteja el empleo formal.',
+                          },
+                          {
+                            label: 'Tarifas Focalizadas y Defensa del Salario',
+                            text: 'El ordenamiento tarifario protege a los sectores vulnerables mediante tarifa social focalizada mientras recuperamos el poder adquisitivo con baja sostenida de la inflación.',
+                          },
+                        ]
+                      : [
+                          {
+                            label: 'Halcón Anti-Inflacionario (Emisión Cero)',
+                            text: 'La prioridad absoluta del Banco Central es erradicar la inflación. Mantendremos tasas reales positivas, emisión fiscal cero y firmeza en el ancla nominal.',
+                          },
+                          {
+                            label: 'Defensa de Reservas y Estabilidad Cambiaria',
+                            text: 'El BCRA defenderá con disciplina la acumulación de reservas internacionales y la solvencia del sistema financiero supervisado por la SEFyC.',
+                          },
+                          {
+                            label: 'Normalización Cambiaria Ordenada',
+                            text: 'Avanzaremos con prudencia técnica en el levantamiento secuencial de restricciones cambiarias a medida que se consoliden las reservas netas.',
+                          },
+                        ]
+                    ).map((tpl) => (
+                      <button
+                        key={tpl.label}
+                        type="button"
+                        disabled={disabled || !onSelectStatementTemplate}
+                        onClick={() => onSelectStatementTemplate?.(tpl.text)}
+                        className="w-full text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:bg-slate-800/80 hover:border-sky-500/40 transition-colors cursor-pointer disabled:opacity-45"
+                      >
+                        <div className="text-[11px] font-semibold text-sky-300">{tpl.label}</div>
+                        <div className="text-[10.5px] text-slate-400 mt-0.5 line-clamp-2">
+                          {tpl.text}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1307,6 +1407,7 @@ export function MacroChartsPanel({
               disabled={disabled}
               onUpdateMinisterPolicy={(patch) => onUpdateMinisterPolicy?.(patch)}
               onExecuteDualBondSwap={onExecuteDualBondSwap}
+              onExecuteCurveExtensionSwap={onExecuteCurveExtensionSwap}
               onPurchaseTreasuryFx={onPurchaseTreasuryFx}
               onMinisterSovereignBuyback={onMinisterSovereignBuyback}
               onIssueNyLawBond={onIssueNyLawBond}
@@ -2279,8 +2380,8 @@ export function MacroChartsPanel({
                   <Line
                     yAxisId="left"
                     type="monotone"
-                    dataKey="policyRateTem"
-                    name="Tasa TEM"
+                    dataKey={isMinister ? 'ministerCutOffTem' : 'policyRateTem'}
+                    name={isMinister ? 'Tasa Corte LECAP (TEM)' : 'Tasa TEM'}
                     stroke="#F59E0B"
                     strokeWidth={2}
                     dot={{ r: 3, fill: '#F59E0B', strokeWidth: 0 }}
@@ -2288,8 +2389,8 @@ export function MacroChartsPanel({
                   <Line
                     yAxisId="left"
                     type="monotone"
-                    dataKey="ghostTem"
-                    name="TEM Proyectada"
+                    dataKey={isMinister ? 'ghostMinisterCutOffTem' : 'ghostTem'}
+                    name={isMinister ? 'Corte LECAP Proy.' : 'TEM Proyectada'}
                     stroke="#FBBF24"
                     strokeWidth={2}
                     strokeDasharray="4 4"
@@ -2299,8 +2400,8 @@ export function MacroChartsPanel({
                   <Line
                     yAxisId="right"
                     type="monotone"
-                    dataKey="policyRateTna"
-                    name="Tasa TNA"
+                    dataKey={isMinister ? 'ministerCutOffTna' : 'policyRateTna'}
+                    name={isMinister ? 'Tasa Corte TNA' : 'Tasa TNA'}
                     stroke="#64748B"
                     strokeWidth={1.25}
                     strokeDasharray="2 3"

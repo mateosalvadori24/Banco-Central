@@ -8,7 +8,24 @@ export type ScenarioProblemFocus =
   | 'random'
   | 'inflation-crisis'
   | 'fx-reserves-crisis'
-  | 'debt-liabilities-bomb';
+  | 'cepo-exit'
+  | 'debt-liabilities-bomb'
+  | 'fiscal-deficit-subsidies'
+  | 'maturity-wall-default'
+  | 'stagflation-tax-pressure'
+  | 'federal-provinces-crisis';
+
+export type FiscalProgramId =
+  | 'deficit-zero'
+  | 'gradual-consolidation'
+  | 'deregulation-openness'
+  | 'productive-reactivation';
+
+export type BcraIdentityId =
+  | 'santiago-bausili'
+  | 'guido-sandleris'
+  | 'martin-redrado'
+  | 'alfonso-prat-gay';
 
 export type ScenarioStartMode = 'month-1' | 'emergency-relief' | 'random';
 
@@ -45,7 +62,11 @@ export type LegacyScenarioId =
 export type ShortChallengeId =
   | 'short-unify-no-reserves'
   | 'short-drought-high-fed'
-  | 'short-preelection-plan';
+  | 'short-preelection-plan'
+  | 'short-bcra-leliq-disarm'
+  | 'short-minister-deficit-zero'
+  | 'short-minister-debt-wall'
+  | 'short-minister-federal-rigi';
 
 export type ScenarioId = LegacyScenarioId | ScenarioDifficultyId | ShortChallengeId;
 
@@ -662,7 +683,11 @@ export type DynamicPresidentTraitId =
   | 'monetary-hawk'
   | 'pragmatic-developer'
   | 'fx-architect'
-  | 'balance-cleaner';
+  | 'balance-cleaner'
+  | 'golden-scissors'
+  | 'rollover-architect'
+  | 'governor-tamer'
+  | 'structural-reformer';
 
 export type TraitLevel = 0 | 1 | 2;
 
@@ -1041,6 +1066,10 @@ export interface PolicyDecision {
   utilityTariffPace?: UtilityTariffPace;
   /** Etapa 9: Active fiscal, debt auction, and federal negotiation levers when playing as Economy Minister */
   ministerPolicy?: EconomyMinisterPolicy;
+  /** El Atril: Tono discursivo seleccionado en Palacio de Hacienda */
+  ministerSpeechTone?: MinisterSpeechTone;
+  /** El Atril: Declaración personalizada adicional en Palacio de Hacienda */
+  ministerCustomDeclaration?: string;
   /** Official Board Statement / Forward Guidance (max 300 chars) */
   statement: string;
 }
@@ -1609,6 +1638,10 @@ export interface MacroSnapshot {
   ministerModeState?: EconomyMinisterModeState;
   /** Jurisdicción BCRA: Superintendencia de Entidades Financieras (SEFyC) y Dictámenes de Sostenibilidad */
   sefycSupervision?: SefycSupervisionState;
+  /** Programa Económico / Ancla Fiscal seleccionado en Hacienda */
+  fiscalProgram?: FiscalProgramId;
+  /** Identidad institucional elegida en el BCRA */
+  bcraIdentityName?: string;
 }
 
 export interface SefycSupervisionState {
@@ -1624,6 +1657,11 @@ export interface SefycSupervisionState {
 // --- Etapa 9: Modo Jugable Ministro de Economía y Contraparte BCRA IA ---
 
 export type PlayerRole = 'bcra-president' | 'economy-minister';
+
+export type MinisterSpeechTone =
+  | 'tecnico-tranquilizador'
+  | 'confrontativo-reformista'
+  | 'dialoguista-federal';
 
 export type AiBcraProfileId = 'halcon-monetario' | 'gradualista-coordinado' | 'heterodoxo';
 
@@ -1643,7 +1681,7 @@ export interface DifferentiatedRetentions {
   soyPct: number;
   /** Cereales: Trigo / Maíz (0% to 30%, baseline 12%) */
   cerealsPct: number;
-  /** Carnes y Lácteos (0% to 15%, baseline 6%) */
+  /** Carnes y Lácteos (0% to 25%, baseline 9%) */
   meatDairyPct?: number;
   /** Economías Regionales (0% to 20%, baseline 5%) */
   regionalEconomiesPct: number;
@@ -1658,88 +1696,114 @@ export type FgsMarketSupportMode = 'none' | 'primary-auction' | 'bond-interventi
 export type TariffSegmentationMode =
   | 'tarifa-social-focalizada'
   | 'topes-consumo-subsidiado'
-  | 'actualizacion-automatica-ipc'
+  | 'actualizacion-ipc'
   | 'quita-generalizada-acelerada';
 
-export type IvaBasicBasketRatePct = 0 | 10.5 | 21;
+export type IvaRebateMode = 'none' | 'canasta-basica' | 'pyme-export';
+export type GananciasSalariosMode = 'exento-alto' | 'cuarta-categoria' | 'progresivo-ampliado';
 
-export interface TaxMatrixConfig {
-  /** 1) IVA Alícuota General (15%..24%, baseline 21%) */
+export interface DisaggregatedTaxMatrix {
+  /** 1. IVA Alícuota General (15% to 24%, baseline 21%) */
   ivaGeneralPct: number;
-  /** 1b) IVA Canasta Básica (0%, 10.5%, 21%, baseline 10.5%) */
-  ivaBasicBasketPct: IvaBasicBasketRatePct;
-  /** 2a) Ganancias 4ta Categoría - Mínimo No Imponible índice (70=muy bajo/más recaudación .. 130=alto/alivio salarial, baseline 100) */
-  incomeTaxMniIndex: number;
-  /** 2b) Ganancias Sociedades alícuota marginal (20%..40%, baseline 35%) */
-  corporateIncomeTaxPct: number;
-  /** 3) Impuesto sobre Débitos y Créditos / Cheque (0%..1.5%, baseline 1.2%) */
+  /** 1b. IVA Canasta Básica (0 | 10.5 | 21, baseline 10.5) */
+  ivaCanastaBasicaPct: 0 | 10.5 | 21;
+  /** Reintegros de IVA focalizados */
+  ivaRebateMode: IvaRebateMode;
+  /** 2a. Ganancias 4ta Categoría Salarios / Mínimo No Imponible */
+  gananciasSalariosMode: GananciasSalariosMode;
+  /** 2b. Ganancias Sociedades (25% to 35%, baseline 30%) */
+  gananciasSociedadesPct: number;
+  /** 3. Impuesto sobre los Débitos y Créditos / Cheque (0 | 0.3 | 0.6 | 1.2, baseline 0.6) */
   chequeTaxPct: number;
-  /** 4) Bienes Personales alícuota máxima (0%..2.25%, baseline 1.25%) */
-  personalAssetsTaxPct: number;
-  /** 5) Impuesto a los Combustibles Líquidos ICL/IDC índice actualización (40%..150%, baseline 100%) */
-  fuelTaxIclIndex: number;
-  /** 7b) Tasa Estadística sobre importaciones (0%..3%, baseline 3%) */
-  statisticalFeePct: number;
-  /** 8) Aportes y Contribuciones Patronales alícuota efectiva (12%..28%, baseline 22%) */
-  employerPayrollTaxPct: number;
+  /** 4. Bienes Personales alícuota marginal (0.25 to 1.75%, baseline 0.75%) */
+  bienesPersonalesPct: number;
+  /** 5. Impuesto a los Combustibles Líquidos ICL / IDC (0% to 130%, baseline 100%) */
+  combustiblesTaxPct: number;
+  /** 7b. Impuesto PAÍS (0 | 7.5 | 17.5%, baseline 17.5% si nivel 0) */
+  impuestoPaisPct: number;
+  /** 7c. Tasa Estadística Aduanera (0 | 1.5 | 3%, baseline 3%) */
+  tasaEstadisticaPct: number;
+  /** 8. Aportes y Contribuciones Patronales (12% to 26%, baseline 20%) */
+  patronalesPct: number;
 }
 
-export interface TariffSegmentSubsidies {
-  /** N1 Ingresos Altos (% cobertura estatal de tarifa: 0%..60%, baseline 15%) */
-  n1HighIncomePct: number;
-  /** N2 Ingresos Bajos (% cobertura estatal: 20%..95%, baseline 75%) */
-  n2LowIncomePct: number;
-  /** N3 Ingresos Medios (% cobertura estatal: 10%..80%, baseline 50%) */
-  n3MidIncomePct: number;
-  /** Industria y Comercio (% subsidio energético productivo: 0%..70%, baseline 30%) */
-  industryCommercePct: number;
+export interface TariffSegmentsCoverage {
+  /** N1 Ingresos Altos (% tarifa plena cubierta, 40..100, baseline 90) */
+  n1Pct: number;
+  /** N2 Ingresos Bajos (% tarifa plena cubierta, 10..90, baseline 35) */
+  n2Pct: number;
+  /** N3 Ingresos Medios (% tarifa plena cubierta, 25..95, baseline 60) */
+  n3Pct: number;
+  /** Industria y Comercio (% tarifa plena cubierta, 40..100, baseline 80) */
+  industryPct: number;
 }
 
-export interface CammesaEnergyState {
-  /** Deuda flotante acumulada con generadoras y petroleras (USD Millones) */
-  floatingDebtUsdM: number;
-  /** Riesgo de cortes estacionales por desinversión/mora CAMMESA (0..100%) */
-  seasonalOutageRiskPct: number;
-  /** Meses consecutivos con mora elevada en CAMMESA */
-  arrearsStreak: number;
-  lastCammesaNotice: string | null;
-}
+export type CompetitionPolicyMode =
+  | 'libre-competencia'
+  | 'acuerdos-precios'
+  | 'apertura-disciplinadora';
+
+export type ProductiveCreditLineMode =
+  | 'inactiva'
+  | 'pyme-bonificada'
+  | 'inversion-exportadora';
 
 export type PensionMobilityFormula =
   | 'ipc-mensual'
   | 'recaudacion-salarios'
-  | 'bonos-discrecionales';
+  | 'bonos-minima';
 
-export interface SovereignMaturityPoint24M {
-  monthOffset: number;
-  dateLabel: string;
-  lecapTrn: number;
-  boncerTrn: number;
-  dollarLinkedDualTrn: number;
-  sovereignUsdEquivTrn: number;
-  totalTrn: number;
-  isWall: boolean;
+export type SmvmUpdateMode = 'prudente' | 'indexado-ipc' | 'recuperacion';
+
+export interface SovereignMaturityBucket24M {
+  monthOffset: number; // 1..24
+  fixedTrn: number;
+  cerTrn: number;
+  fxDualTrn: number;
+}
+
+export interface SectorStakeholdersState {
+  /** Unión Industrial Argentina (0..100) */
+  uiaPct: number;
+  /** Mesa de Enlace Agropecuaria (0..100) */
+  mesaEnlacePct: number;
+  /** CGT / CTA Centrales Sindicales (0..100) */
+  cgtPct: number;
+}
+
+export interface RegionalFiscalSnapshot {
+  id: RegionalBlocId;
+  name: string;
+  provincesLabel: string;
+  fiscalBalancePctRev: number;
+  fiscalBalanceBnArs: number;
+  debtPressurePct: number;
+  quasiCurrencyRisk: 'bajo' | 'medio' | 'alto';
+  congressVotesBonusPct: number;
+  pactSigned: boolean;
 }
 
 export interface MinisterCrossImpactPreview {
-  primaryFiscalTrn: number;
-  financialFiscalTrn: number;
-  primaryFiscalPctGdp: number;
-  financialFiscalPctGdp: number;
-  projectedCpiPct: number;
-  cpiDeltaPp: number;
-  projectedActivityIndex: number;
+  primaryBalanceTrn: number;
+  financialBalanceTrn: number;
+  primaryBalancePctGdp: number;
+  financialBalancePctGdp: number;
+  projectedInflationPct: number;
+  inflationDeltaPp: number;
+  projectedActivityPts: number;
   activityDeltaPts: number;
-  governabilityScore: number;
-  socialMoodLabel: 'Estable' | 'Tensión Moderada' | 'Alerta Social' | 'Riesgo de Estallido';
-  socialUnrestPct: number;
+  socialMoodPct: number;
+  governabilityPct: number;
   informalityPct: number;
-  lafferOverloadActive: boolean;
-  cammesaDebtUsdM: number;
-  cammesaOutageRiskPct: number;
-  uiaRelationPct: number;
-  mesaEnlaceRelationPct: number;
-  cgtCtaRelationPct: number;
+  lafferErosionTrn: number;
+  cammesaDebtTrn: number;
+  secretariatImpacts: Array<{
+    id: 'hacienda' | 'finanzas' | 'energia' | 'comercio' | 'trabajo' | 'federal';
+    label: string;
+    fiscalDeltaPctGdp: number;
+    cpiDeltaPp: number;
+    activityDeltaPts: number;
+  }>;
 }
 
 export type RigiProjectId =
@@ -1768,7 +1832,12 @@ export interface DeregulationPackageState {
   enactedVia: LegislativeTrackMode | null;
 }
 
-export type RegionalBlocId = 'norte-grande' | 'region-centro' | 'patagonia' | 'cuyo' | 'amba';
+export type RegionalBlocId =
+  | 'norte-grande'
+  | 'region-centro'
+  | 'patagonia'
+  | 'cuyo'
+  | 'amba';
 
 export interface RegionalPactState {
   id: RegionalBlocId;
@@ -1819,7 +1888,7 @@ export interface JointBcraFiscalPact {
 export type TreasuryFxPurchaseSource = 'bcra' | 'mercado';
 
 export interface MinisterAdvancedState {
-  /** Ventana de Incentivo Exportador (45-60 días = 2 turnos activos + 2 turnos resaca + 6 cooldown) */
+  /** Ventana de Incentivo Exportador (60 días = 2 turnos activos + 2 turnos resaca + 6 cooldown) */
   exportWindowActiveTurns: number;
   exportWindowPaybackTurns: number;
   exportWindowCooldownTurns: number;
@@ -1827,15 +1896,18 @@ export interface MinisterAdvancedState {
   moratoriaTotalCount: number;
   moratoriaCooldownTurns: number;
   moratoriaStructuralDragTrn: number;
-  /** Régimen de Regularización de Activos (Blanqueo ARCA) */
-  blanqueoTotalCount?: number;
-  blanqueoCooldownTurns?: number;
-  /** Índice de Economía Informal (%) y estado Curva de Laffer */
+  /** Secretaría de Hacienda (ARCA): Economía informal, Curva de Laffer, Blanqueo y Aduana */
   informalityPct?: number;
-  lafferRevenueLossTrn?: number;
+  lafferErosionTrn?: number;
+  effectiveTaxPressureIdx?: number;
+  blanqueoExecutedCount?: number;
+  blanqueoCooldownTurns?: number;
+  customsAuditActive?: boolean;
   /** Canjes Voluntarios a Bonos Duales */
   dualBondSwapBufferTurns: number;
   dualBondExposurePct: number;
+  /** Perfil de Vencimientos de Deuda Soberana a 24 Meses (LECAP / CER / FX-Dual) */
+  sovereignMaturity24M?: SovereignMaturityBucket24M[];
   /** Emisiones Internacionales Ley NY acumuladas (USD M) y cooldown */
   nyLawBondsIssuedUsdM: number;
   nyLawBondCooldownTurns: number;
@@ -1843,7 +1915,7 @@ export interface MinisterAdvancedState {
   rigiProjects: RigiProjectState[];
   /** Paquetes de desregulación microeconómica */
   deregulationPackages: DeregulationPackageState[];
-  /** Pactos Fiscales con Bloques Regionales (5 bloques: votos + compromiso cero cuasi-moneda) */
+  /** Pactos Fiscales con Bloques Regionales (votos + compromiso cero cuasi-moneda) */
   regionalPacts: RegionalPactState[];
   /** Leyes en trámite parlamentario (vía Proyecto de Ley, 2–3 turnos) */
   pendingBills: PendingLegislativeBill[];
@@ -1857,70 +1929,72 @@ export interface MinisterAdvancedState {
   jointBcraPact: JointBcraFiscalPact;
   /** Secretaría de Energía: Plan Gas / Gasoductos (madura en 4 turnos -> superávit energético) */
   energyInfrastructure?: EnergyInfrastructureState;
-  /** Secretaría de Energía: Cuenta Corriente con Generadoras (CAMMESA) */
-  cammesa?: CammesaEnergyState;
+  /** Secretaría de Energía: Deuda flotante CAMMESA / Plan Gas, confianza Vaca Muerta y riesgo de cortes */
+  cammesaFloatingDebtTrn?: number;
+  vacaMuertaConfidencePct?: number;
+  seasonalBlackoutRiskPct?: number;
   /** Comercio Exterior Real: Antidumping, Cupos Sectoriales y Acuerdos Bilaterales */
   tradePolicy?: MinisterTradePolicyState;
-  /** Último aviso operativo de Secretarías / Etapa 10 */
+  /** Economía Real y Trabajo: Clima con UIA, Mesa de Enlace y CGT/CTA */
+  sectorStakeholders?: SectorStakeholdersState;
+  /** Último aviso operativo de Etapa 10 */
   lastAdvancedNotice: string | null;
 }
 
 export interface EconomyMinisterPolicy {
   /** Retenciones al Agro / Derechos de Exportación promedio ponderado (0% to 45%, baseline 25%) */
   agroRetentionsPct: number;
-  /** Retenciones diferenciadas por 5 complejos exportadores */
+  /** Etapa 10: Retenciones diferenciadas por complejo exportador */
   differentiatedRetentions?: DifferentiatedRetentions;
-  /** Matriz Tributaria Desagregada (8 impuestos reales ARCA) */
-  taxMatrix?: TaxMatrixConfig;
-  /** Reintegros de IVA focalizados a sectores vulnerables */
-  vatRefundActive?: boolean;
-  /** Auditoría Aduanera ARCA activa sobre sub/sobrefacturación */
-  customsAuditActive?: boolean;
-  /** Reducción secuencial Impuesto PAÍS / Aranceles (0=Pleno, 1=-50%, 2=Eliminado) */
+  /** Etapa 10: Reducción secuencial Impuesto PAÍS / Aranceles (0=Pleno, 1=-50%, 2=Eliminado) */
   paisTaxCutLevel?: DistortiveTaxCutLevel;
-  /** Reducción secuencial Impuesto al Cheque / Cargas Patronales (0=Pleno, 1=-35%, 2=-70%) */
+  /** Etapa 10: Reducción secuencial Impuesto al Cheque / Cargas Patronales (0=Pleno, 1=-35%, 2=-70%) */
   payrollChequeCutLevel?: DistortiveTaxCutLevel;
   /** Aranceles e Impuestos Cambiarios / Impuesto PAIS (0% to 35%, baseline 12%) */
   fxTaxAndTariffsPct: number;
   /** Presión Tributaria Interna índice (70% to 130%, baseline 100%) */
   domesticTaxPressurePct: number;
-  /** Gasto en Obra Pública Tradicional índice (0% to 150%, baseline 100%) */
+  /** Secretaría de Hacienda (ARCA): Matriz tributaria desagregada de 8 impuestos reales */
+  taxMatrix?: DisaggregatedTaxMatrix;
+  /** Gasto en Obra Pública índice (0% to 150%, baseline 100%) */
   publicWorksPct: number;
   /** Subsidios Económicos a Energía y Transporte índice (0% to 150%, baseline 100%) */
   economicSubsidiesPct: number;
-  /** Segmentación tarifaria (Tarifa Social, Topes Consumo, Actualización IPC o Quita Acelerada) */
+  /** Etapa 10: Segmentación tarifaria */
   tariffSegmentationMode?: TariffSegmentationMode;
-  /** Matriz de subsidios por segmento tarifario (N1, N2, N3, Industria/Comercio) */
-  tariffSegments?: TariffSegmentSubsidies;
+  /** Secretaría de Energía: Cobertura de tarifa plena por segmento (N1/N2/N3/Industria) */
+  tariffSegments?: TariffSegmentsCoverage;
   /** Transferencias Discrecionales a Provincias índice (0% to 150%, baseline 100%) */
   provincialTransfersPct: number;
   /** Gasto Social y Jubilaciones índice (60% to 140%, baseline 100%) */
   socialAndPensionsPct: number;
-  /** Secretaría de Trabajo/ANSES: Fórmula de Movilidad Jubilatoria */
-  pensionMobilityFormula?: PensionMobilityFormula;
-  /** Secretaría de Trabajo: Ajuste del Salario Mínimo Vital y Móvil (SMVM, 80%..120%, baseline 100%) */
-  smvmIndexPct?: number;
-  /** Secretaría de Comercio/Industria: Líneas de Crédito Productivo PyME/UIA */
-  productiveCreditLineActive?: boolean;
-  /** Secretaría de Comercio: Acuerdos de Competencia y Transparencia de Precios */
-  competitionAgreementsActive?: boolean;
-  /** Sobretasa de corte en licitaciones del Tesoro sobre Pases BCRA (-4 to +8 pp) */
+  /** Sobretasa de corte de licitaciones del Tesoro sobre Pases BCRA (-4 to +8 pp) */
   auctionCutOffSpreadPp: number;
   /** Composición de licitación mensual: LECAPs tasa fija (%) */
   lecapSharePct: number;
   /** Composición de licitación mensual: BONCER indexados por IPC (%) */
   boncerSharePct: number;
-  /** Composición de licitación mensual: Bonos Dollar-Linked / Duales (%) */
+  /** Composición de licitación mensual: Bonos Dollar-Linked (%) */
   dollarLinkedSharePct: number;
-  /** Coordinación con ANSES (FGS) y Aseguradoras */
+  /** Etapa 10: Coordinación con ANSES (FGS) y Aseguradoras */
   fgsMarketSupportMode?: FgsMarketSupportMode;
   /** Aportes del Tesoro Nacional (ATN) asignados a gobernadores (0 to 600 mil millones ARS) */
   atnAllocationBnArs: number;
-  /** Convenio de obras focalizadas y desendeudamiento para gobernadores */
+  /** Convenio de obras focalizadas para gobernadores aliados/dialoguistas */
   governorWorksCompact: boolean;
-  /** Vía de implementación de reformas y leyes ('dnu' vs 'ley') */
+  /** Traspaso formal de obras y convenio de desendeudamiento provincial */
+  provincialWorksTransfer?: boolean;
+  /** Etapa 10: Vía de implementación de reformas y leyes ('dnu' vs 'ley') */
   legislativeTrack?: LegislativeTrackMode;
-  /** Secretaría de Trabajo: Homologación de Paritarias Sectoriales */
+  /** Secretaría de Comercio/Industria: Acuerdos de competencia / apertura disciplinadora */
+  competitionPolicyMode?: CompetitionPolicyMode;
+  /** Secretaría de Producción: Líneas de crédito productivo bonificado */
+  productiveCreditLineMode?: ProductiveCreditLineMode;
+  /** Secretaría de Trabajo y Previsión: Fórmula de movilidad jubilatoria (ANSES) */
+  pensionMobilityFormula?: PensionMobilityFormula;
+  /** Secretaría de Trabajo y Previsión: Actualización del Salario Mínimo Vital y Móvil (SMVM) */
+  smvmUpdateMode?: SmvmUpdateMode;
+  /** Secretaría de Producción/Trabajo: Homologación de Paritarias Sectoriales */
   wageBargainingMode?: WageBargainingHomologationMode;
 }
 
@@ -1965,7 +2039,7 @@ export interface EconomyMinisterModeState {
   totalSovereignBuybacksUsdM: number;
   /** Total acumulado de Letras Intransferibles recompradas al BCRA (USD M) */
   totalLetrasRetiredUsdM: number;
-  /** Estado avanzado de Secretarías, ARCA, Finanzas, Energía/CAMMESA, RIGI, Desregulación y Frente Federal */
+  /** Etapa 10: Estado avanzado de ARCA, Finanzas, RIGI, Desregulación, Pactos Regionales y DNU/Ley */
   advanced?: MinisterAdvancedState;
 }
 

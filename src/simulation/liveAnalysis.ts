@@ -75,9 +75,15 @@ export function buildLiveTickerHeadlines(
     const partyShort = current.minister.partyAffiliation
       ? ` · ${POLITICAL_PARTY_CATALOG[current.minister.partyAffiliation].shortName}`
       : '';
-    items.push(
-      `PALACIO DE HACIENDA · ${current.minister.name} (${current.minister.profileLabel}${partyShort}) · Sintonía ${current.sectors.economyMinistry}%`
-    );
+    if (current.playerRole === 'economy-minister') {
+      items.push(
+        `BCRA (IA) · ${current.ministerModeState?.aiBcraLastStanceLabel ?? 'Conducción Monetaria'} · Sintonía Hacienda–BCRA ${current.sectors.economyMinistry}%`
+      );
+    } else {
+      items.push(
+        `PALACIO DE HACIENDA · ${current.minister.name} (${current.minister.profileLabel}${partyShort}) · Sintonía ${current.sectors.economyMinistry}%`
+      );
+    }
   }
   if (current.treasuryDeficitTrn <= -0.05) {
     const surplusB = formatNumber(Math.abs(current.treasuryDeficitTrn), 2);
@@ -430,7 +436,10 @@ export function generateLocalMarketEvaluation(
 ): MarketEvaluation {
   const tem = tnaToTem(policy.policyRateTna);
   const realSpread = tem - current.monthlyInflation;
-  const stmt = policy.statement.trim().toLowerCase();
+  const isMinister = current.playerRole === 'economy-minister';
+  const combinedSpeech = `${policy.statement} ${policy.ministerCustomDeclaration ?? ''}`.trim();
+  const stmt = combinedSpeech.toLowerCase();
+  const tone = policy.ministerSpeechTone ?? 'tecnico-tranquilizador';
 
   const promisesHawkish =
     stmt.includes('emisión cero') ||
@@ -439,17 +448,60 @@ export function generateLocalMarketEvaluation(
     stmt.includes('positiv') ||
     stmt.includes('disciplina') ||
     stmt.includes('desinfla') ||
+    stmt.includes('superávit') ||
+    stmt.includes('superavit') ||
+    stmt.includes('déficit cero') ||
+    stmt.includes('deficit cero') ||
     stmt.includes('ancla');
 
   const emptyStatement = stmt.length < 15;
 
   let credibilityDelta = 0;
   let infMod = 0;
-  let headline = 'El mercado analiza con cautela el nuevo paquete monetario del Directorio';
-  let quote =
-    '"La plaza pondera el equilibrio entre tasas reales, brecha cambiaria y pasivos remunerados." — Research Mercado Local';
+  let headline = isMinister
+    ? 'Bonistas y cámaras evalúan el paquete fiscal y la señal de Hacienda'
+    : 'El mercado analiza con cautela el nuevo paquete monetario del Directorio';
+  let quote = isMinister
+    ? '"La plaza pondera la consistencia entre superávit primario, rollover de deuda y gobernabilidad." — Research Mercado Local'
+    : '"La plaza pondera el equilibrio entre tasas reales, brecha cambiaria y pasivos remunerados." — Research Mercado Local';
 
-  if (emptyStatement) {
+  if (isMinister) {
+    const deficit = projectedBase.treasuryDeficitTrn;
+    if (emptyStatement) {
+      credibilityDelta = deficit <= 0.1 ? 1 : -3;
+      infMod = deficit <= 0.1 ? -0.1 : 0.4;
+      headline = 'Hacienda ejecuta el mes sin conferencia oficial; foco en licitaciones y paritarias';
+      quote =
+        '"Los bonistas observan los números duros del Tesoro ante la ausencia de mensaje político." — Estrategia Soberana';
+    } else if (tone === 'tecnico-tranquilizador') {
+      if (deficit <= 0.2) {
+        credibilityDelta = 6;
+        infMod = -0.5;
+        headline = 'Bonos soberanos al alza tras discurso técnico y ancla fiscal de Hacienda';
+        quote =
+          '"El tono previsible y la meta de equilibrio fiscal descomprimen el Riesgo País y mejoran el rollover." — Chief Economist, Río de la Plata Capital';
+      } else {
+        credibilityDelta = -2;
+        infMod = 0.4;
+        headline = 'Mercado pide mayor recorte de gasto pese al tono técnico del Palacio de Hacienda';
+        quote =
+          '"El mensaje busca calmar a los bonistas, pero el déficit proyectado exige ajuste adicional." — Austral Asset';
+      }
+    } else if (tone === 'confrontativo-reformista') {
+      credibilityDelta = deficit <= 0.4 ? 4 : -4;
+      infMod = deficit <= 0.4 ? -0.3 : 0.7;
+      headline = 'Discurso reformista firme de Hacienda polariza a gremios y gobernadores';
+      quote =
+        '"Los inversores aplauden la convicción reformista, aunque sube la conflictividad gremial y parlamentaria." — Mesa Política & Mercados';
+    } else {
+      // dialoguista-federal
+      credibilityDelta = deficit <= 0.5 ? 3 : -3;
+      infMod = deficit <= 0.5 ? -0.2 : 0.5;
+      headline = 'Señal dialoguista con gobernadores y gremios mejora el clima en el Congreso';
+      quote =
+        '"El puente federal despeja trabas legislativas, pero Wall Street vigila el costo en transferencias." — Consultora Macro Sur';
+    }
+  } else if (emptyStatement) {
     credibilityDelta = -4;
     infMod = 0.6;
     headline = 'Silencio del BCRA eleva la incertidumbre en las mesas de dinero';
@@ -485,16 +537,25 @@ export function generateLocalMarketEvaluation(
     (projectedBase.remuneratedLiabilitiesTrn / Math.max(1, projectedBase.monetaryBaseTrn)) * 100
   );
 
-  const economyMsg = policy.treasuryAssistance
-    ? 'El Ministerio valora la cobertura del déficit fiscal y la menor presión sobre la caja pública.'
-    : projectedBase.treasuryDeficitTrn <= 0
-      ? 'Con superávit primario consolidado, Hacienda recompra Letras Intransferibles y acumula divisas para vencimientos.'
-      : projectedBase.activityIndex < 92
-        ? 'El Poder Ejecutivo cuestiona el enfriamiento de la actividad y reclama relajar el apretón monetario.'
-        : 'Hacienda reclama mayor coordinación financiera tras el rechazo a los adelantos transitorios.';
+  const economyMsg = isMinister
+    ? projectedBase.treasuryDeficitTrn <= 0.05
+      ? 'El Presidente del BCRA (IA) convalida el ancla fiscal y coordina mayor holgura monetaria.'
+      : 'El Presidente del BCRA (IA) advierte que el desequilibrio fiscal limita bajas en la tasa de Pases.'
+    : policy.treasuryAssistance
+      ? 'El Ministerio valora la cobertura del déficit fiscal y la menor presión sobre la caja pública.'
+      : projectedBase.treasuryDeficitTrn <= 0
+        ? 'Con superávit primario consolidado, Hacienda recompra Letras Intransferibles y acumula divisas para vencimientos.'
+        : projectedBase.activityIndex < 92
+          ? 'El Poder Ejecutivo cuestiona el enfriamiento de la actividad y reclama relajar el apretón monetario.'
+          : 'Hacienda reclama mayor coordinación financiera tras el rechazo a los adelantos transitorios.';
 
-  const banksMsg =
-    policy.reserveRequirementPct > 40
+  const banksMsg = isMinister
+    ? tone === 'tecnico-tranquilizador'
+      ? 'Bonistas y bancos valoran la previsibilidad contractual y sostienen demanda de LECAPs y BONCER.'
+      : tone === 'confrontativo-reformista'
+        ? 'Bonistas respaldan la firmeza fiscal pero monitorean la respuesta sindical y del Congreso.'
+        : 'Mesas locales siguen de cerca el impacto fiscal de los acuerdos con gobernadores.'
+    : policy.reserveRequirementPct > 40
       ? 'ADEBA advierte que encajes por encima del 40% asfixian la intermediación crediticia.'
       : 'Las entidades bancarias operan con liquidez ordenada y monitorean la renovación de Letras.';
 
@@ -505,11 +566,15 @@ export function generateLocalMarketEvaluation(
         ? `La brecha en ${formatNumber(projectedBase.fxGap, 1)}% desincentiva la liquidación en el mercado oficial.`
         : 'El sector exportador acompaña el ritmo de liquidación con competitividad cambiaria razonable.';
 
-  let advisorTip = `Los pasivos remunerados representan el ${liabilitiesRatioPct}% de la Base Monetaria; evite que la bola de intereses desborde la emisión endógena.`;
-  if (projectedBase.itcrm < 80) {
+  let advisorTip = isMinister
+    ? `Rollover observado del ${(projectedBase.ministerModeState?.lastAuctionRolloverPct ?? 100).toFixed(0)}% y Riesgo País en ${Math.round(projectedBase.capitalMarkets?.countryRiskBps ?? 1200)} pb; consolidá superávit primario para bajar el costo de deuda.`
+    : `Los pasivos remunerados representan el ${liabilitiesRatioPct}% de la Base Monetaria; evite que la bola de intereses desborde la emisión endógena.`;
+  if (!isMinister && projectedBase.itcrm < 80) {
     advisorTip = `Alerta cambiaria: el ITCRM en ${formatNumber(projectedBase.itcrm, 1)} refleja atraso real y drena reservas por turismo e importaciones.`;
-  } else if (projectedBase.sectors.banks <= 25) {
+  } else if (!isMinister && projectedBase.sectors.banks <= 25) {
     advisorTip = 'Riesgo sistémico: la relación con los bancos está en zona crítica; bajar encajes evitará tensión en depósitos.';
+  } else if (isMinister && (projectedBase.ministerModeState?.socialUnrestPct ?? 30) >= 65) {
+    advisorTip = 'Alerta social: la conflictividad gremial escala; moderar el tono o focalizar tarifa social evitará un paro general.';
   }
 
   const nextShock = LOCAL_FALLBACK_SHOCKS[projectedBase.month % LOCAL_FALLBACK_SHOCKS.length];
@@ -541,15 +606,18 @@ export function generateSilentTurnEvaluation(
   requirement: CommunicationRequirement
 ): MarketEvaluation {
   const baseLocal = generateLocalMarketEvaluation(current, policy, projectedBase);
+  const isMinister = current.playerRole === 'economy-minister';
 
   if (requirement.level === 'recommended') {
     return {
       ...baseLocal,
       credibilityDelta: -4,
       inflationExpectationModifier: 0.4,
-      marketReactionHeadline: 'Silencio oficial genera incertidumbre en la City tras las medidas',
+      marketReactionHeadline: isMinister
+        ? 'Silencio de Hacienda genera cautela en bonistas y gobernadores'
+        : 'Silencio oficial genera incertidumbre en la City tras las medidas',
       analystQuote:
-        '"Tras los movimientos del Directorio, las mesas de dinero esperaban una señal clara para recalibrar expectativas." — Research Renta Fija',
+        '"Tras los movimientos oficiales, las mesas de dinero esperaban una señal clara para recalibrar expectativas." — Research Renta Fija',
       usedLocalFallback: false,
       fastSilentTurn: true,
     };
@@ -559,10 +627,11 @@ export function generateSilentTurnEvaluation(
     ...baseLocal,
     credibilityDelta: 0,
     inflationExpectationModifier: 0,
-    marketReactionHeadline:
-      'Turno sin sobresaltos: el mercado convalida la continuidad monetaria del BCRA',
+    marketReactionHeadline: isMinister
+      ? 'Turno sin sobresaltos: el mercado convalida la hoja de ruta fiscal de Hacienda'
+      : 'Turno sin sobresaltos: el mercado convalida la continuidad monetaria del BCRA',
     analystQuote:
-      '"En un mes ordenado y sin giros bruscos, la plaza opera con calma y foco en la evolución de reservas y precios." — Mesa de Dinero Buenos Aires',
+      '"En un mes ordenado y sin giros bruscos, la plaza opera con calma y foco en la evolución fiscal, de reservas y precios." — Mesa de Dinero Buenos Aires',
     usedLocalFallback: false,
     fastSilentTurn: true,
   };

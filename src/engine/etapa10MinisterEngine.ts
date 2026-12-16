@@ -4,6 +4,7 @@ import type {
   DeregulationPackageId,
   DeregulationPackageState,
   DifferentiatedRetentions,
+  DisaggregatedTaxMatrix,
   DistortiveTaxCutLevel,
   EconomyMinisterModeState,
   EconomyMinisterPolicy,
@@ -12,30 +13,33 @@ import type {
   LegislativeTrackMode,
   MacroSnapshot,
   MinisterAdvancedState,
+  MinisterCrossImpactPreview,
   MinisterLegislativeProposalId,
   PendingLegislativeBill,
+  PolicyDecision,
   RegionalBlocId,
+  RegionalFiscalSnapshot,
   RegionalPactState,
   RigiProjectId,
   RigiProjectState,
+  SectorStakeholdersState,
+  SovereignMaturityBucket24M,
   TariffSegmentationMode,
+  TariffSegmentsCoverage,
   TreasuryFxPurchaseSource,
 } from '../simulation/types';
 import {
   BILATERAL_TRADE_AGREEMENT_CATALOG,
   createInitialEnergyInfrastructureState,
   createInitialTradePolicyState,
+  normalizeCompetitionPolicyMode,
   normalizeEnergyInfrastructureState,
+  normalizePensionMobilityFormula,
+  normalizeProductiveCreditLineMode,
+  normalizeSmvmUpdateMode,
   normalizeTradePolicyState,
   normalizeWageBargainingMode,
 } from './jurisdictionEngine';
-import {
-  createInitialCammesaState,
-  evaluateEnergyAndCammesaTurn,
-  evaluateTaxMatrixAndLaffer,
-  evaluateTradeAndLaborSecretariats,
-  normalizeCammesaState,
-} from './secretariatsEngine';
 
 function safeFinite(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -55,26 +59,26 @@ function round2(v: number): number {
 }
 
 // ============================================================================
-// 1. Catálogos de Etapa 10 (Retenciones, RIGI, Desregulación, Bloques Regionales)
+// 1. Catálogos de Secretarías y Etapa 10
 // ============================================================================
 
 export const DEFAULT_DIFFERENTIATED_RETENTIONS: DifferentiatedRetentions = {
   soyPct: 33,
   cerealsPct: 12,
-  meatDairyPct: 6,
+  meatDairyPct: 9,
   regionalEconomiesPct: 5,
   energyMiningPct: 8,
 };
 
-/** Weighted average aligned with Argentine export basket shares (Soja 42%, Cereales 23%, Carnes/Lácteos 10%, Regionales 13%, Energía/Minería 12%) */
+/** Weighted average aligned with Argentine export basket shares (Soja 40%, Cereales 22%, Carnes/Lácteos 12%, Regionales 13%, Energía/Minería 13%) */
 export function computeWeightedRetentionsPct(ret: DifferentiatedRetentions): number {
-  const meatDairy = ret.meatDairyPct ?? DEFAULT_DIFFERENTIATED_RETENTIONS.meatDairyPct ?? 6;
+  const meat = ret.meatDairyPct ?? DEFAULT_DIFFERENTIATED_RETENTIONS.meatDairyPct ?? 9;
   const weighted =
-    ret.soyPct * 0.42 +
-    ret.cerealsPct * 0.23 +
-    meatDairy * 0.1 +
+    ret.soyPct * 0.4 +
+    ret.cerealsPct * 0.22 +
+    meat * 0.12 +
     ret.regionalEconomiesPct * 0.13 +
-    ret.energyMiningPct * 0.12;
+    ret.energyMiningPct * 0.13;
   return Math.round(clamp(weighted, 0, 45));
 }
 
@@ -88,7 +92,7 @@ export function normalizeDifferentiatedRetentions(
       clamp(raw.cerealsPct ?? DEFAULT_DIFFERENTIATED_RETENTIONS.cerealsPct, 0, 30)
     ),
     meatDairyPct: Math.round(
-      clamp(raw.meatDairyPct ?? DEFAULT_DIFFERENTIATED_RETENTIONS.meatDairyPct ?? 6, 0, 15)
+      clamp(raw.meatDairyPct ?? DEFAULT_DIFFERENTIATED_RETENTIONS.meatDairyPct ?? 9, 0, 25)
     ),
     regionalEconomiesPct: Math.round(
       clamp(
@@ -100,6 +104,140 @@ export function normalizeDifferentiatedRetentions(
     energyMiningPct: Math.round(
       clamp(raw.energyMiningPct ?? DEFAULT_DIFFERENTIATED_RETENTIONS.energyMiningPct, 0, 15)
     ),
+  };
+}
+
+export const DEFAULT_DISAGGREGATED_TAX_MATRIX: DisaggregatedTaxMatrix = {
+  ivaGeneralPct: 21,
+  ivaCanastaBasicaPct: 10.5,
+  ivaRebateMode: 'none',
+  gananciasSalariosMode: 'cuarta-categoria',
+  gananciasSociedadesPct: 30,
+  chequeTaxPct: 0.6,
+  bienesPersonalesPct: 0.75,
+  combustiblesTaxPct: 100,
+  impuestoPaisPct: 17.5,
+  tasaEstadisticaPct: 3,
+  patronalesPct: 20,
+};
+
+export function createDefaultDisaggregatedTaxMatrix(): DisaggregatedTaxMatrix {
+  return { ...DEFAULT_DISAGGREGATED_TAX_MATRIX };
+}
+
+export function normalizeDisaggregatedTaxMatrix(
+  raw?: Partial<DisaggregatedTaxMatrix> | null
+): DisaggregatedTaxMatrix {
+  if (!raw) return createDefaultDisaggregatedTaxMatrix();
+  const ivaCanasta: 0 | 10.5 | 21 =
+    raw.ivaCanastaBasicaPct === 0 || raw.ivaCanastaBasicaPct === 21
+      ? raw.ivaCanastaBasicaPct
+      : 10.5;
+  const ivaRebate =
+    raw.ivaRebateMode === 'canasta-basica' || raw.ivaRebateMode === 'pyme-export'
+      ? raw.ivaRebateMode
+      : 'none';
+  const ganSalarios =
+    raw.gananciasSalariosMode === 'exento-alto' ||
+    raw.gananciasSalariosMode === 'progresivo-ampliado'
+      ? raw.gananciasSalariosMode
+      : 'cuarta-categoria';
+  const cheque =
+    raw.chequeTaxPct === 0 || raw.chequeTaxPct === 0.3 || raw.chequeTaxPct === 1.2
+      ? raw.chequeTaxPct
+      : 0.6;
+  const pais =
+    raw.impuestoPaisPct === 0 || raw.impuestoPaisPct === 7.5 ? raw.impuestoPaisPct : 17.5;
+  const estadistica =
+    raw.tasaEstadisticaPct === 0 || raw.tasaEstadisticaPct === 1.5
+      ? raw.tasaEstadisticaPct
+      : 3;
+
+  return {
+    ivaGeneralPct: round1(clamp(raw.ivaGeneralPct ?? 21, 15, 24)),
+    ivaCanastaBasicaPct: ivaCanasta,
+    ivaRebateMode: ivaRebate,
+    gananciasSalariosMode: ganSalarios,
+    gananciasSociedadesPct: Math.round(clamp(raw.gananciasSociedadesPct ?? 30, 25, 35)),
+    chequeTaxPct: cheque,
+    bienesPersonalesPct: round2(clamp(raw.bienesPersonalesPct ?? 0.75, 0.25, 1.75)),
+    combustiblesTaxPct: Math.round(clamp(raw.combustiblesTaxPct ?? 100, 0, 130)),
+    impuestoPaisPct: pais,
+    tasaEstadisticaPct: estadistica,
+    patronalesPct: Math.round(clamp(raw.patronalesPct ?? 20, 12, 26)),
+  };
+}
+
+export const DEFAULT_TARIFF_SEGMENTS: TariffSegmentsCoverage = {
+  n1Pct: 90,
+  n2Pct: 35,
+  n3Pct: 60,
+  industryPct: 80,
+};
+
+export function createDefaultTariffSegments(): TariffSegmentsCoverage {
+  return { ...DEFAULT_TARIFF_SEGMENTS };
+}
+
+export function normalizeTariffSegments(
+  raw?: Partial<TariffSegmentsCoverage> | null
+): TariffSegmentsCoverage {
+  if (!raw) return createDefaultTariffSegments();
+  return {
+    n1Pct: Math.round(clamp(raw.n1Pct ?? DEFAULT_TARIFF_SEGMENTS.n1Pct, 40, 100)),
+    n2Pct: Math.round(clamp(raw.n2Pct ?? DEFAULT_TARIFF_SEGMENTS.n2Pct, 10, 90)),
+    n3Pct: Math.round(clamp(raw.n3Pct ?? DEFAULT_TARIFF_SEGMENTS.n3Pct, 25, 95)),
+    industryPct: Math.round(clamp(raw.industryPct ?? DEFAULT_TARIFF_SEGMENTS.industryPct, 40, 100)),
+  };
+}
+
+export function createInitialSovereignMaturity24M(): SovereignMaturityBucket24M[] {
+  const buckets: SovereignMaturityBucket24M[] = [];
+  for (let m = 1; m <= 24; m += 1) {
+    // Realistic front-loaded peso curve: heavy humps M+1..M+5 tapering toward M+12..M+24
+    const frontFactor = m <= 4 ? 1.55 - m * 0.14 : m <= 10 ? 0.95 - (m - 4) * 0.07 : 0.48 - (m - 10) * 0.018;
+    const seasonalBump = m === 3 || m === 6 || m === 12 ? 0.35 : 0;
+    const total = Math.max(0.28, round2(frontFactor + seasonalBump));
+    const fixedTrn = round2(total * 0.5);
+    const cerTrn = round2(total * 0.32);
+    const fxDualTrn = Math.max(0.05, round2(total - fixedTrn - cerTrn));
+    buckets.push({ monthOffset: m, fixedTrn, cerTrn, fxDualTrn });
+  }
+  return buckets;
+}
+
+export function normalizeSovereignMaturity24M(
+  raw?: SovereignMaturityBucket24M[] | null
+): SovereignMaturityBucket24M[] {
+  const def = createInitialSovereignMaturity24M();
+  if (!Array.isArray(raw) || raw.length === 0) return def;
+  const byMonth = new Map<number, SovereignMaturityBucket24M>();
+  for (const item of raw) {
+    if (item && typeof item.monthOffset === 'number' && item.monthOffset >= 1 && item.monthOffset <= 24) {
+      byMonth.set(Math.round(item.monthOffset), {
+        monthOffset: Math.round(item.monthOffset),
+        fixedTrn: round2(Math.max(0, safeFinite(item.fixedTrn, 0.3))),
+        cerTrn: round2(Math.max(0, safeFinite(item.cerTrn, 0.2))),
+        fxDualTrn: round2(Math.max(0, safeFinite(item.fxDualTrn, 0.1))),
+      });
+    }
+  }
+  return def.map((d) => byMonth.get(d.monthOffset) ?? d);
+}
+
+export function createInitialSectorStakeholders(): SectorStakeholdersState {
+  return { uiaPct: 54, mesaEnlacePct: 52, cgtPct: 56 };
+}
+
+export function normalizeSectorStakeholders(
+  raw?: Partial<SectorStakeholdersState> | null
+): SectorStakeholdersState {
+  const def = createInitialSectorStakeholders();
+  if (!raw) return def;
+  return {
+    uiaPct: Math.round(clamp(raw.uiaPct ?? def.uiaPct, 0, 100)),
+    mesaEnlacePct: Math.round(clamp(raw.mesaEnlacePct ?? def.mesaEnlacePct, 0, 100)),
+    cgtPct: Math.round(clamp(raw.cgtPct ?? def.cgtPct, 0, 100)),
   };
 }
 
@@ -289,13 +427,13 @@ export const REGIONAL_BLOC_CATALOG: Record<RegionalBlocId, RegionalBlocSpec> = {
   },
   cuyo: {
     id: 'cuyo',
-    name: 'Pacto Bloque Cuyo',
+    name: 'Pacto Región Cuyo',
     provincesLabel: 'Mza / SJ / SL',
     congressVotesBonusPct: 5,
-    monthlyFiscalCostTrn: 0.19,
-    activityBonusPts: 0.28,
+    monthlyFiscalCostTrn: 0.16,
+    activityBonusPts: 0.25,
     reservesBonusUsdM: 45,
-    description: '+5% votos en Congreso, impulso minero/vitivinícola y desendeudamiento provincial ($0,19 B/m).',
+    description: '+5% votos en Congreso, impulso minero-vitivinícola y cero cuasi-monedas ($0,16 B/m).',
   },
   amba: {
     id: 'amba',
@@ -362,12 +500,15 @@ export function createInitialMinisterAdvancedState(): MinisterAdvancedState {
     moratoriaTotalCount: 0,
     moratoriaCooldownTurns: 0,
     moratoriaStructuralDragTrn: 0,
-    blanqueoTotalCount: 0,
+    informalityPct: 38.5,
+    lafferErosionTrn: 0,
+    effectiveTaxPressureIdx: 100,
+    blanqueoExecutedCount: 0,
     blanqueoCooldownTurns: 0,
-    informalityPct: 36,
-    lafferRevenueLossTrn: 0,
+    customsAuditActive: false,
     dualBondSwapBufferTurns: 0,
     dualBondExposurePct: 0,
+    sovereignMaturity24M: createInitialSovereignMaturity24M(),
     nyLawBondsIssuedUsdM: 0,
     nyLawBondCooldownTurns: 0,
     rigiProjects: RIGI_PROJECT_LIST.map((p) => ({
@@ -399,8 +540,11 @@ export function createInitialMinisterAdvancedState(): MinisterAdvancedState {
       rateCutBonusTna: 8,
     },
     energyInfrastructure: createInitialEnergyInfrastructureState(),
-    cammesa: createInitialCammesaState(),
+    cammesaFloatingDebtTrn: 0.35,
+    vacaMuertaConfidencePct: 68,
+    seasonalBlackoutRiskPct: 14,
     tradePolicy: createInitialTradePolicyState(),
+    sectorStakeholders: createInitialSectorStakeholders(),
     lastAdvancedNotice: null,
   };
 }
@@ -515,12 +659,17 @@ export function normalizeMinisterAdvancedState(
     moratoriaStructuralDragTrn: round2(
       clamp(safeFinite(raw.moratoriaStructuralDragTrn, 0), 0, 0.9)
     ),
-    blanqueoTotalCount: Math.max(0, Math.round(safeFinite(raw.blanqueoTotalCount, 0))),
+    informalityPct: round1(clamp(safeFinite(raw.informalityPct, 38.5), 18, 62)),
+    lafferErosionTrn: round2(clamp(safeFinite(raw.lafferErosionTrn, 0), 0, 1.8)),
+    effectiveTaxPressureIdx: Math.round(
+      clamp(safeFinite(raw.effectiveTaxPressureIdx, 100), 65, 145)
+    ),
+    blanqueoExecutedCount: Math.max(0, Math.round(safeFinite(raw.blanqueoExecutedCount, 0))),
     blanqueoCooldownTurns: Math.max(0, Math.round(safeFinite(raw.blanqueoCooldownTurns, 0))),
-    informalityPct: round1(clamp(safeFinite(raw.informalityPct, 36), 22, 62)),
-    lafferRevenueLossTrn: round2(clamp(safeFinite(raw.lafferRevenueLossTrn, 0), 0, 2.2)),
+    customsAuditActive: Boolean(raw.customsAuditActive),
     dualBondSwapBufferTurns: Math.max(0, Math.round(safeFinite(raw.dualBondSwapBufferTurns, 0))),
     dualBondExposurePct: Math.round(clamp(safeFinite(raw.dualBondExposurePct, 0), 0, 75)),
+    sovereignMaturity24M: normalizeSovereignMaturity24M(raw.sovereignMaturity24M),
     nyLawBondsIssuedUsdM: Math.max(0, Math.round(safeFinite(raw.nyLawBondsIssuedUsdM, 0))),
     nyLawBondCooldownTurns: Math.max(0, Math.round(safeFinite(raw.nyLawBondCooldownTurns, 0))),
     rigiProjects,
@@ -532,8 +681,11 @@ export function normalizeMinisterAdvancedState(
     budgetReconductionActive: Boolean(raw.budgetReconductionActive),
     jointBcraPact,
     energyInfrastructure: normalizeEnergyInfrastructureState(raw.energyInfrastructure),
-    cammesa: normalizeCammesaState(raw.cammesa),
+    cammesaFloatingDebtTrn: round2(clamp(safeFinite(raw.cammesaFloatingDebtTrn, 0.35), 0, 3.8)),
+    vacaMuertaConfidencePct: Math.round(clamp(safeFinite(raw.vacaMuertaConfidencePct, 68), 10, 100)),
+    seasonalBlackoutRiskPct: Math.round(clamp(safeFinite(raw.seasonalBlackoutRiskPct, 14), 2, 95)),
     tradePolicy: normalizeTradePolicyState(raw.tradePolicy),
+    sectorStakeholders: normalizeSectorStakeholders(raw.sectorStakeholders),
     lastAdvancedNotice: raw.lastAdvancedNotice ?? null,
   };
 }
@@ -552,7 +704,7 @@ export function normalizeTariffSegmentationMode(v: unknown): TariffSegmentationM
   if (
     v === 'quita-generalizada-acelerada' ||
     v === 'topes-consumo-subsidiado' ||
-    v === 'actualizacion-automatica-ipc'
+    v === 'actualizacion-ipc'
   ) {
     return v;
   }
@@ -696,100 +848,64 @@ export function launchTaxMoratoria(current: MacroSnapshot): Etapa10ActionOutcome
 }
 
 /** 1C. Régimen de Regularización de Activos (Blanqueo ARCA) */
-export function launchTaxAmnestyBlanqueo(current: MacroSnapshot): Etapa10ActionOutcome {
+export function launchAssetRegularizationBlanqueo(current: MacroSnapshot): Etapa10ActionOutcome {
   const adv = normalizeMinisterAdvancedState(current.ministerModeState?.advanced);
   const cooldown = adv.blanqueoCooldownTurns ?? 0;
   if (cooldown > 0) {
-    const notice = `El Régimen de Regularización (Blanqueo ARCA) tiene ventana cerrada por ${cooldown} turnos.`;
+    const notice = `Régimen de Regularización (Blanqueo) en ventana de espera (${cooldown} turnos para evitar riesgo moral).`;
     return { executed: false, notice, updatedSnapshot: withUpdatedAdvanced(current, {}, notice) };
   }
 
-  const nextCount = (adv.blanqueoTotalCount ?? 0) + 1;
-  const diminishing = 1 / (1 + (nextCount - 1) * 0.55);
-  const usdInflowM = Math.round(1100 * diminishing);
-  const cashBoostTrn = round2(0.75 * diminishing);
+  const nextCount = (adv.blanqueoExecutedCount ?? 0) + 1;
+  const credFactor = 0.75 + (current.credibility / 100) * 0.65;
+  const repeatPenalty = Math.max(0.35, 1 - (nextCount - 1) * 0.35);
+  const fxInflowUsdM = Math.round(950 * credFactor * repeatPenalty);
+  const fiscalFeeTrn = round2(0.42 * credFactor * repeatPenalty);
+  const nextInformality = round1(Math.max(18, (adv.informalityPct ?? 38.5) - 2.4 * repeatPenalty));
   const credDelta = nextCount > 1 ? -3 : 2;
-  const prevRisk = current.capitalMarkets?.countryRiskBps ?? 1200;
 
-  const notice = `¡Blanqueo de Capitales ARCA #${nextCount} exitoso! Ingresaron +USD ${usdInflowM}M al sistema financiero y +$${cashBoostTrn.toFixed(2)} B de impuesto especial en la Caja del Tesoro (-35 pb Riesgo País).`;
+  const notice = `Blanqueo ARCA #${nextCount} ejecutado: ingresaron +USD ${fxInflowUsdM}M al sistema, +$${fiscalFeeTrn.toFixed(2)} B de impuesto especial y la economía informal cayó a ${nextInformality.toFixed(1)}%.`;
+
   return {
     executed: true,
     notice,
     updatedSnapshot: withUpdatedAdvanced(
       current,
       {
-        blanqueoTotalCount: nextCount,
+        blanqueoExecutedCount: nextCount,
         blanqueoCooldownTurns: 12,
-        informalityPct: round1(Math.max(22, (adv.informalityPct ?? 36) - 2.2)),
+        informalityPct: nextInformality,
       },
       notice,
       {
-        treasuryAccountBalanceTrn: round2(
-          safeFinite(current.treasuryAccountBalanceTrn, 0.8) + cashBoostTrn
-        ),
-        netReservesUsdM: current.netReservesUsdM + Math.round(usdInflowM * 0.45),
+        netReservesUsdM: current.netReservesUsdM + Math.round(fxInflowUsdM * 0.45),
         grossReservesUsdM:
-          (current.grossReservesUsdM ?? current.netReservesUsdM + 9500) + usdInflowM,
+          (current.grossReservesUsdM ?? current.netReservesUsdM + 9500) +
+          Math.round(fxInflowUsdM * 0.45),
+        treasuryAccountBalanceTrn: round2(
+          safeFinite(current.treasuryAccountBalanceTrn, 0.8) + fiscalFeeTrn
+        ),
         credibility: clamp(current.credibility + credDelta, 0, 100),
-        capitalMarkets: current.capitalMarkets
-          ? {
-              ...current.capitalMarkets,
-              countryRiskBps: Math.max(220, prevRisk - 35),
-            }
-          : current.capitalMarkets,
       }
     ),
   };
 }
 
-/** 3D. Cancelación / Regularización de Deuda Flotante CAMMESA con Generadoras */
-export function settleCammesaFloatingDebt(current: MacroSnapshot): Etapa10ActionOutcome {
+/** 1D. Auditoría Aduanera ARCA (Control de Sub/Sobrefacturación y Contrabando) */
+export function toggleCustomsAudit(current: MacroSnapshot): Etapa10ActionOutcome {
   const adv = normalizeMinisterAdvancedState(current.ministerModeState?.advanced);
-  const cammesa = normalizeCammesaState(adv.cammesa);
-  if (cammesa.floatingDebtUsdM <= 150) {
-    const notice = 'La cuenta corriente con generadoras (CAMMESA) está regularizada y al día.';
-    return { executed: false, notice, updatedSnapshot: withUpdatedAdvanced(current, {}, notice) };
-  }
-
-  const treasuryCash = safeFinite(current.treasuryAccountBalanceTrn, 0);
-  if (treasuryCash < 0.45) {
-    const notice =
-      'Se requieren al menos $0,45 B en la Cuenta del Tesoro para regularizar deuda flotante de CAMMESA.';
-    return { executed: false, notice, updatedSnapshot: withUpdatedAdvanced(current, {}, notice) };
-  }
-
-  const paidCashTrn = round2(Math.min(treasuryCash, 0.65));
-  const debtCutUsdM = Math.min(cammesa.floatingDebtUsdM, Math.round(paidCashTrn * 1850));
-  const nextDebt = Math.max(0, cammesa.floatingDebtUsdM - debtCutUsdM);
-  const nextRisk = Math.max(6, cammesa.seasonalOutageRiskPct - 24);
-  const prevCountryRisk = current.capitalMarkets?.countryRiskBps ?? 1200;
-
-  const notice = `Regularización CAMMESA ejecutada: el Tesoro giró $${paidCashTrn.toFixed(2)} B y canceló USD ${debtCutUsdM}M de deuda flotante (saldo restante: USD ${nextDebt}M, riesgo de cortes baja a ${nextRisk}%).`;
+  const nextActive = !adv.customsAuditActive;
+  const notice = nextActive
+    ? 'Auditoría Aduanera ARCA activada: fiscaliza sub/sobrefacturación (+USD 110M/mes, +$0,14 B/m arancelario y -0,6% informalidad; leve fricción en despachos).'
+    : 'Auditoría Aduanera ARCA desactivada: se agilizan despachos aduaneros de importación.';
 
   return {
     executed: true,
     notice,
     updatedSnapshot: withUpdatedAdvanced(
       current,
-      {
-        cammesa: {
-          floatingDebtUsdM: nextDebt,
-          seasonalOutageRiskPct: nextRisk,
-          arrearsStreak: 0,
-          lastCammesaNotice: notice,
-        },
-      },
-      notice,
-      {
-        treasuryAccountBalanceTrn: Math.max(0, round2(treasuryCash - paidCashTrn)),
-        credibility: Math.min(100, current.credibility + 2),
-        capitalMarkets: current.capitalMarkets
-          ? {
-              ...current.capitalMarkets,
-              countryRiskBps: Math.max(220, prevCountryRisk - 25),
-            }
-          : current.capitalMarkets,
-      }
+      { customsAuditActive: nextActive },
+      notice
     ),
   };
 }
@@ -809,7 +925,34 @@ export function executeDualBondVoluntarySwap(current: MacroSnapshot): Etapa10Act
 
   const nextExposure = Math.min(75, adv.dualBondExposurePct + 18);
   const prevRisk = current.capitalMarkets?.countryRiskBps ?? 1200;
-  const notice = `Canje Voluntario a Bonos Duales exitoso: despeja vencimientos (+12 pp de rollover por 3 turnos y -35 pb Riesgo País), elevando la exposición indexada dual a ${nextExposure}%.`;
+
+  // Reshape 24M curve: shift 40% of M+1..M+4 peso maturities into M+10..M+18 FX/Dual buckets
+  const prevCurve = normalizeSovereignMaturity24M(adv.sovereignMaturity24M);
+  let shiftedPool = 0;
+  const nextCurve = prevCurve.map((b) => {
+    if (b.monthOffset <= 4) {
+      const cutFixed = round2(b.fixedTrn * 0.4);
+      const cutCer = round2(b.cerTrn * 0.3);
+      shiftedPool += cutFixed + cutCer;
+      return {
+        ...b,
+        fixedTrn: round2(b.fixedTrn - cutFixed),
+        cerTrn: round2(b.cerTrn - cutCer),
+      };
+    }
+    return { ...b };
+  });
+  const perLaterMonth = round2(shiftedPool / 8);
+  for (let i = 9; i <= 16; i += 1) {
+    if (nextCurve[i]) {
+      nextCurve[i] = {
+        ...nextCurve[i],
+        fxDualTrn: round2(nextCurve[i].fxDualTrn + perLaterMonth),
+      };
+    }
+  }
+
+  const notice = `Canje Voluntario a Bonos Duales exitoso: despeja vencimientos de corto plazo (+12 pp de rollover por 3 turnos y -35 pb Riesgo País), elevando la exposición indexada dual a ${nextExposure}%.`;
 
   return {
     executed: true,
@@ -819,6 +962,7 @@ export function executeDualBondVoluntarySwap(current: MacroSnapshot): Etapa10Act
       {
         dualBondSwapBufferTurns: 3,
         dualBondExposurePct: nextExposure,
+        sovereignMaturity24M: nextCurve,
       },
       notice,
       {
@@ -826,6 +970,70 @@ export function executeDualBondVoluntarySwap(current: MacroSnapshot): Etapa10Act
           ? {
               ...current.capitalMarkets,
               countryRiskBps: Math.max(250, prevRisk - 35),
+            }
+          : current.capitalMarkets,
+      }
+    ),
+  };
+}
+
+/** 2B. Canje Voluntario de Extensión de Curva 24M (despeja M+1..M+6 sin indexación dual) */
+export function executeVoluntaryCurveExtensionSwap(current: MacroSnapshot): Etapa10ActionOutcome {
+  const adv = normalizeMinisterAdvancedState(current.ministerModeState?.advanced);
+  const prevCurve = normalizeSovereignMaturity24M(adv.sovereignMaturity24M);
+  const frontTotal = prevCurve
+    .slice(0, 6)
+    .reduce((acc, b) => acc + b.fixedTrn + b.cerTrn + b.fxDualTrn, 0);
+  if (frontTotal < 3.2) {
+    const notice =
+      'La curva de corto plazo (M+1..M+6) ya se encuentra suficientemente despejada.';
+    return { executed: false, notice, updatedSnapshot: withUpdatedAdvanced(current, {}, notice) };
+  }
+
+  let poolFixed = 0;
+  let poolCer = 0;
+  const nextCurve = prevCurve.map((b) => {
+    if (b.monthOffset <= 6) {
+      const fCut = round2(b.fixedTrn * 0.28);
+      const cCut = round2(b.cerTrn * 0.28);
+      poolFixed += fCut;
+      poolCer += cCut;
+      return {
+        ...b,
+        fixedTrn: round2(b.fixedTrn - fCut),
+        cerTrn: round2(b.cerTrn - cCut),
+      };
+    }
+    return { ...b };
+  });
+  const addFixed = round2(poolFixed / 10);
+  const addCer = round2(poolCer / 10);
+  for (let i = 11; i <= 20; i += 1) {
+    if (nextCurve[i]) {
+      nextCurve[i] = {
+        ...nextCurve[i],
+        fixedTrn: round2(nextCurve[i].fixedTrn + addFixed),
+        cerTrn: round2(nextCurve[i].cerTrn + addCer),
+      };
+    }
+  }
+
+  const prevRisk = current.capitalMarkets?.countryRiskBps ?? 1200;
+  const notice = `Canje Voluntario de Extensión de Plazos: despejó $${round2(poolFixed + poolCer).toFixed(2)} B de M+1..M+6 hacia M+12..M+21 (-30 pb Riesgo País).`;
+
+  return {
+    executed: true,
+    notice,
+    updatedSnapshot: withUpdatedAdvanced(
+      current,
+      { sovereignMaturity24M: nextCurve },
+      notice,
+      {
+        credibility: Math.min(100, current.credibility + 2),
+        capitalMarkets: current.capitalMarkets
+          ? {
+              ...current.capitalMarkets,
+              countryRiskBps: Math.max(220, prevRisk - 30),
             }
           : current.capitalMarkets,
       }
@@ -850,6 +1058,17 @@ export function issueNyLawInternationalBond(current: MacroSnapshot): Etapa10Acti
   const issueUsdM = 1500;
   const reservesBoostUsdM = 450;
   const nextTreasuryFx = safeFinite(current.treasuryFxBufferUsdM, 0) + issueUsdM;
+  // Also shifts immediate FX maturity pressure outward into M+18..M+24
+  const prevCurve = normalizeSovereignMaturity24M(adv.sovereignMaturity24M);
+  const nextCurve = prevCurve.map((b) => {
+    if (b.monthOffset <= 6) {
+      return { ...b, fxDualTrn: round2(b.fxDualTrn * 0.72) };
+    }
+    if (b.monthOffset >= 18) {
+      return { ...b, fxDualTrn: round2(b.fxDualTrn + 0.14) };
+    }
+    return b;
+  });
   const notice = `¡Retorno a Wall Street! Colocación soberana Ley NY por USD ${issueUsdM}M (Riesgo País ${Math.round(countryRiskBps)} pb): refuerza Caja USD Tesoro (+USD 1.500M) para rollear capital sin consumir superávit.`;
 
   return {
@@ -860,6 +1079,7 @@ export function issueNyLawInternationalBond(current: MacroSnapshot): Etapa10Acti
       {
         nyLawBondsIssuedUsdM: adv.nyLawBondsIssuedUsdM + issueUsdM,
         nyLawBondCooldownTurns: 6,
+        sovereignMaturity24M: nextCurve,
       },
       notice,
       {
@@ -1153,7 +1373,7 @@ export function signRegionalFiscalPact(
           active: false,
           stockPctBase: 0,
           issuingProvinces: [],
-          lastNotice: `Pactos Fiscales Regionales (${activeCount}/4 bloques) desactivaron las cuasi-monedas provinciales.`,
+          lastNotice: `Pactos Fiscales Regionales (${activeCount}/5 bloques) desactivaron las cuasi-monedas provinciales.`,
         }
       : current.provincialQuasiCurrency;
 
@@ -1539,8 +1759,523 @@ export function signBilateralTradeAgreement(
   };
 }
 
+/** 5E. Secretaría de Energía: Regularizar Deuda Flotante CAMMESA / Plan Gas */
+export function settleCammesaFloatingDebt(
+  current: MacroSnapshot,
+  method: 'cash' | 'bond' = 'cash'
+): Etapa10ActionOutcome {
+  const adv = normalizeMinisterAdvancedState(current.ministerModeState?.advanced);
+  const debtTrn = adv.cammesaFloatingDebtTrn ?? 0.35;
+  if (debtTrn < 0.12) {
+    const notice = 'La cuenta corriente con generadoras (CAMMESA / Plan Gas) se encuentra al día.';
+    return { executed: false, notice, updatedSnapshot: withUpdatedAdvanced(current, {}, notice) };
+  }
+
+  const cashTrn = safeFinite(current.treasuryAccountBalanceTrn, 0.8);
+  const prevRisk = current.capitalMarkets?.countryRiskBps ?? 1200;
+
+  if (method === 'cash') {
+    const settleAmount = round2(Math.min(debtTrn, Math.max(0.25, cashTrn * 0.65)));
+    if (cashTrn < 0.25) {
+      const notice =
+        'Sin saldo líquido en la Cuenta del Tesoro ($0,25 B mín.) para cancelar deuda CAMMESA en efectivo; podés regularizar con Bono Soberano.';
+      return { executed: false, notice, updatedSnapshot: withUpdatedAdvanced(current, {}, notice) };
+    }
+    const nextDebt = Math.max(0, round2(debtTrn - settleAmount));
+    const nextConf = Math.min(100, (adv.vacaMuertaConfidencePct ?? 68) + 12);
+    const nextBlackout = Math.max(4, (adv.seasonalBlackoutRiskPct ?? 14) - 8);
+    const notice = `Regularización CAMMESA en efectivo (-$${settleAmount.toFixed(2)} B caja Tesoro): deuda flotante baja a $${nextDebt.toFixed(2)} B y confianza Vaca Muerta sube a ${nextConf}%.`;
+    return {
+      executed: true,
+      notice,
+      updatedSnapshot: withUpdatedAdvanced(
+        current,
+        {
+          cammesaFloatingDebtTrn: nextDebt,
+          vacaMuertaConfidencePct: nextConf,
+          seasonalBlackoutRiskPct: nextBlackout,
+        },
+        notice,
+        {
+          treasuryAccountBalanceTrn: Math.max(0, round2(cashTrn - settleAmount)),
+          credibility: Math.min(100, current.credibility + 2),
+        }
+      ),
+    };
+  }
+
+  // method === 'bond': bono soberano AE38/GD38 con leve quita -> limpia deuda pero sube curva M+14..M+22 y leve costo en RP
+  const prevCurve = normalizeSovereignMaturity24M(adv.sovereignMaturity24M);
+  const addPerBucket = round2(debtTrn / 8);
+  const nextCurve = prevCurve.map((b) =>
+    b.monthOffset >= 15 && b.monthOffset <= 22
+      ? { ...b, fxDualTrn: round2(b.fxDualTrn + addPerBucket) }
+      : b
+  );
+  const nextConf = Math.min(100, (adv.vacaMuertaConfidencePct ?? 68) + 6);
+  const nextBlackout = Math.max(5, (adv.seasonalBlackoutRiskPct ?? 14) - 5);
+  const notice = `Canje CAMMESA con Bonos Soberanos: se canceló la deuda flotante ($${debtTrn.toFixed(2)} B) extendiendo pagos a 2027 (+15 pb RP, reactiva inversión energética).`;
+
+  return {
+    executed: true,
+    notice,
+    updatedSnapshot: withUpdatedAdvanced(
+      current,
+      {
+        cammesaFloatingDebtTrn: 0,
+        vacaMuertaConfidencePct: nextConf,
+        seasonalBlackoutRiskPct: nextBlackout,
+        sovereignMaturity24M: nextCurve,
+      },
+      notice,
+      {
+        capitalMarkets: current.capitalMarkets
+          ? {
+              ...current.capitalMarkets,
+              countryRiskBps: Math.min(3500, prevRisk + 15),
+            }
+          : current.capitalMarkets,
+      }
+    ),
+  };
+}
+
 // ============================================================================
-// 4. Evaluador por Turno de Etapa 10 (Integrado en evaluateEconomyMinisterTurn)
+// 4. Motor Tributario Desagregado, Curva de Laffer y Tablero Regional
+// ============================================================================
+
+export interface TaxMatrixEffects {
+  effectivePressureIdx: number;
+  grossRevenueDeltaTrn: number;
+  lafferErosionTrn: number;
+  netTaxDeltaTrn: number;
+  informalityDeltaPct: number;
+  cpiDeltaPp: number;
+  activityDeltaPts: number;
+  reservesDeltaUsdM: number;
+  socialUnrestDeltaPct: number;
+  realWageDeltaPts: number;
+}
+
+export function computeTaxMatrixEffects(
+  current: MacroSnapshot,
+  mp: EconomyMinisterPolicy,
+  prevInformalityPct: number
+): TaxMatrixEffects {
+  const tm = normalizeDisaggregatedTaxMatrix(mp.taxMatrix);
+  const def = DEFAULT_DISAGGREGATED_TAX_MATRIX;
+
+  // 1. IVA
+  const ivaGenDiff = tm.ivaGeneralPct - def.ivaGeneralPct; // -6..+3
+  const ivaGenRev = ivaGenDiff * 0.085;
+  const ivaGenCpi = ivaGenDiff * 0.09;
+  const ivaGenAct = -ivaGenDiff * 0.11;
+
+  let ivaCanRev = 0;
+  let ivaCanCpi = 0;
+  let ivaCanAct = 0;
+  let ivaCanUnrest = 0;
+  if (tm.ivaCanastaBasicaPct === 0) {
+    ivaCanRev = -0.11;
+    ivaCanCpi = -0.35;
+    ivaCanAct = 0.35;
+    ivaCanUnrest = -2;
+  } else if (tm.ivaCanastaBasicaPct === 21) {
+    ivaCanRev = 0.14;
+    ivaCanCpi = 0.42;
+    ivaCanAct = -0.3;
+    ivaCanUnrest = 3;
+  }
+
+  let rebateRev = 0;
+  let rebateAct = 0;
+  let rebateUsd = 0;
+  let rebateUnrest = 0;
+  let rebateInfDelta = 0;
+  if (tm.ivaRebateMode === 'canasta-basica') {
+    rebateRev = -0.09;
+    rebateAct = 0.3;
+    rebateUnrest = -2;
+    rebateInfDelta = -0.7;
+  } else if (tm.ivaRebateMode === 'pyme-export') {
+    rebateRev = -0.07;
+    rebateAct = 0.35;
+    rebateUsd = 55;
+    rebateInfDelta = -0.5;
+  }
+
+  // 2. Ganancias (Salarios + Sociedades)
+  let ganSalRev = 0;
+  let ganSalAct = 0;
+  let ganSalWage = 0;
+  let ganSalUnrest = 0;
+  if (tm.gananciasSalariosMode === 'exento-alto') {
+    ganSalRev = -0.11;
+    ganSalAct = 0.35;
+    ganSalWage = 0.8;
+    ganSalUnrest = -2;
+  } else if (tm.gananciasSalariosMode === 'progresivo-ampliado') {
+    ganSalRev = 0.14;
+    ganSalAct = -0.28;
+    ganSalWage = -0.6;
+    ganSalUnrest = 2;
+  }
+  const ganSocDiff = tm.gananciasSociedadesPct - def.gananciasSociedadesPct; // -5..+5
+  const ganSocRev = ganSocDiff * 0.055;
+  const ganSocAct = -ganSocDiff * 0.09;
+
+  // 3. Cheque (only incremental when Executive shortcut payrollChequeCutLevel === 0)
+  const payrollCutLevel = normalizeDistortiveTaxCutLevel(mp.payrollChequeCutLevel);
+  const chequeDiff = payrollCutLevel === 0 ? tm.chequeTaxPct - def.chequeTaxPct : 0;
+  const chequeRev = chequeDiff * 0.3;
+  const chequeAct = -chequeDiff * 0.9;
+  const chequeInfDelta = chequeDiff * 2.2;
+
+  // 4. Bienes Personales
+  const bpDiff = tm.bienesPersonalesPct - def.bienesPersonalesPct;
+  const bpRev = bpDiff * 0.08;
+  const bpAct = -bpDiff * 0.12;
+  const bpUsd = Math.round(-bpDiff * 35);
+
+  // 5. Combustibles (ICL / IDC)
+  const combDiff = tm.combustiblesTaxPct - def.combustiblesTaxPct; // -100..+30
+  const combRev = combDiff * 0.0038;
+  const combCpi = combDiff * 0.0085;
+  const combAct = -combDiff * 0.0045;
+
+  // 7b & 7c. Impuesto PAIS (when Executive shortcut paisTaxCutLevel === 0) + Tasa Estadística
+  const paisCutLevel = normalizeDistortiveTaxCutLevel(mp.paisTaxCutLevel);
+  const paisDiff = paisCutLevel === 0 ? tm.impuestoPaisPct - def.impuestoPaisPct : 0;
+  const paisRev = paisDiff * 0.022;
+  const paisCpi = paisDiff * 0.04;
+  const paisAct = -paisDiff * 0.035;
+
+  const estDiff = tm.tasaEstadisticaPct - def.tasaEstadisticaPct; // -3..0
+  const estRev = estDiff * 0.035;
+  const estCpi = estDiff * 0.06;
+  const estAct = -estDiff * 0.08;
+
+  // 8. Aportes y Contribuciones Patronales
+  const patDiff = payrollCutLevel === 0 ? tm.patronalesPct - def.patronalesPct : 0;
+  const patRev = patDiff * 0.042;
+  const patAct = -patDiff * 0.14;
+  const patWage = -patDiff * 0.11;
+  const patInfDelta = patDiff * 0.18;
+
+  const grossRevenueDeltaTrn = round2(
+    ivaGenRev +
+      ivaCanRev +
+      rebateRev +
+      ganSalRev +
+      ganSocRev +
+      chequeRev +
+      bpRev +
+      combRev +
+      paisRev +
+      estRev +
+      patRev
+  );
+
+  // Effective Tax Pressure Index (baseline 100)
+  const effectivePressureIdx = Math.round(
+    clamp(
+      mp.domesticTaxPressurePct +
+        ivaGenDiff * 1.4 +
+        (tm.ivaCanastaBasicaPct === 21 ? 2.5 : tm.ivaCanastaBasicaPct === 0 ? -2.5 : 0) +
+        ganSocDiff * 0.9 +
+        (tm.gananciasSalariosMode === 'progresivo-ampliado'
+          ? 2.5
+          : tm.gananciasSalariosMode === 'exento-alto'
+            ? -2
+            : 0) +
+        chequeDiff * 8 +
+        patDiff * 1.1 +
+        combDiff * 0.04 +
+        (mp.agroRetentionsPct - 25) * 0.25,
+      65,
+      145
+    )
+  );
+
+  // Laffer Curve & Informality: above 106 pressure without high activity, evasion accelerates and eats collection
+  const activitySlack = Math.max(0, 99 - current.activityIndex) * 0.25;
+  const excessPressure = Math.max(0, effectivePressureIdx - 106 + activitySlack);
+  const lafferErosionTrn =
+    effectivePressureIdx > 106
+      ? round2(clamp(Math.pow(excessPressure, 1.28) * 0.022, 0, 1.65))
+      : 0;
+
+  // Formalization dividend when informality drops below initial 38.5%
+  const formalizationBonusTrn =
+    prevInformalityPct < 37
+      ? round2((37 - prevInformalityPct) * 0.028)
+      : prevInformalityPct > 42
+        ? -round2((prevInformalityPct - 42) * 0.025)
+        : 0;
+
+  const rawInfDelta =
+    (effectivePressureIdx > 106 ? (effectivePressureIdx - 106) * 0.09 : 0) +
+    (effectivePressureIdx < 96 ? -(96 - effectivePressureIdx) * 0.07 : 0) +
+    chequeInfDelta +
+    patInfDelta +
+    rebateInfDelta;
+
+  return {
+    effectivePressureIdx,
+    grossRevenueDeltaTrn,
+    lafferErosionTrn,
+    netTaxDeltaTrn: round2(grossRevenueDeltaTrn - lafferErosionTrn + formalizationBonusTrn),
+    informalityDeltaPct: round1(clamp(rawInfDelta, -2.5, 2.8)),
+    cpiDeltaPp: round2(ivaGenCpi + ivaCanCpi + combCpi + paisCpi + estCpi),
+    activityDeltaPts: round2(
+      ivaGenAct + ivaCanAct + rebateAct + ganSalAct + ganSocAct + chequeAct + bpAct + combAct + paisAct + estAct + patAct
+    ),
+    reservesDeltaUsdM: Math.round(rebateUsd + bpUsd),
+    socialUnrestDeltaPct: Math.round(ivaCanUnrest + rebateUnrest + ganSalUnrest),
+    realWageDeltaPts: round1(ganSalWage + patWage),
+  };
+}
+
+export interface AuctionLiveMetrics {
+  cutOffTnaPct: number;
+  cutOffTemPct: number;
+  expectedRolloverPct: number;
+  futureFinancialCostPctGdp: number;
+}
+
+export function computeAuctionLiveMetrics(
+  current: MacroSnapshot,
+  mp: EconomyMinisterPolicy,
+  projectedNext?: MacroSnapshot
+): AuctionLiveMetrics {
+  const baseTna = current.policyRateTna;
+  const cutOffTnaPct = round1(clamp(baseTna + mp.auctionCutOffSpreadPp * 1.45, 18, 220));
+  const cutOffTemPct = round2(((1 + cutOffTnaPct / 100) ** (1 / 12) - 1) * 100);
+  const expectedRolloverPct = round1(
+    projectedNext?.ministerModeState?.lastAuctionRolloverPct ??
+      current.ministerModeState?.lastAuctionRolloverPct ??
+      100
+  );
+  const interestTrn = safeFinite(
+    projectedNext?.treasuryInterestCostTrn ?? current.treasuryInterestCostTrn,
+    0.45
+  );
+  const inflationRiskCost =
+    (mp.boncerSharePct / 100) * Math.max(0, current.monthlyInflation - 3.5) * 0.04 +
+    (mp.dollarLinkedSharePct / 100) * Math.max(0, current.fxGap - 20) * 0.012;
+  const monthlyNominalGdpTrn = Math.max(45, 58 * (current.activityIndex / 95));
+  const futureFinancialCostPctGdp = round2(
+    ((interestTrn + Math.max(0, mp.auctionCutOffSpreadPp) * 0.045 + inflationRiskCost) /
+      monthlyNominalGdpTrn) *
+      100
+  );
+  return {
+    cutOffTnaPct,
+    cutOffTemPct,
+    expectedRolloverPct,
+    futureFinancialCostPctGdp,
+  };
+}
+
+export function computeRegionalFiscalBoard(
+  current: MacroSnapshot,
+  mp: EconomyMinisterPolicy
+): RegionalFiscalSnapshot[] {
+  const adv = normalizeMinisterAdvancedState(current.ministerModeState?.advanced);
+  const transfersDelta = (mp.provincialTransfersPct - 100) * 0.14;
+  const atnBonus = (mp.atnAllocationBnArs - 120) / 110;
+  const worksBonus = mp.governorWorksCompact ? 2.2 : 0;
+  const worksTransferDebt = mp.provincialWorksTransfer ? -3.1 : 0;
+  const activityAdj = (current.activityIndex - 94) * 0.38;
+
+  const baseOffsets: Record<
+    RegionalBlocId,
+    { baseRevPct: number; baseRevBn: number; debtBase: number; transferWeight: number }
+  > = {
+    'norte-grande': { baseRevPct: -4.2, baseRevBn: 410, debtBase: 34, transferWeight: 1.4 },
+    'region-centro': { baseRevPct: 1.8, baseRevBn: 780, debtBase: 26, transferWeight: 0.7 },
+    patagonia: { baseRevPct: 2.4, baseRevBn: 490, debtBase: 29, transferWeight: 0.8 },
+    cuyo: { baseRevPct: 0.6, baseRevBn: 270, debtBase: 31, transferWeight: 0.95 },
+    amba: { baseRevPct: -2.1, baseRevBn: 1320, debtBase: 42, transferWeight: 1.15 },
+  };
+
+  return REGIONAL_BLOC_LIST.map((spec) => {
+    const base = baseOffsets[spec.id];
+    const pactSigned = Boolean(adv.regionalPacts.find((p) => p.id === spec.id)?.active);
+    const pactBoost = pactSigned ? 2.4 : 0;
+    const rawPct =
+      base.baseRevPct +
+      transfersDelta * base.transferWeight +
+      atnBonus * base.transferWeight +
+      worksBonus +
+      worksTransferDebt +
+      activityAdj +
+      pactBoost;
+    const fiscalBalancePctRev = round1(clamp(rawPct, -18, 12));
+    const fiscalBalanceBnArs = Math.round((fiscalBalancePctRev / 100) * base.baseRevBn);
+    const debtPressurePct = Math.round(
+      clamp(base.debtBase - (pactSigned ? 6 : 0) - Math.min(0, fiscalBalancePctRev) * 1.1, 12, 78)
+    );
+    const quasiCurrencyRisk: 'bajo' | 'medio' | 'alto' = pactSigned
+      ? 'bajo'
+      : fiscalBalancePctRev < -5.5
+        ? 'alto'
+        : fiscalBalancePctRev < -1.5
+          ? 'medio'
+          : 'bajo';
+
+    return {
+      id: spec.id,
+      name: spec.name,
+      provincesLabel: spec.provincesLabel,
+      fiscalBalancePctRev,
+      fiscalBalanceBnArs,
+      debtPressurePct,
+      quasiCurrencyRisk,
+      congressVotesBonusPct: spec.congressVotesBonusPct,
+      pactSigned,
+    };
+  });
+}
+
+export function computeMinisterCrossImpactPreview(
+  current: MacroSnapshot,
+  projectedNext: MacroSnapshot,
+  policy: PolicyDecision
+): MinisterCrossImpactPreview {
+  const rawMp = policy.ministerPolicy;
+  const mp: EconomyMinisterPolicy = {
+    agroRetentionsPct: safeFinite(rawMp?.agroRetentionsPct, 25),
+    fxTaxAndTariffsPct: safeFinite(rawMp?.fxTaxAndTariffsPct, 12),
+    domesticTaxPressurePct: safeFinite(rawMp?.domesticTaxPressurePct, 100),
+    publicWorksPct: safeFinite(rawMp?.publicWorksPct, 100),
+    economicSubsidiesPct: safeFinite(rawMp?.economicSubsidiesPct, 100),
+    provincialTransfersPct: safeFinite(rawMp?.provincialTransfersPct, 100),
+    socialAndPensionsPct: safeFinite(rawMp?.socialAndPensionsPct, 100),
+    lecapSharePct: safeFinite(rawMp?.lecapSharePct, 60),
+    boncerSharePct: safeFinite(rawMp?.boncerSharePct, 25),
+    dollarLinkedSharePct: safeFinite(rawMp?.dollarLinkedSharePct, 15),
+    auctionCutOffSpreadPp: safeFinite(rawMp?.auctionCutOffSpreadPp, 0.5),
+    atnAllocationBnArs: safeFinite(rawMp?.atnAllocationBnArs, 120),
+    governorWorksCompact: Boolean(rawMp?.governorWorksCompact),
+    provincialWorksTransfer: Boolean(rawMp?.provincialWorksTransfer),
+    differentiatedRetentions: normalizeDifferentiatedRetentions(rawMp?.differentiatedRetentions),
+    taxMatrix: normalizeDisaggregatedTaxMatrix(rawMp?.taxMatrix),
+    tariffSegments: normalizeTariffSegments(rawMp?.tariffSegments),
+    paisTaxCutLevel: normalizeDistortiveTaxCutLevel(rawMp?.paisTaxCutLevel),
+    payrollChequeCutLevel: normalizeDistortiveTaxCutLevel(rawMp?.payrollChequeCutLevel),
+    fgsMarketSupportMode: normalizeFgsMarketSupportMode(rawMp?.fgsMarketSupportMode),
+    tariffSegmentationMode: normalizeTariffSegmentationMode(rawMp?.tariffSegmentationMode),
+    legislativeTrack: normalizeLegislativeTrackMode(rawMp?.legislativeTrack),
+    wageBargainingMode: normalizeWageBargainingMode(rawMp?.wageBargainingMode),
+    competitionPolicyMode: normalizeCompetitionPolicyMode(rawMp?.competitionPolicyMode),
+    productiveCreditLineMode: normalizeProductiveCreditLineMode(rawMp?.productiveCreditLineMode),
+    pensionMobilityFormula: normalizePensionMobilityFormula(rawMp?.pensionMobilityFormula),
+    smvmUpdateMode: normalizeSmvmUpdateMode(rawMp?.smvmUpdateMode),
+  };
+  const adv = normalizeMinisterAdvancedState(current.ministerModeState?.advanced);
+  const nextAdv = normalizeMinisterAdvancedState(projectedNext.ministerModeState?.advanced);
+  const tmFx = computeTaxMatrixEffects(current, mp, adv.informalityPct ?? 38.5);
+
+  const monthlyNominalGdpTrn = Math.max(45, 58 * (current.activityIndex / 95));
+  const primaryBalanceTrn = round2(-projectedNext.treasuryDeficitTrn);
+  const interestCostTrn = safeFinite(
+    projectedNext.treasuryInterestCostTrn,
+    Math.max(0.22, ((current.capitalMarkets?.countryRiskBps ?? 1200) / 1000) * 0.44)
+  );
+  const financialBalanceTrn = round2(primaryBalanceTrn - interestCostTrn);
+  // Annualized monthly % GDP representation
+  const primaryBalancePctGdp = round2((primaryBalanceTrn / monthlyNominalGdpTrn) * 100);
+  const financialBalancePctGdp = round2((financialBalanceTrn / monthlyNominalGdpTrn) * 100);
+
+  const inflationDeltaPp = round2(projectedNext.monthlyInflation - current.monthlyInflation);
+  const activityDeltaPts = round2(projectedNext.activityIndex - current.activityIndex);
+  const nextMState = projectedNext.ministerModeState ?? current.ministerModeState;
+  const unrest = nextMState?.socialUnrestPct ?? 30;
+  const socialMoodPct = Math.round(clamp(100 - unrest, 0, 100));
+  const congressPct = projectedNext.congress?.governingSupportPct ?? current.congress?.governingSupportPct ?? 45;
+  const presTrust = nextMState?.presidentialTrustPct ?? 65;
+  const governabilityPct = Math.round(clamp(congressPct * 0.52 + presTrust * 0.48, 0, 100));
+
+  // Approximate per-secretariat deltas for live cross-impact breakdown
+  const haciendaFiscalTrn = round2(
+    (mp.agroRetentionsPct - 25) * 0.032 +
+      (mp.fxTaxAndTariffsPct - 12) * 0.028 +
+      (mp.domesticTaxPressurePct - 100) * 0.022 +
+      tmFx.netTaxDeltaTrn
+  );
+  const finanzasFiscalTrn = round2(-interestCostTrn - Math.max(0, mp.auctionCutOffSpreadPp) * 0.045);
+  const seg = normalizeTariffSegments(mp.tariffSegments);
+  const segAvg = seg.n1Pct * 0.35 + seg.n2Pct * 0.2 + seg.n3Pct * 0.25 + seg.industryPct * 0.2;
+  const segDelta = segAvg - (90 * 0.35 + 35 * 0.2 + 60 * 0.25 + 80 * 0.2);
+  const energiaFiscalTrn = round2(-(mp.economicSubsidiesPct - 100) * 0.014 - (mp.publicWorksPct - 100) * 0.011 + segDelta * 0.011);
+  const comercioAct = round2(-(mp.agroRetentionsPct - 25) * 0.014 + (mp.productiveCreditLineMode && mp.productiveCreditLineMode !== 'inactiva' ? 0.45 : 0));
+  const trabajoFiscalTrn = round2(-(mp.socialAndPensionsPct - 100) * 0.018);
+  const federalFiscalTrn = round2(-(mp.provincialTransfersPct - 100) * 0.008 - (mp.atnAllocationBnArs - 120) / 1000);
+
+  return {
+    primaryBalanceTrn,
+    financialBalanceTrn,
+    primaryBalancePctGdp,
+    financialBalancePctGdp,
+    projectedInflationPct: round2(projectedNext.monthlyInflation),
+    inflationDeltaPp,
+    projectedActivityPts: round1(projectedNext.activityIndex),
+    activityDeltaPts,
+    socialMoodPct,
+    governabilityPct,
+    informalityPct: round1(nextAdv.informalityPct ?? adv.informalityPct ?? 38.5),
+    lafferErosionTrn: tmFx.lafferErosionTrn,
+    cammesaDebtTrn: round2(nextAdv.cammesaFloatingDebtTrn ?? adv.cammesaFloatingDebtTrn ?? 0.35),
+    secretariatImpacts: [
+      {
+        id: 'hacienda',
+        label: 'Hacienda (ARCA)',
+        fiscalDeltaPctGdp: round2((haciendaFiscalTrn / monthlyNominalGdpTrn) * 100),
+        cpiDeltaPp: round2(tmFx.cpiDeltaPp + (mp.fxTaxAndTariffsPct - 12) * 0.045),
+        activityDeltaPts: round2(tmFx.activityDeltaPts - (mp.domesticTaxPressurePct - 100) * 0.028),
+      },
+      {
+        id: 'finanzas',
+        label: 'Finanzas y Deuda',
+        fiscalDeltaPctGdp: round2((finanzasFiscalTrn / monthlyNominalGdpTrn) * 100),
+        cpiDeltaPp: 0,
+        activityDeltaPts: 0,
+      },
+      {
+        id: 'energia',
+        label: 'Energía e Infra.',
+        fiscalDeltaPctGdp: round2((energiaFiscalTrn / monthlyNominalGdpTrn) * 100),
+        cpiDeltaPp: round2(segDelta * 0.018 + (mp.economicSubsidiesPct < 100 ? (100 - mp.economicSubsidiesPct) * 0.018 : 0)),
+        activityDeltaPts: round2((mp.publicWorksPct - 100) * 0.012),
+      },
+      {
+        id: 'comercio',
+        label: 'Comercio y Agro',
+        fiscalDeltaPctGdp: 0,
+        cpiDeltaPp: round2(mp.competitionPolicyMode === 'apertura-disciplinadora' ? -0.32 : mp.competitionPolicyMode === 'acuerdos-precios' ? -0.22 : 0),
+        activityDeltaPts: comercioAct,
+      },
+      {
+        id: 'trabajo',
+        label: 'Trabajo y ANSES',
+        fiscalDeltaPctGdp: round2((trabajoFiscalTrn / monthlyNominalGdpTrn) * 100),
+        cpiDeltaPp: round2(mp.wageBargainingMode === 'techo-paritario' ? -0.45 : mp.wageBargainingMode === 'paritaria-libre' ? 0.55 : 0),
+        activityDeltaPts: round2((mp.socialAndPensionsPct - 100) * 0.022),
+      },
+      {
+        id: 'federal',
+        label: 'Provincias y Mundo',
+        fiscalDeltaPctGdp: round2((federalFiscalTrn / monthlyNominalGdpTrn) * 100),
+        cpiDeltaPp: 0,
+        activityDeltaPts: round2((mp.provincialTransfersPct - 100) * 0.005),
+      },
+    ],
+  };
+}
+
+// ============================================================================
+// 5. Evaluador por Turno de Etapa 10 (Integrado en evaluateEconomyMinisterTurn)
 // ============================================================================
 
 export interface Etapa10TurnEvaluation {
@@ -1588,14 +2323,43 @@ export function evaluateEtapa10MinisterTurn(
   let coordinationTrustDeltaPct = 0;
   const notices: string[] = [];
 
-  // 1A. Retenciones Diferenciadas (efecto fino sobre complejos específicos cuando se usan)
+  // 1A. Retenciones Diferenciadas (5 complejos, incluyendo Carnes/Lácteos)
   if (mp.differentiatedRetentions) {
     const dr = normalizeDifferentiatedRetentions(mp.differentiatedRetentions);
-    // Economías regionales bajas impulsan empleo regional y actividad; energía/minería bajas atraen divisas
     const regionalDiff = dr.regionalEconomiesPct - DEFAULT_DIFFERENTIATED_RETENTIONS.regionalEconomiesPct;
     const energyDiff = dr.energyMiningPct - DEFAULT_DIFFERENTIATED_RETENTIONS.energyMiningPct;
-    activityDeltaPts += round2(-regionalDiff * 0.045 - energyDiff * 0.025);
-    reservesDeltaUsdM += Math.round(-energyDiff * 16 - regionalDiff * 8);
+    const meatDiff = (dr.meatDairyPct ?? 9) - (DEFAULT_DIFFERENTIATED_RETENTIONS.meatDairyPct ?? 9);
+    activityDeltaPts += round2(-regionalDiff * 0.045 - energyDiff * 0.025 - meatDiff * 0.02);
+    reservesDeltaUsdM += Math.round(-energyDiff * 16 - regionalDiff * 8 - meatDiff * 10);
+    // Lower meat export duties slightly lifts domestic meat price vs higher raises supply locally
+    inflationDeltaPp += round2(-meatDiff * 0.015);
+  }
+
+  // 1A-bis. Matriz Tributaria Desagregada (8 impuestos ARCA) & Curva de Laffer / Informalidad
+  const prevInformality = prevAdv.informalityPct ?? 38.5;
+  const tmFx = computeTaxMatrixEffects(current, mp, prevInformality);
+  fiscalDeficitDeltaTrn -= tmFx.netTaxDeltaTrn;
+  inflationDeltaPp += tmFx.cpiDeltaPp;
+  activityDeltaPts += tmFx.activityDeltaPts;
+  reservesDeltaUsdM += tmFx.reservesDeltaUsdM;
+  socialUnrestDeltaPct += tmFx.socialUnrestDeltaPct;
+  realWageDeltaPts += tmFx.realWageDeltaPts;
+
+  const blanqueoCooldownTurns = Math.max(0, (prevAdv.blanqueoCooldownTurns ?? 0) - 1);
+  let customsInformalityAdj = 0;
+  if (prevAdv.customsAuditActive) {
+    reservesDeltaUsdM += 110;
+    fiscalDeficitDeltaTrn -= 0.14;
+    activityDeltaPts -= 0.12;
+    customsInformalityAdj = -0.3;
+  }
+  const nextInformalityPct = round1(
+    clamp(prevInformality + tmFx.informalityDeltaPct + customsInformalityAdj, 18, 62)
+  );
+  if (tmFx.lafferErosionTrn >= 0.35) {
+    notices.push(
+      `Curva de Laffer ARCA: la presión tributaria efectiva (${tmFx.effectivePressureIdx}) empuja la informalidad a ${nextInformalityPct.toFixed(1)}% y erosiona -$${tmFx.lafferErosionTrn.toFixed(2)} B/m.`
+    );
   }
 
   // 1B. Ventana de Incentivo Exportador (60 días)
@@ -1653,7 +2417,7 @@ export function evaluateEtapa10MinisterTurn(
     fiscalDeficitDeltaTrn += 0.54;
   }
 
-  // 2A. Canjes Voluntarios y Bonos Duales
+  // 2A. Canjes Voluntarios, Bonos Duales y Curva de Vencimientos 24M
   let dualBondSwapBufferTurns = prevAdv.dualBondSwapBufferTurns;
   if (dualBondSwapBufferTurns > 0) {
     rolloverDeltaPp += 12;
@@ -1668,6 +2432,35 @@ export function evaluateEtapa10MinisterTurn(
       );
       fiscalDeficitDeltaTrn += dualCost;
     }
+  }
+
+  // Roll the 24M debt curve forward by 1 month and inject new auction mix into M+2..M+14
+  const prevCurve = normalizeSovereignMaturity24M(prevAdv.sovereignMaturity24M);
+  const rolledCurve: SovereignMaturityBucket24M[] = [];
+  const maturingM1 = prevCurve[0];
+  const rolloverBase = Math.max(0.45, maturingM1.fixedTrn + maturingM1.cerTrn + maturingM1.fxDualTrn);
+  for (let i = 1; i < prevCurve.length; i += 1) {
+    rolledCurve.push({
+      ...prevCurve[i],
+      monthOffset: i,
+    });
+  }
+  rolledCurve.push({
+    monthOffset: 24,
+    fixedTrn: round2(rolloverBase * (mp.lecapSharePct / 100) * 0.45),
+    cerTrn: round2(rolloverBase * (mp.boncerSharePct / 100) * 0.55),
+    fxDualTrn: round2(rolloverBase * (mp.dollarLinkedSharePct / 100) * 0.65),
+  });
+  // Distribute short/medium auction placements across M+2..M+9
+  const shortInjection = rolloverBase * 0.55;
+  for (let idx = 1; idx <= 7; idx += 1) {
+    const weight = idx <= 3 ? 0.18 : 0.115;
+    rolledCurve[idx] = {
+      ...rolledCurve[idx],
+      fixedTrn: round2(rolledCurve[idx].fixedTrn + shortInjection * weight * (mp.lecapSharePct / 100)),
+      cerTrn: round2(rolledCurve[idx].cerTrn + shortInjection * weight * (mp.boncerSharePct / 100)),
+      fxDualTrn: round2(rolledCurve[idx].fxDualTrn + shortInjection * weight * (mp.dollarLinkedSharePct / 100)),
+    };
   }
 
   // 2B. Coordinación con ANSES (FGS) y Aseguradoras
@@ -1687,6 +2480,7 @@ export function evaluateEtapa10MinisterTurn(
   const nyLawBondCooldownTurns = Math.max(0, prevAdv.nyLawBondCooldownTurns - 1);
 
   // 3A. Proyectos RIGI Sectoriales (maduración 4–7 turnos -> ingresos USD y actividad estructurales)
+  const vacaMuertaConfPrev = prevAdv.vacaMuertaConfidencePct ?? 68;
   const nextRigiProjects: RigiProjectState[] = prevAdv.rigiProjects.map((proj) => {
     const spec = RIGI_PROJECT_CATALOG[proj.id];
     if (proj.status === 'active') {
@@ -1696,7 +2490,9 @@ export function evaluateEtapa10MinisterTurn(
       return proj;
     }
     if (proj.status === 'maturing') {
-      const nextTurns = Math.max(0, proj.turnsRemaining - 1);
+      // High CAMMESA arrears slow energy RIGI maturation slightly
+      const energySlowdown = proj.id === 'vaca-muerta' && (prevAdv.cammesaFloatingDebtTrn ?? 0) > 1.4 && current.month % 2 === 0;
+      const nextTurns = energySlowdown ? proj.turnsRemaining : Math.max(0, proj.turnsRemaining - 1);
       if (nextTurns === 0) {
         notices.push(
           `¡RIGI en operación! "${spec.name}" maduró y comenzó a aportar +USD ${spec.monthlyUsdInflowM}M/mes.`
@@ -1707,14 +2503,13 @@ export function evaluateEtapa10MinisterTurn(
         countryRiskDeltaBps -= 35;
         return { ...proj, status: 'active', turnsRemaining: 0 };
       }
-      // Small construction-phase activity boost while maturing
       activityDeltaPts += 0.15;
       return { ...proj, turnsRemaining: nextTurns };
     }
     return proj;
   });
 
-  // 3B. Agenda de Desregulación Microeconómica (transición con fricción -> ganancia estructural)
+  // 3B. Agenda de Desregulación Microeconómica
   const nextDeregulationPackages: DeregulationPackageState[] = prevAdv.deregulationPackages.map(
     (pkg) => {
       const spec = DEREGULATION_CATALOG[pkg.id];
@@ -1740,8 +2535,21 @@ export function evaluateEtapa10MinisterTurn(
     }
   );
 
-  // 3C. Segmentación Tarifaria (Tarifa Social Focalizada vs Quita Generalizada Acelerada)
+  // 3C. Segmentación Tarifaria (N1/N2/N3/Industria) + Cuenta Corriente CAMMESA / Plan Gas
   const segMode = normalizeTariffSegmentationMode(mp.tariffSegmentationMode);
+  const seg = normalizeTariffSegments(mp.tariffSegments);
+  const baseWeightedCov = 90 * 0.35 + 35 * 0.2 + 60 * 0.25 + 80 * 0.2; // 64.5
+  const currentWeightedCov =
+    seg.n1Pct * 0.35 + seg.n2Pct * 0.2 + seg.n3Pct * 0.25 + seg.industryPct * 0.2;
+  const segCoverageDiff = currentWeightedCov - baseWeightedCov; // -40..+35
+
+  if (Math.abs(segCoverageDiff) >= 1) {
+    fiscalDeficitDeltaTrn -= round2(segCoverageDiff * 0.011);
+    inflationDeltaPp += round2(segCoverageDiff * 0.018);
+    activityDeltaPts -= round2((seg.industryPct - 80) * 0.012);
+    socialUnrestDeltaPct += Math.round((seg.n2Pct - 35) * 0.08 + (seg.n3Pct - 60) * 0.04);
+  }
+
   const subsidyCutIntensity = Math.max(0, (100 - mp.economicSubsidiesPct) / 100);
   if (subsidyCutIntensity > 0.05) {
     if (segMode === 'tarifa-social-focalizada') {
@@ -1749,6 +2557,15 @@ export function evaluateEtapa10MinisterTurn(
       socialUnrestDeltaPct -= Math.round(4 * subsidyCutIntensity);
       realWageDeltaPts += round1(0.6 * subsidyCutIntensity);
       fiscalDeficitDeltaTrn += round2(0.18 * subsidyCutIntensity);
+    } else if (segMode === 'topes-consumo-subsidiado') {
+      inflationDeltaPp += round2(0.12 * subsidyCutIntensity);
+      socialUnrestDeltaPct -= Math.round(1 * subsidyCutIntensity);
+      realWageDeltaPts += round1(0.2 * subsidyCutIntensity);
+      fiscalDeficitDeltaTrn -= round2(0.08 * subsidyCutIntensity);
+    } else if (segMode === 'actualizacion-ipc') {
+      inflationDeltaPp += round2(0.28 * subsidyCutIntensity);
+      socialUnrestDeltaPct += Math.round(2 * subsidyCutIntensity);
+      fiscalDeficitDeltaTrn -= round2(0.18 * subsidyCutIntensity);
     } else {
       // quita-generalizada-acelerada
       inflationDeltaPp += round2(0.55 * subsidyCutIntensity);
@@ -1758,7 +2575,45 @@ export function evaluateEtapa10MinisterTurn(
     }
   }
 
-  // 4A. Pactos Fiscales con Bloques Regionales (incluye AMBA con paz social metropolitana)
+  // CAMMESA / Plan Gas floating debt: freezing tariffs or slashing subsidies without covering generation gap adds arrears
+  const prevCammesaDebt = prevAdv.cammesaFloatingDebtTrn ?? 0.35;
+  const tariffShortfall = Math.max(0, (baseWeightedCov - currentWeightedCov) * 0.014);
+  const subsidyGap =
+    mp.economicSubsidiesPct < 90 && currentWeightedCov < 70
+      ? ((90 - mp.economicSubsidiesPct) / 100) * ((70 - currentWeightedCov) / 40) * 0.24
+      : 0;
+  const cammesaAdd = round2(tariffShortfall + subsidyGap);
+  const cammesaNaturalPaydown =
+    currentWeightedCov >= 74 && mp.economicSubsidiesPct >= 85 ? 0.09 : 0;
+  const nextCammesaDebt = round2(clamp(prevCammesaDebt + cammesaAdd - cammesaNaturalPaydown, 0, 3.8));
+  const nextVacaMuertaConf = Math.round(
+    clamp(
+      vacaMuertaConfPrev +
+        (nextCammesaDebt > 0.9 ? -Math.round((nextCammesaDebt - 0.8) * 5) : 2) +
+        (prevAdv.energyInfrastructure?.status === 'active' ? 2 : 0),
+      10,
+      100
+    )
+  );
+  // Seasonal peak (Jan/Feb summer or Jun/Jul/Aug winter -> month % 12)
+  const calMonth = ((current.month - 1) % 12) + 1;
+  const isPeakSeason = calMonth === 1 || calMonth === 2 || calMonth === 6 || calMonth === 7 || calMonth === 8;
+  const nextBlackoutRisk = Math.round(
+    clamp(
+      10 + nextCammesaDebt * 14 + (isPeakSeason ? 12 : 0) - (prevAdv.energyInfrastructure?.status === 'active' ? 8 : 0),
+      2,
+      95
+    )
+  );
+  if (nextBlackoutRisk >= 48 && isPeakSeason) {
+    activityDeltaPts -= 0.45;
+    socialUnrestDeltaPct += 3;
+    notices.push(
+      `Alerta Energética CAMMESA: deuda flotante ($${nextCammesaDebt.toFixed(2)} B) elevó el riesgo de cortes estacionales a ${nextBlackoutRisk}%.`
+    );
+  }
+
+  // 4A. Pactos Fiscales con Bloques Regionales (5 regiones incluyendo Cuyo y AMBA)
   let activeRegionalPactCount = 0;
   for (const pact of prevAdv.regionalPacts) {
     if (pact.active) {
@@ -1773,6 +2628,13 @@ export function evaluateEtapa10MinisterTurn(
     }
   }
   const blockProvincialScrip = activeRegionalPactCount >= 2;
+
+  // Traspaso de Obras a Provincias & Desendeudamiento
+  if (mp.provincialWorksTransfer) {
+    fiscalDeficitDeltaTrn -= 0.14;
+    congressSupportDeltaPct -= 2;
+    activityDeltaPts -= 0.12;
+  }
 
   // 5A. Secretaría de Energía: Plan Gas / Gasoductos
   const prevEnergy = normalizeEnergyInfrastructureState(prevAdv.energyInfrastructure);
@@ -1799,7 +2661,7 @@ export function evaluateEtapa10MinisterTurn(
     }
   }
 
-  // 5B. Homologación de Paritarias Sectoriales (Secretaría de Trabajo/Producción)
+  // 5B. Secretaría de Trabajo y Previsión: Paritarias, Movilidad Jubilatoria (ANSES) y SMVM
   const wageMode = normalizeWageBargainingMode(mp.wageBargainingMode);
   if (wageMode === 'techo-paritario') {
     inflationDeltaPp -= 0.45;
@@ -1812,7 +2674,51 @@ export function evaluateEtapa10MinisterTurn(
     activityDeltaPts += 0.35;
   }
 
-  // 5C. Comercio Exterior Real (Antidumping, Cupos Sectoriales y Acuerdos Bilaterales)
+  const pensionFormula = normalizePensionMobilityFormula(mp.pensionMobilityFormula);
+  if (pensionFormula === 'recaudacion-salarios') {
+    fiscalDeficitDeltaTrn -= 0.22;
+    socialUnrestDeltaPct += 3;
+    realWageDeltaPts -= 0.4;
+  } else if (pensionFormula === 'bonos-minima') {
+    fiscalDeficitDeltaTrn += 0.18;
+    socialUnrestDeltaPct -= 4;
+    activityDeltaPts += 0.25;
+  }
+
+  const smvmMode = normalizeSmvmUpdateMode(mp.smvmUpdateMode);
+  if (smvmMode === 'prudente') {
+    inflationDeltaPp -= 0.15;
+    socialUnrestDeltaPct += 2;
+    realWageDeltaPts -= 0.4;
+  } else if (smvmMode === 'recuperacion') {
+    inflationDeltaPp += 0.25;
+    socialUnrestDeltaPct -= 3;
+    realWageDeltaPts += 0.8;
+    activityDeltaPts += 0.2;
+  }
+
+  // 5C. Secretaría de Comercio, Industria y Agro (Competencia, Crédito Productivo y Comercio Real)
+  const compMode = normalizeCompetitionPolicyMode(mp.competitionPolicyMode);
+  if (compMode === 'acuerdos-precios') {
+    inflationDeltaPp -= 0.22;
+    activityDeltaPts -= 0.18;
+    socialUnrestDeltaPct -= 2;
+  } else if (compMode === 'apertura-disciplinadora') {
+    inflationDeltaPp -= 0.32;
+    reservesDeltaUsdM -= 95;
+    activityDeltaPts -= 0.15;
+  }
+
+  const creditLine = normalizeProductiveCreditLineMode(mp.productiveCreditLineMode);
+  if (creditLine === 'pyme-bonificada') {
+    fiscalDeficitDeltaTrn += 0.16;
+    activityDeltaPts += 0.52;
+  } else if (creditLine === 'inversion-exportadora') {
+    fiscalDeficitDeltaTrn += 0.14;
+    activityDeltaPts += 0.38;
+    reservesDeltaUsdM += 130;
+  }
+
   const tradePolicy = normalizeTradePolicyState(prevAdv.tradePolicy);
   if (tradePolicy.antidumpingActive) {
     reservesDeltaUsdM += 95;
@@ -1833,6 +2739,44 @@ export function evaluateEtapa10MinisterTurn(
     }
   }
 
+  // Update Sector Stakeholders (UIA, Mesa de Enlace, CGT/CTA)
+  const prevStake = normalizeSectorStakeholders(prevAdv.sectorStakeholders);
+  const nextStakeholders: SectorStakeholdersState = {
+    uiaPct: Math.round(
+      clamp(
+        prevStake.uiaPct +
+          (tradePolicy.antidumpingActive ? 3 : 0) +
+          (creditLine === 'pyme-bonificada' ? 3 : 0) +
+          (compMode === 'apertura-disciplinadora' ? -4 : compMode === 'acuerdos-precios' ? -2 : 0) +
+          (mp.fxTaxAndTariffsPct > 15 ? 2 : mp.fxTaxAndTariffsPct < 6 ? -2 : 0) -
+          ((seg.industryPct - 80) * 0.1),
+        10,
+        100
+      )
+    ),
+    mesaEnlacePct: Math.round(
+      clamp(
+        prevStake.mesaEnlacePct +
+          Math.round((25 - mp.agroRetentionsPct) * 0.25) +
+          (exportWindowActiveTurns > 0 ? 3 : 0) +
+          (creditLine === 'inversion-exportadora' ? 2 : 0),
+        10,
+        100
+      )
+    ),
+    cgtPct: Math.round(
+      clamp(
+        prevStake.cgtPct +
+          (wageMode === 'paritaria-libre' ? 4 : wageMode === 'techo-paritario' ? -4 : 0) +
+          (pensionFormula === 'bonos-minima' ? 3 : pensionFormula === 'recaudacion-salarios' ? -3 : 0) +
+          (smvmMode === 'recuperacion' ? 2 : smvmMode === 'prudente' ? -2 : 0) -
+          Math.round(socialUnrestDeltaPct * 0.3),
+        10,
+        100
+      )
+    ),
+  };
+
   // 4B. Trámite Parlamentario de Proyectos de Ley & Revisión de DNUs activos
   const newlyPassedLaws: MinisterLegislativeProposalId[] = [];
   const remainingPendingBills: PendingLegislativeBill[] = [];
@@ -1841,7 +2785,6 @@ export function evaluateEtapa10MinisterTurn(
     if (nextTurns <= 0) {
       newlyPassedLaws.push(bill.proposalId);
       const meta = LAW_TRACK_META[bill.proposalId];
-      // Full Law security: standard law risk drop + extra -80 bps institutional premium
       countryRiskDeltaBps += meta.countryRiskDeltaBps - 80;
       credibilityDeltaPts += 5;
       notices.push(
@@ -1852,7 +2795,6 @@ export function evaluateEtapa10MinisterTurn(
     }
   }
 
-  // Check if any active DNU law gets overturned by Congress/Judiciary when support < 45%
   const overturnedDnuLaws: MinisterLegislativeProposalId[] = [];
   const survivingDnuLaws: MinisterLegislativeProposalId[] = [];
   for (const dnuLawId of prevAdv.dnuActiveLaws) {
@@ -1913,7 +2855,6 @@ export function evaluateEtapa10MinisterTurn(
         credibilityDeltaPts += 4;
       }
     } else {
-      // Breach! AI BCRA will retaliate with +10 pp TNA hike next turn
       coordinationTrustDeltaPct -= 12;
       credibilityDeltaPts -= 5;
       countryRiskDeltaBps += 55;
@@ -1929,43 +2870,6 @@ export function evaluateEtapa10MinisterTurn(
     }
   }
 
-  // 6. Expansión Secretarías: Matriz de 8 Impuestos + Laffer, Energía/CAMMESA y Trabajo/ANSES
-  const taxLafferEval = evaluateTaxMatrixAndLaffer(
-    mp,
-    current.activityIndex,
-    prevAdv.informalityPct ?? 36
-  );
-  fiscalDeficitDeltaTrn += taxLafferEval.fiscalDeficitDeltaTrn;
-  inflationDeltaPp += taxLafferEval.cpiDeltaPp;
-  activityDeltaPts += taxLafferEval.activityDeltaPts;
-  realWageDeltaPts += taxLafferEval.realWageDeltaPts;
-  socialUnrestDeltaPct += taxLafferEval.unrestDeltaPts;
-  reservesDeltaUsdM += taxLafferEval.reservesDeltaUsdM;
-  if (taxLafferEval.lafferOverloadActive) {
-    notices.push(
-      `Alerta Curva de Laffer: la informalidad trepó a ${taxLafferEval.informalityPct.toFixed(1)}% y la evasión erosionó -$${taxLafferEval.lafferRevenueLossTrn.toFixed(2)} B/m de recaudación.`
-    );
-  }
-
-  const cammesaEval = evaluateEnergyAndCammesaTurn(current, mp, prevAdv.cammesa);
-  fiscalDeficitDeltaTrn += cammesaEval.fiscalDeficitDeltaTrn;
-  inflationDeltaPp += cammesaEval.cpiDeltaPp;
-  activityDeltaPts += cammesaEval.activityDeltaPts;
-  reservesDeltaUsdM += cammesaEval.reservesDeltaUsdM;
-  socialUnrestDeltaPct += cammesaEval.unrestDeltaPts;
-  if (cammesaEval.notice) {
-    notices.push(cammesaEval.notice);
-  }
-
-  const tradeLaborEval = evaluateTradeAndLaborSecretariats(current, mp);
-  fiscalDeficitDeltaTrn += tradeLaborEval.fiscalDeficitDeltaTrn;
-  inflationDeltaPp += tradeLaborEval.cpiDeltaPp;
-  activityDeltaPts += tradeLaborEval.activityDeltaPts;
-  realWageDeltaPts += tradeLaborEval.realWageDeltaPts;
-  socialUnrestDeltaPct += tradeLaborEval.unrestDeltaPts;
-
-  const blanqueoCooldownTurns = Math.max(0, (prevAdv.blanqueoCooldownTurns ?? 0) - 1);
-
   const nextAdvancedState: MinisterAdvancedState = {
     exportWindowActiveTurns,
     exportWindowPaybackTurns,
@@ -1973,12 +2877,15 @@ export function evaluateEtapa10MinisterTurn(
     moratoriaTotalCount: prevAdv.moratoriaTotalCount,
     moratoriaCooldownTurns,
     moratoriaStructuralDragTrn: prevAdv.moratoriaStructuralDragTrn,
-    blanqueoTotalCount: prevAdv.blanqueoTotalCount ?? 0,
+    informalityPct: nextInformalityPct,
+    lafferErosionTrn: tmFx.lafferErosionTrn,
+    effectiveTaxPressureIdx: tmFx.effectivePressureIdx,
+    blanqueoExecutedCount: prevAdv.blanqueoExecutedCount ?? 0,
     blanqueoCooldownTurns,
-    informalityPct: taxLafferEval.informalityPct,
-    lafferRevenueLossTrn: taxLafferEval.lafferRevenueLossTrn,
+    customsAuditActive: prevAdv.customsAuditActive ?? false,
     dualBondSwapBufferTurns,
     dualBondExposurePct: prevAdv.dualBondExposurePct,
+    sovereignMaturity24M: rolledCurve,
     nyLawBondsIssuedUsdM: prevAdv.nyLawBondsIssuedUsdM,
     nyLawBondCooldownTurns,
     rigiProjects: nextRigiProjects,
@@ -1990,8 +2897,11 @@ export function evaluateEtapa10MinisterTurn(
     budgetReconductionActive,
     jointBcraPact: nextJointPact,
     energyInfrastructure: nextEnergyInfrastructure,
-    cammesa: cammesaEval.nextCammesa,
+    cammesaFloatingDebtTrn: nextCammesaDebt,
+    vacaMuertaConfidencePct: nextVacaMuertaConf,
+    seasonalBlackoutRiskPct: nextBlackoutRisk,
     tradePolicy,
+    sectorStakeholders: nextStakeholders,
     lastAdvancedNotice: notices.length > 0 ? notices[0] : prevAdv.lastAdvancedNotice,
   };
 

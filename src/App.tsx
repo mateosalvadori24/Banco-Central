@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, RotateCcw, Send } from 'lucide-react';
 import { BankingStressModal } from './components/BankingStressModal';
 import { BankStressTestModal } from './components/BankStressTestModal';
 import { CrisisRoomModal } from './components/CrisisRoomModal';
@@ -130,13 +131,15 @@ import {
 } from './engine/aiCounterpart';
 import {
   approveRigiSectorProject,
+  computeMinisterCrossImpactPreview,
   enactDeregulationPackage,
   executeDualBondVoluntarySwap,
   executeTreasuryFxPurchaseWithSurplus,
+  executeVoluntaryCurveExtensionSwap,
   issueNyLawInternationalBond,
+  launchAssetRegularizationBlanqueo,
   launchEnergyInfrastructurePlan,
   launchExportIncentiveWindow,
-  launchTaxAmnestyBlanqueo,
   launchTaxMoratoria,
   proposeQuarterlyJointBcraPact,
   settleCammesaFloatingDebt,
@@ -145,9 +148,9 @@ import {
   submitMinisterLawWithTrack,
   toggleAntidumpingMeasures,
   toggleBudgetReconduction,
+  toggleCustomsAudit,
   toggleSectoralImportQuotas,
 } from './engine/etapa10MinisterEngine';
-import { computeMinisterCrossImpactPreview } from './engine/secretariatsEngine';
 import {
   authorizeNewFinancialEntity,
   issueBcraSustainabilityOpinion,
@@ -238,12 +241,14 @@ import type {
   TreasuryAuctionChoice,
   TreasuryAuctionEvent,
   DeregulationPackageId,
+  FiscalProgramId,
   LegislativeTrackMode,
   RegionalBlocId,
   RigiProjectId,
   TreasuryFxPurchaseSource,
   TurnLogEntry,
 } from './simulation/types';
+import { formatNumber, formatUsdM } from './utils/formatters';
 
 interface ActiveSession {
   runId: string;
@@ -324,7 +329,8 @@ function createInitialSession(
   competitiveSeed: string | null = null,
   ministerId: RealMinisterId | null = null,
   playerRole: PlayerRole = 'bcra-president',
-  aiBcraProfile: AiBcraProfileId = 'gradualista-coordinado'
+  aiBcraProfile: AiBcraProfileId = 'gradualista-coordinado',
+  launchMeta?: { fiscalProgram?: FiscalProgramId; bcraIdentityName?: string | null }
 ): ActiveSession {
   const safeArchetype = normalizePresidentArchetype(presidentArchetype);
   const initialActiveRepoTna = Math.min(1000, cfg.initialPolicy.policyRateTna + 15);
@@ -335,6 +341,8 @@ function createInitialSession(
       nominalAnchor: createInitialNominalAnchorState(nominalAnchor, cfg.initialState),
       maturityWall: createInitialMaturityWall(cfg.initialState.remuneratedLiabilitiesTrn),
       playerRole,
+      fiscalProgram: launchMeta?.fiscalProgram ?? cfg.initialState.fiscalProgram,
+      bcraIdentityName: launchMeta?.bcraIdentityName ?? cfg.initialState.bcraIdentityName,
       ministerModeState:
         playerRole === 'economy-minister'
           ? createInitialMinisterModeState(aiBcraProfile, cfg.initialState)
@@ -349,6 +357,8 @@ function createInitialSession(
   const initialSnapshot = sanitizeSnapshot({
     ...baseInitialSnapshot,
     playerRole,
+    fiscalProgram: launchMeta?.fiscalProgram ?? baseInitialSnapshot.fiscalProgram,
+    bcraIdentityName: launchMeta?.bcraIdentityName ?? baseInitialSnapshot.bcraIdentityName,
     ministerModeState:
       playerRole === 'economy-minister'
         ? createInitialMinisterModeState(aiBcraProfile, baseInitialSnapshot)
@@ -1144,6 +1154,7 @@ export default function App() {
   const [finalReport, setFinalReport] = useState<FinalReportData | null>(null);
   const [isLoadingReport, setIsLoadingReport] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
+  const [isGhostBarOpen, setIsGhostBarOpen] = useState(false);
   const reportRequestedForKey = useRef<string | null>(null);
   const lastArchivedSignature = useRef<string | null>(null);
 
@@ -1338,7 +1349,8 @@ export default function App() {
     competitiveSeed: string | null = null,
     ministerId: RealMinisterId | null = null,
     playerRole: PlayerRole = 'bcra-president',
-    aiBcraProfile: AiBcraProfileId = 'gradualista-coordinado'
+    aiBcraProfile: AiBcraProfileId = 'gradualista-coordinado',
+    launchMeta?: { fiscalProgram?: FiscalProgramId; bcraIdentityName?: string | null }
   ) => {
     setErrorMessage(null);
     setIsSwapModalOpen(false);
@@ -1347,6 +1359,7 @@ export default function App() {
     setIsBulletinOpen(false);
     setIsRatingInspectorOpen(false);
     setIsStaffReportInspectorOpen(false);
+    setIsGhostBarOpen(false);
     setFinalReport(null);
     setReportError(null);
     reportRequestedForKey.current = null;
@@ -1359,7 +1372,8 @@ export default function App() {
         competitiveSeed,
         ministerId,
         playerRole,
-        aiBcraProfile
+        aiBcraProfile,
+        launchMeta
       )
     );
   };
@@ -1391,8 +1405,8 @@ export default function App() {
 
   const handleRestartCurrentMandate = () => {
     if (!session) return;
-    const currentAnchor =
-      session.history[session.history.length - 1]?.nominalAnchor?.regime ?? 'inflation-targeting';
+    const latestSnap = session.history[session.history.length - 1];
+    const currentAnchor = latestSnap?.nominalAnchor?.regime ?? 'inflation-targeting';
     clearMandateSession();
     setSavedSession(null);
     setErrorMessage(null);
@@ -1414,7 +1428,11 @@ export default function App() {
         session.competitiveSeed,
         session.ministerId ?? null,
         session.playerRole,
-        session.aiBcraProfile
+        session.aiBcraProfile,
+        {
+          fiscalProgram: latestSnap?.fiscalProgram,
+          bcraIdentityName: latestSnap?.bcraIdentityName ?? null,
+        }
       )
     );
   };
@@ -1615,20 +1633,32 @@ export default function App() {
 
   const handleLaunchBlanqueo = () =>
     applyEtapa10Outcome(
-      launchTaxAmnestyBlanqueo,
+      launchAssetRegularizationBlanqueo,
       'arca-blanqueo',
-      'Régimen de Regularización de Activos (Blanqueo ARCA)'
+      'Régimen de Regularización de Activos (Blanqueo)'
     );
 
-  const handleSettleCammesaDebt = () =>
-    applyEtapa10Outcome(
-      settleCammesaFloatingDebt,
-      'cammesa-settlement',
-      'Regularización de Deuda Flotante CAMMESA'
-    );
+  const handleToggleCustomsAudit = () =>
+    applyEtapa10Outcome(toggleCustomsAudit);
 
   const handleDualBondSwap = () =>
     applyEtapa10Outcome(executeDualBondVoluntarySwap, 'dual-swap', 'Canje Voluntario a Bonos Duales');
+
+  const handleCurveExtensionSwap = () =>
+    applyEtapa10Outcome(
+      executeVoluntaryCurveExtensionSwap,
+      'curve-extension-swap',
+      'Canje Voluntario de Extensión de Curva 24M'
+    );
+
+  const handleSettleCammesaDebt = (method: 'cash' | 'bond') =>
+    applyEtapa10Outcome(
+      (latest) => settleCammesaFloatingDebt(latest, method),
+      `cammesa-settle-${method}`,
+      method === 'cash'
+        ? 'Regularización CAMMESA en Efectivo'
+        : 'Canje de Deuda Flotante CAMMESA con Bonos'
+    );
 
   const handleIssueNyLawBond = () =>
     applyEtapa10Outcome(
@@ -2448,7 +2478,8 @@ export default function App() {
       });
 
       let evaluation: MarketEvaluation;
-      if (trimmedStatement.length === 0) {
+      const customDeclTrimmed = (session.policy.ministerCustomDeclaration ?? '').trim();
+      if (trimmedStatement.length === 0 && customDeclTrimmed.length === 0) {
         evaluation = generateSilentTurnEvaluation(
           current,
           session.policy,
@@ -2709,6 +2740,7 @@ export default function App() {
             ...nextTurnBaseline,
             cepoLayers: { ...nextTurnBaseline.cepoLayers },
             statement: '',
+            ministerCustomDeclaration: '',
           },
           turnStartPolicy: nextTurnBaseline,
         };
@@ -2960,6 +2992,7 @@ export default function App() {
             ...nextTurnBaseline,
             cepoLayers: { ...nextTurnBaseline.cepoLayers },
             statement: '',
+            ministerCustomDeclaration: '',
           },
           turnStartPolicy: nextTurnBaseline,
         };
@@ -3045,14 +3078,15 @@ export default function App() {
     fxBandCeilingDefenseUsdM: liveBaseProjection.fxBandCeilingDefenseUsdM,
     riskSemaphore: liveRiskSemaphore,
   };
-  const ministerCrossPreview =
+
+  const ministerCrossImpact =
     session.playerRole === 'economy-minister'
       ? computeMinisterCrossImpactPreview(
           current,
           liveBaseProjection.nextBaseSnapshot,
-          session.policy.ministerPolicy
+          activePolicyForPreview
         )
-      : undefined;
+      : null;
 
   return (
     <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col">
@@ -3075,6 +3109,8 @@ export default function App() {
         onOpenBulletin={() => setIsBulletinOpen(true)}
         onOpenRatingReport={() => setIsRatingInspectorOpen(true)}
         onOpenStaffReport={() => setIsStaffReportInspectorOpen(true)}
+        isGhostBarOpen={isGhostBarOpen}
+        onToggleGhostBar={() => setIsGhostBarOpen((v) => !v)}
       />
 
       <EconomicCalendarStrip
@@ -3082,7 +3118,13 @@ export default function App() {
         activeAgreement={session.activeAgreement}
       />
 
-      <main className="no-print flex-1 p-4 grid grid-cols-1 lg:grid-cols-[324px_minmax(0,1fr)_372px] gap-4 items-start">
+      <main
+        className={`no-print flex-1 p-4 grid grid-cols-1 gap-4 items-start ${
+          session.playerRole === 'economy-minister'
+            ? 'lg:grid-cols-[348px_minmax(0,1fr)_372px]'
+            : 'lg:grid-cols-[324px_minmax(0,1fr)_372px]'
+        }`}
+      >
         {session.playerRole === 'economy-minister' ? (
           <EconomyMinisterControlsPanel
             current={current}
@@ -3092,7 +3134,6 @@ export default function App() {
             gameMode={session.gameMode}
             boardMode={boardMode}
             disabled={isEvaluating || isStandingOrderRunning || isMandateEnded || hasBlockingModal}
-            ministerCrossPreview={ministerCrossPreview}
             onMinisterPolicyChange={handleMinisterPolicyChange}
             onHaciendaBcraNegotiation={handleHaciendaBcraNegotiation}
             onMinisterLegislativeVote={handleMinisterLegislativeVote}
@@ -3100,12 +3141,9 @@ export default function App() {
             onLaunchExportWindow={handleLaunchExportWindow}
             onLaunchTaxMoratoria={handleLaunchTaxMoratoria}
             onLaunchBlanqueo={handleLaunchBlanqueo}
-            onSettleCammesaDebt={handleSettleCammesaDebt}
-            onLaunchPlanGas={handleLaunchEnergyPlan}
-            onToggleAntidumping={handleToggleAntidumping}
-            onToggleImportQuotas={handleToggleImportQuotas}
-            onSignTradeAgreement={handleSignTradeAgreement}
+            onToggleCustomsAudit={handleToggleCustomsAudit}
             onDualBondSwap={handleDualBondSwap}
+            onCurveExtensionSwap={handleCurveExtensionSwap}
             onIssueNyLawBond={handleIssueNyLawBond}
             onTreasuryFxPurchaseSource={handleTreasuryFxPurchaseSource}
             onApproveRigiProject={handleApproveRigiProject}
@@ -3113,6 +3151,11 @@ export default function App() {
             onSignRegionalPact={handleSignRegionalPact}
             onToggleBudgetReconduction={handleToggleBudgetReconduction}
             onProposeJointBcraPact={handleProposeJointBcraPact}
+            onSettleCammesaDebt={handleSettleCammesaDebt}
+            onLaunchEnergyPlan={handleLaunchEnergyPlan}
+            onToggleAntidumping={handleToggleAntidumping}
+            onToggleImportQuotas={handleToggleImportQuotas}
+            onSignTradeAgreement={handleSignTradeAgreement}
             onInjectSandboxShock={handleInjectSandboxShock}
             lastSandboxNotice={session.lastSandboxNotice}
           />
@@ -3214,12 +3257,21 @@ export default function App() {
           onToggleImportQuotas={handleToggleImportQuotas}
           onSignTradeAgreement={handleSignTradeAgreement}
           onExecuteDualBondSwap={handleDualBondSwap}
+          onExecuteCurveExtensionSwap={handleCurveExtensionSwap}
+          onSettleCammesaDebt={handleSettleCammesaDebt}
           onPurchaseTreasuryFx={handleTreasuryFxPurchaseSource}
           onMinisterSovereignBuyback={handleMinisterSovereignBuyback}
           onIssueNyLawBond={handleIssueNyLawBond}
           onNegotiateWithBcra={handleHaciendaBcraNegotiation}
           onProposeJointBcraPact={handleProposeJointBcraPact}
           onSelectStatementTemplate={(text) => handlePolicyChange({ statement: text })}
+          isGhostBarOpen={isGhostBarOpen}
+          speechTone={session.policy.ministerSpeechTone ?? 'tecnico-tranquilizador'}
+          onSpeechToneChange={(tone) => handlePolicyChange({ ministerSpeechTone: tone })}
+          customDeclaration={session.policy.ministerCustomDeclaration ?? ''}
+          onCustomDeclarationChange={(val) =>
+            handlePolicyChange({ ministerCustomDeclaration: val })
+          }
           disabled={isEvaluating || isMandateEnded || hasBlockingModal}
         />
 
@@ -3264,9 +3316,150 @@ export default function App() {
           provincialQuasiCurrency={current.provincialQuasiCurrency}
           onResolveProvincialScrip={handleResolveProvincialScrip}
           playerRole={session.playerRole}
-          ministerCrossPreview={ministerCrossPreview}
+          ministerCrossImpact={ministerCrossImpact}
+          aiBcraProfile={session.aiBcraProfile}
+          ministerModeState={current.ministerModeState}
+          speechTone={session.policy.ministerSpeechTone ?? 'tecnico-tranquilizador'}
+          onSpeechToneChange={(tone) => handlePolicyChange({ ministerSpeechTone: tone })}
+          customDeclaration={session.policy.ministerCustomDeclaration ?? ''}
+          onCustomDeclarationChange={(val) =>
+            handlePolicyChange({ ministerCustomDeclaration: val })
+          }
         />
       </main>
+
+      {/* Sticky Global Execution Footer Bar */}
+      {(() => {
+        const isStickyBlockedByStmt =
+          communicationRequirement.level === 'required' &&
+          session.policy.statement.trim().length < communicationRequirement.minChars;
+        const isStickyDisabled =
+          isEvaluating || isStandingOrderRunning || isMandateEnded || hasBlockingModal;
+        const projNext = liveBaseProjection.nextBaseSnapshot;
+        return (
+          <div
+            data-testid="sticky-execution-bar"
+            className="no-print sticky bottom-0 z-30 border-t border-[#222B3B] bg-[#0B1018]/95 backdrop-blur-md px-4 lg:px-5 py-2 flex flex-wrap items-center justify-between gap-3"
+          >
+            {session.playerRole === 'economy-minister' && ministerCrossImpact ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums">
+                <span className="text-slate-400">
+                  Res. Prim:{' '}
+                  <strong
+                    className={
+                      ministerCrossImpact.primaryBalancePctGdp >= 0
+                        ? 'text-emerald-400'
+                        : 'text-red-400'
+                    }
+                  >
+                    {ministerCrossImpact.primaryBalancePctGdp >= 0 ? '+' : ''}
+                    {formatNumber(ministerCrossImpact.primaryBalancePctGdp, 2)}% PBI
+                  </strong>
+                </span>
+                <span className="text-slate-400">
+                  IPC Est:{' '}
+                  <strong className="text-amber-300">
+                    {formatNumber(ministerCrossImpact.projectedInflationPct, 1)}%
+                  </strong>
+                </span>
+                <span className="text-slate-400">
+                  Act:{' '}
+                  <strong className="text-sky-300">
+                    {formatNumber(ministerCrossImpact.projectedActivityPts, 1)}
+                  </strong>
+                </span>
+                <span className="hidden sm:inline text-slate-400">
+                  Gobernabilidad:{' '}
+                  <strong
+                    className={
+                      ministerCrossImpact.governabilityPct >= 55
+                        ? 'text-emerald-300'
+                        : ministerCrossImpact.governabilityPct <= 35
+                          ? 'text-red-400'
+                          : 'text-amber-300'
+                    }
+                  >
+                    {ministerCrossImpact.governabilityPct}%
+                  </strong>
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums">
+                <span className="text-slate-400">
+                  Spread Real:{' '}
+                  <strong
+                    className={
+                      livePreviewData.exAnteRealSpreadPp >= 0 ? 'text-emerald-400' : 'text-red-400'
+                    }
+                  >
+                    {livePreviewData.exAnteRealSpreadPp >= 0 ? '+' : ''}
+                    {formatNumber(livePreviewData.exAnteRealSpreadPp, 2)} pp
+                  </strong>
+                </span>
+                <span className="text-slate-400">
+                  IPC Est:{' '}
+                  <strong className="text-amber-300">
+                    {formatNumber(projNext.monthlyInflation, 1)}%
+                  </strong>
+                </span>
+                <span className="text-slate-400">
+                  Res. Est:{' '}
+                  <strong className="text-sky-300">
+                    {formatUsdM(projNext.netReservesUsdM)}
+                  </strong>
+                </span>
+                <span className="hidden sm:inline text-slate-400">
+                  Act:{' '}
+                  <strong className="text-slate-200">
+                    {formatNumber(projNext.activityIndex, 1)}
+                  </strong>
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                disabled={isStickyDisabled || !hasModifiedControls}
+                onClick={handleResetTurnControls}
+                data-testid="sticky-reset-controls-btn"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-[#2A3549] bg-[#171E2C] hover:bg-[#1F293B] disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-xs font-medium cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Restaurar</span>
+              </button>
+              <button
+                type="button"
+                disabled={isStickyDisabled || isStickyBlockedByStmt}
+                onClick={handleExecuteTurn}
+                data-testid="sticky-execute-turn-btn"
+                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded font-semibold text-xs transition-colors cursor-pointer disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed ${
+                  session.playerRole === 'economy-minister'
+                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                }`}
+              >
+                {isEvaluating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                    <span>Evaluando...</span>
+                  </>
+                ) : isStickyBlockedByStmt ? (
+                  <>
+                    <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Comunicado (mín. {communicationRequirement.minChars})</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Ejecutar Mes</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       <LiveNewsTicker
         current={current}

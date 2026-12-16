@@ -1,22 +1,36 @@
+import { useState } from 'react';
 import {
   ArrowRightLeft,
   Banknote,
+  CalendarClock,
   Landmark,
   ShieldCheck,
   TrendingDown,
   Wallet,
 } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { normalizeEconomyMinisterPolicy } from '../engine/aiCounterpart';
-import { normalizeMinisterAdvancedState } from '../engine/etapa10MinisterEngine';
-import { build24MonthSovereignMaturityProfile } from '../engine/secretariatsEngine';
+import {
+  computeAuctionLiveMetrics,
+  normalizeMinisterAdvancedState,
+  normalizeSovereignMaturity24M,
+} from '../engine/etapa10MinisterEngine';
 import type {
   EconomyMinisterPolicy,
   FgsMarketSupportMode,
   MacroSnapshot,
+  SovereignMaturityBucket24M,
   TreasuryFxPurchaseSource,
 } from '../simulation/types';
-import { formatUsdM } from '../utils/formatters';
-import { SovereignMaturity24MChart } from './minister/SovereignMaturity24MChart';
+import { formatNumber, formatUsdM } from '../utils/formatters';
 
 export interface MinisterAccountsDebtTabProps {
   current: MacroSnapshot;
@@ -24,6 +38,7 @@ export interface MinisterAccountsDebtTabProps {
   disabled?: boolean;
   onUpdateMinisterPolicy: (patch: Partial<EconomyMinisterPolicy>) => void;
   onExecuteDualBondSwap?: () => void;
+  onExecuteCurveExtensionSwap?: () => void;
   onPurchaseTreasuryFx?: (source: TreasuryFxPurchaseSource) => void;
   onMinisterSovereignBuyback?: () => void;
   onIssueNyLawBond?: () => void;
@@ -49,6 +64,7 @@ export function MinisterAccountsDebtTab({
   disabled = false,
   onUpdateMinisterPolicy,
   onExecuteDualBondSwap,
+  onExecuteCurveExtensionSwap,
   onPurchaseTreasuryFx,
   onMinisterSovereignBuyback,
   onIssueNyLawBond,
@@ -56,6 +72,13 @@ export function MinisterAccountsDebtTab({
   const mp = normalizeEconomyMinisterPolicy(ministerPolicy);
   const mState = current.ministerModeState;
   const adv = normalizeMinisterAdvancedState(mState?.advanced);
+  const maturity24M = normalizeSovereignMaturity24M(adv.sovereignMaturity24M);
+  const chartMaturity24M = maturity24M.map((b) => ({ ...b, label: `M+${b.monthOffset}` }));
+  const [selectedOffset, setSelectedOffset] = useState<number>(1);
+
+  const selectedBucket: SovereignMaturityBucket24M =
+    maturity24M.find((b) => b.monthOffset === selectedOffset) ?? maturity24M[0];
+
   const countryRiskBps = current.capitalMarkets?.countryRiskBps ?? 1200;
   const treasuryCashTrn = current.treasuryAccountBalanceTrn ?? 0.8;
   const treasuryFxUsdM = current.treasuryFxBufferUsdM ?? 0;
@@ -64,6 +87,7 @@ export function MinisterAccountsDebtTab({
   const financialResultTrn = primaryResultTrn - debtInterestCostTrn;
   const rolloverPct = mState?.lastAuctionRolloverPct ?? 100;
   const canIssueNyBond = countryRiskBps < 750 && adv.nyLawBondCooldownTurns === 0;
+  const auctionMetrics = computeAuctionLiveMetrics(current, mp);
 
   // Sovereign maturity mix (LECAP / BONCER / Dollar-Linked / Duales)
   const dualShare = Math.min(45, adv.dualBondExposurePct);
@@ -71,14 +95,22 @@ export function MinisterAccountsDebtTab({
   const lecapEff = Math.round((mp.lecapSharePct / 100) * remainingShare);
   const boncerEff = Math.round((mp.boncerSharePct / 100) * remainingShare);
   const dlEff = Math.max(0, remainingShare - lecapEff - boncerEff);
-  const maturity24M = build24MonthSovereignMaturityProfile(current, mp);
+
+  const nearTerm6MTrn = maturity24M
+    .filter((b) => b.monthOffset <= 6)
+    .reduce((acc, b) => acc + b.fixedTrn + b.cerTrn + b.fxDualTrn, 0);
+  const total24MTrn = maturity24M.reduce(
+    (acc, b) => acc + b.fixedTrn + b.cerTrn + b.fxDualTrn,
+    0
+  );
 
   return (
     <div data-testid="minister-accounts-debt-tab" className="space-y-4">
       {/* Jurisdictional header */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200">
         <span className="font-medium">
-          Cuentas Públicas y Deuda Soberana del Tesoro: Resultado Primario/Financiero, Caja ARS/USD, Curva Soberana y Canjes.
+          Secretaría de Finanzas y Deuda Soberana: Resultado Primario/Financiero, Licitaciones
+          Multi-Instrumento, Perfil a 24 Meses y Canjes.
         </span>
         <span className="text-slate-400 font-mono">
           Base Monetaria y Pases: Balance BCRA (IA)
@@ -172,18 +204,119 @@ export function MinisterAccountsDebtTab({
         </div>
       </div>
 
-      {/* Curva de Vencimientos Soberanos (LECAP / BONCER / Dollar-Linked / Duales) */}
+      {/* Interactive 24-Month Sovereign Maturity Profile */}
+      <section
+        data-testid="sovereign-maturity-24m-card"
+        className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarClock className="w-4 h-4 text-emerald-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
+              Perfil de Vencimientos Soberanos a 24 Meses (ARS Billones eq.)
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-300">
+            <span>
+              Corto plazo (M+1..M+6):{' '}
+              <strong className="text-amber-300">${formatNumber(nearTerm6MTrn, 2)} B</strong>
+            </span>
+            <span>
+              Stock 24M: <strong className="text-sky-300">${formatNumber(total24MTrn, 2)} B</strong>
+            </span>
+          </div>
+        </div>
+
+        <div className="h-[210px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={chartMaturity24M}
+              margin={{ top: 6, right: 8, left: -14, bottom: 0 }}
+              onClick={(state) => {
+                const idx = Number(state?.activeTooltipIndex);
+                if (Number.isInteger(idx) && chartMaturity24M[idx]) {
+                  setSelectedOffset(chartMaturity24M[idx].monthOffset);
+                }
+              }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#1E2636" vertical={false} />
+              <XAxis
+                dataKey="label"
+                tick={{ fill: '#94a3b8', fontSize: 10 }}
+                interval={1}
+                axisLine={{ stroke: '#253045' }}
+              />
+              <YAxis
+                tick={{ fill: '#94a3b8', fontSize: 10 }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(v) => `$${v}B`}
+              />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: '#0E131D',
+                  borderColor: '#334155',
+                  fontSize: '11px',
+                  borderRadius: '6px',
+                }}
+                formatter={(value: unknown, name: unknown) => [
+                  `$${Number(value).toFixed(2)} B`,
+                  String(name),
+                ]}
+              />
+              <Bar dataKey="fixedTrn" name="LECAP / BONCAP" stackId="a" fill="#0ea5e9" />
+              <Bar dataKey="cerTrn" name="BONCER (CER)" stackId="a" fill="#f59e0b" />
+              <Bar
+                dataKey="fxDualTrn"
+                name="Dollar-Linked / Dual / Ley NY"
+                stackId="a"
+                fill="#10b981"
+                radius={[2, 2, 0, 0]}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        {/* Interactive selected bucket inspection + curve extension action */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+          <div className="flex flex-wrap items-center gap-3 font-mono">
+            <span className="text-slate-400">
+              Mes seleccionado:{' '}
+              <strong className="text-slate-100">M+{selectedBucket.monthOffset}</strong>
+            </span>
+            <span className="text-sky-300">LECAP ${selectedBucket.fixedTrn.toFixed(2)}B</span>
+            <span className="text-amber-300">CER ${selectedBucket.cerTrn.toFixed(2)}B</span>
+            <span className="text-emerald-300">
+              FX/Dual ${selectedBucket.fxDualTrn.toFixed(2)}B
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="btn-debt-curve-extension"
+            disabled={disabled || !onExecuteCurveExtensionSwap}
+            onClick={() => onExecuteCurveExtensionSwap?.()}
+            className="px-3 py-1 rounded text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 disabled:opacity-45 cursor-pointer"
+          >
+            Canje Voluntario Extensión de Curva (-30 pb RP)
+          </button>
+        </div>
+      </section>
+
+      {/* Curva de Vencimientos Soberanos & Licitación Multi-Instrumento */}
       <section className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Banknote className="w-4 h-4 text-sky-400" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
-              Perfil y Composición de Deuda Soberana (LECAP · BONCER · Dollar-Linked · Duales)
+              Licitación Primaria Multi-Instrumento (LECAP · BONCER · Dollar-Linked · Duales)
             </h3>
           </div>
-          <span className="text-[11px] font-mono text-slate-400">
-            Premio Licitación: {mp.auctionCutOffSpreadPp >= 0 ? '+' : ''}
-            {mp.auctionCutOffSpreadPp.toFixed(1)} pp · Buffer Canje Dual: {adv.dualBondSwapBufferTurns}m
+          <span className="text-[11px] font-mono text-slate-300">
+            Corte: <strong className="text-amber-300">{auctionMetrics.cutOffTnaPct}% TNA</strong> (
+            {auctionMetrics.cutOffTemPct}% TEM) · Costo Fut.:{' '}
+            <strong className="text-sky-300">
+              {auctionMetrics.futureFinancialCostPctGdp.toFixed(2)}% PBI
+            </strong>
           </span>
         </div>
 
@@ -231,9 +364,6 @@ export function MinisterAccountsDebtTab({
             Bonos Duales {dualShare}%
           </span>
         </div>
-
-        {/* Interactive 24-month Sovereign Maturity Profile */}
-        <SovereignMaturity24MChart profile={maturity24M} />
 
         {/* Operations grid: Dual Swap, ANSES FGS, Treasury FX Purchase, Sovereign Buyback / NY Law */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80">

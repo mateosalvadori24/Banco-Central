@@ -7,7 +7,6 @@ import {
   Plane,
   ShieldAlert,
   ShieldCheck,
-  TrendingDown,
 } from 'lucide-react';
 import {
   evaluateMultilateralEligibility,
@@ -16,14 +15,19 @@ import {
   normalizeMultilateralCreditsState,
 } from '../engine/macroEngine';
 import { normalizeEconomyMinisterPolicy } from '../engine/aiCounterpart';
-import { normalizeMinisterAdvancedState } from '../engine/etapa10MinisterEngine';
+import {
+  normalizeDisaggregatedTaxMatrix,
+  normalizeMinisterAdvancedState,
+} from '../engine/etapa10MinisterEngine';
 import {
   BILATERAL_TRADE_AGREEMENT_LIST,
   normalizeTradePolicyState,
 } from '../engine/jurisdictionEngine';
 import type {
   BilateralTradeAgreementId,
+  BoardComplexityMode,
   CepoLayers,
+  DistortiveTaxCutLevel,
   EconomyMinisterPolicy,
   LiquidityAgreement,
   MacroSnapshot,
@@ -35,17 +39,17 @@ import { formatUsdM } from '../utils/formatters';
 export interface MinisterExternasTabProps {
   current: MacroSnapshot;
   ministerPolicy: EconomyMinisterPolicy;
+  boardMode?: BoardComplexityMode;
   cepoLayers: CepoLayers;
   activeAgreement: LiquidityAgreement | null;
   lastDiplomacyNotice: string | null;
   onUpdateMinisterPolicy: (patch: Partial<EconomyMinisterPolicy>) => void;
+  onToggleCustomsAudit?: () => void;
   onToggleAntidumping?: () => void;
   onToggleImportQuotas?: () => void;
   onSignTradeAgreement?: (agreementId: BilateralTradeAgreementId) => void;
   onDisburseMultilateral: (institutionId: MultilateralInstitutionId) => void;
   onExecuteInvestorRoadshow: (speechTone: RoadshowSpeechTone) => void;
-  onMinisterSovereignBuyback?: () => void;
-  onIssueNyLawBond?: () => void;
   onRequestProactiveImfAdvance: () => void;
   disabled?: boolean;
 }
@@ -73,17 +77,17 @@ const ROADSHOW_TONES: { id: RoadshowSpeechTone; label: string; hint: string }[] 
 export function MinisterExternasTab({
   current,
   ministerPolicy,
+  boardMode = 'technical',
   cepoLayers,
   activeAgreement,
   lastDiplomacyNotice,
   onUpdateMinisterPolicy,
+  onToggleCustomsAudit,
   onToggleAntidumping,
   onToggleImportQuotas,
   onSignTradeAgreement,
   onDisburseMultilateral,
   onExecuteInvestorRoadshow,
-  onMinisterSovereignBuyback,
-  onIssueNyLawBond,
   onRequestProactiveImfAdvance,
   disabled = false,
 }: MinisterExternasTabProps) {
@@ -91,13 +95,15 @@ export function MinisterExternasTab({
     useState<RoadshowSpeechTone>('pragmatic-anchor');
 
   const mp = normalizeEconomyMinisterPolicy(ministerPolicy);
+  const taxMatrix = normalizeDisaggregatedTaxMatrix(mp.taxMatrix);
+  const paisCutLevel: DistortiveTaxCutLevel = mp.paisTaxCutLevel ?? 0;
+  const isExecutive = boardMode === 'executive';
   const adv = normalizeMinisterAdvancedState(current.ministerModeState?.advanced);
   const trade = normalizeTradePolicyState(adv.tradePolicy);
   const multilateral = normalizeMultilateralCreditsState(current.multilateralCredits);
   const roadshow = normalizeInvestorRoadshowState(current.investorRoadshow);
 
   const countryRiskBps = current.capitalMarkets?.countryRiskBps ?? 1200;
-  const canIssueNyBond = countryRiskBps < 750 && adv.nyLawBondCooldownTurns === 0;
   const isImfActive = activeAgreement?.type === 'imf-facility';
   const imfCanAdvance =
     isImfActive &&
@@ -117,10 +123,10 @@ export function MinisterExternasTab({
       {/* Clean delegation banner */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200">
         <span className="font-medium">
-          Relaciones Externas (Diplomacia y Comercio): Aranceles, Antidumping, Acuerdos Comerciales, BID/BM/CAF, Wall Street y Metas Fiscales FMI.
+          Externas (Diplomacia y Comercio): Aranceles, Impuesto PAÍS, Aduana, Antidumping, Cupos, Acuerdos Bilaterales, BID/BM/CAF, Roadshows y FMI.
         </span>
         <span className="text-slate-400 font-mono">
-          Swap PBOC, SML Brasil y Oro BIS delegados al BCRA (IA)
+          Bonos Ley NY y Recompra en Cuentas y Deuda
         </span>
       </div>
 
@@ -133,7 +139,7 @@ export function MinisterExternasTab({
         </div>
       )}
 
-      {/* 1. Comercio Exterior Real, Aranceles y Acuerdos Comerciales Bilaterales */}
+      {/* 1. Comercio Exterior Real, Aranceles, Fiscalización Aduanera y Acuerdos Bilaterales */}
       <section
         data-testid="minister-real-trade-section"
         className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3"
@@ -142,7 +148,7 @@ export function MinisterExternasTab({
           <div className="flex items-center gap-2">
             <Globe2 className="w-4 h-4 text-emerald-400" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
-              Comercio Exterior Real, Aranceles y Acuerdos Comerciales
+              Comercio Exterior, Aranceles, Aduana y Acuerdos Comerciales
             </h3>
           </div>
           <span className="text-[11px] font-mono text-slate-400">
@@ -150,28 +156,117 @@ export function MinisterExternasTab({
           </span>
         </div>
 
-        {/* Aranceles + Antidumping + Cupos */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5">
-            <div className="flex items-center justify-between text-[11px] mb-1.5">
-              <span className="font-semibold text-slate-200">Aranceles e Imp. Importación</span>
-              <span className="font-mono text-sky-300">{mp.fxTaxAndTariffsPct}%</span>
+        {/* Aranceles + Impuesto PAÍS / Tasa Estadística + Aduana + Antidumping + Cupos */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 space-y-2">
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-1">
+                <span className="font-semibold text-slate-200">Aranceles e Imp. Impo.</span>
+                <span className="font-mono text-sky-300">
+                  {mp.fxTaxAndTariffsPct}%{!isExecutive ? ` / ${taxMatrix.tasaEstadisticaPct}%` : ''}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={35}
+                step={1}
+                disabled={disabled}
+                data-testid="slider-fx-tariffs"
+                value={mp.fxTaxAndTariffsPct}
+                onChange={(e) =>
+                  onUpdateMinisterPolicy({ fxTaxAndTariffsPct: Number(e.target.value) })
+                }
+                className="w-full accent-sky-400"
+              />
             </div>
-            <input
-              type="range"
-              min={0}
-              max={35}
-              step={1}
-              disabled={disabled}
-              value={mp.fxTaxAndTariffsPct}
-              onChange={(e) =>
-                onUpdateMinisterPolicy({ fxTaxAndTariffsPct: Number(e.target.value) })
-              }
-              className="w-full accent-sky-400"
-            />
-            <div className="text-[10px] text-slate-400 mt-1">
-              Subir recauda y frena importaciones, pero presiona IPC y brecha cambiaria.
+
+            {!isExecutive && (
+              <div>
+                <div className="flex items-center justify-between text-[10px] mb-0.5">
+                  <span className="text-slate-400">Tasa Estadística Aduanera</span>
+                  <span className="font-mono text-sky-300">{taxMatrix.tasaEstadisticaPct}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={3}
+                  step={0.5}
+                  disabled={disabled}
+                  data-testid="slider-tasa-estadistica"
+                  value={taxMatrix.tasaEstadisticaPct}
+                  onChange={(e) =>
+                    onUpdateMinisterPolicy({
+                      taxMatrix: { ...taxMatrix, tasaEstadisticaPct: Number(e.target.value) },
+                    })
+                  }
+                  className="w-full accent-sky-500 h-1"
+                />
+              </div>
+            )}
+
+            <div className="pt-1 border-t border-slate-800/80 space-y-1">
+              <div className="flex justify-between text-[10px]">
+                <span className="text-slate-300">Impuesto PAÍS</span>
+                <span className="font-mono text-sky-300">
+                  {paisCutLevel === 0 ? 'Pleno' : paisCutLevel === 1 ? '-50%' : 'Eliminado'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {([0, 1, 2] as DistortiveTaxCutLevel[]).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    disabled={disabled}
+                    data-testid={`btn-pais-cut-${lvl}`}
+                    onClick={() => onUpdateMinisterPolicy({ paisTaxCutLevel: lvl })}
+                    className={`py-1 rounded text-[9.5px] font-mono border transition-colors cursor-pointer ${
+                      paisCutLevel === lvl
+                        ? 'bg-sky-950/60 border-sky-400 text-sky-200 font-semibold'
+                        : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {lvl === 0 ? 'Pleno' : lvl === 1 ? '-50%' : '0%'}
+                  </button>
+                ))}
+              </div>
             </div>
+          </div>
+
+          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 flex flex-col justify-between gap-2">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-200">
+                  Auditoría Aduanera
+                </span>
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                    adv.customsAuditActive
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {adv.customsAuditActive ? 'ACTIVA' : 'INACTIVA'}
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1">
+                Fiscaliza subfacturación e importaciones SIRA (+USD 110M/m y reduce evasión aduanera).
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="btn-toggle-customs-audit"
+              aria-pressed={Boolean(adv.customsAuditActive)}
+              disabled={disabled || !onToggleCustomsAudit}
+              onClick={() => onToggleCustomsAudit?.()}
+              className={`w-full py-1 px-2 rounded text-[11px] font-semibold border cursor-pointer ${
+                adv.customsAuditActive
+                  ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200'
+                  : 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200'
+              }`}
+            >
+              {adv.customsAuditActive ? 'Auditoría Activa (+USD 110M)' : 'Activar Auditoría Aduana'}
+            </button>
           </div>
 
           <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 flex flex-col justify-between gap-2">
@@ -245,7 +340,7 @@ export function MinisterExternasTab({
           </div>
         </div>
 
-        {/* Acuerdos Comerciales Bilaterales */}
+        {/* Acuerdos Comerciales Bilaterales (4 acuerdos incl. Asia) */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-800/80">
           {BILATERAL_TRADE_AGREEMENT_LIST.map((ag) => {
             const signed = trade.signedAgreements.includes(ag.id);
@@ -339,7 +434,7 @@ export function MinisterExternasTab({
                   onClick={() => onDisburseMultilateral(id)}
                   className="w-full py-1.5 px-2.5 rounded text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {alreadyDisbursed ? 'Desembolsado' : `Gestionar Desembolso`}
+                  {alreadyDisbursed ? 'Desembolsado' : 'Gestionar Desembolso'}
                 </button>
               </div>
             );
@@ -347,7 +442,7 @@ export function MinisterExternasTab({
         </div>
       </section>
 
-      {/* 3. Mercados Financieros, Wall Street, Bonos Ley NY y Metas Fiscales FMI */}
+      {/* 3. Roadshows con Bonistas y Metas Fiscales FMI */}
       <section
         data-testid="minister-wallstreet-imf-section"
         className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3"
@@ -356,16 +451,15 @@ export function MinisterExternasTab({
           <div className="flex items-center gap-2">
             <Plane className="w-4 h-4 text-amber-400" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
-              Mercados Financieros Internacionales, Bonistas y FMI
+              Roadshows con Bonistas y Metas Fiscales FMI
             </h3>
           </div>
           <span className="text-[11px] font-mono text-slate-300">
-            Riesgo País: <strong className="text-amber-300">{Math.round(countryRiskBps)} pb</strong> · Caja USD Tesoro:{' '}
-            <strong className="text-emerald-300">{formatUsdM(current.treasuryFxBufferUsdM ?? 0)}</strong>
+            Riesgo País: <strong className="text-amber-300">{Math.round(countryRiskBps)} pb</strong>
           </span>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {/* Roadshow Wall Street / Londres */}
           <div className="rounded-md border border-slate-800 bg-slate-900/50 p-3 flex flex-col justify-between gap-2">
             <div>
@@ -410,47 +504,6 @@ export function MinisterExternasTab({
                 ? `Disponible en ${roadshow.cooldownMonthsRemaining} turnos`
                 : 'Lanzar Roadshow de Bonistas'}
             </button>
-          </div>
-
-          {/* Recompra Soberana + Emisión Bonos Ley NY */}
-          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-3 flex flex-col justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100 mb-1">
-                <TrendingDown className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Deuda Externa: Recompra y Ley NY</span>
-              </div>
-              <p className="text-[10px] text-slate-400 leading-relaxed">
-                Recomprá bonos soberanos bajo la par usando Caja USD del Tesoro (-85 pb RP) o volvé a emitir bajo Ley NY cuando el Riesgo País baje de 750 pb (+USD 1.500M).
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <button
-                type="button"
-                data-testid="btn-externas-sovereign-buyback"
-                disabled={
-                  disabled ||
-                  !onMinisterSovereignBuyback ||
-                  (current.treasuryFxBufferUsdM ?? 0) < 300
-                }
-                onClick={() => onMinisterSovereignBuyback?.()}
-                className="w-full py-1.5 px-2.5 rounded text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 disabled:opacity-40 cursor-pointer"
-              >
-                Recompra Soberana (-USD 300M · -85 pb RP)
-              </button>
-              <button
-                type="button"
-                data-testid="btn-externas-ny-law-bond"
-                disabled={disabled || !onIssueNyLawBond || !canIssueNyBond}
-                onClick={() => onIssueNyLawBond?.()}
-                className="w-full py-1.5 px-2.5 rounded text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 disabled:opacity-40 cursor-pointer"
-              >
-                {canIssueNyBond
-                  ? 'Emitir Bono Ley NY (+USD 1.500M)'
-                  : countryRiskBps >= 750
-                    ? `Ley NY bloqueada (RP ${Math.round(countryRiskBps)} ≥ 750 pb)`
-                    : `Ley NY enfría (${adv.nyLawBondCooldownTurns}m)`}
-              </button>
-            </div>
           </div>
 
           {/* Metas Fiscales y Estructurales FMI */}

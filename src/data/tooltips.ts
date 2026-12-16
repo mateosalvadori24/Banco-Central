@@ -700,13 +700,13 @@ export const MACRO_TOOLTIPS: Record<MacroTooltipKey, MacroTooltipEntry> = {
       'Dejar vencer el proyecto sin respuesta o ceder en exceso debilita la autonomía monetaria, eleva la tasa exigida en licitaciones o desancla expectativas.',
   },
   presidentTraits: {
-    title: 'Árbol de Rasgos Dinámico del Presidente',
+    title: 'Árbol de Rasgos Dinámicos de Gestión',
     definition:
-      'Rasgos acumulativos (Nivel I y Nivel II) que desbloquea tu gestión según tus decisiones sostenidas: Halcón Monetario, Desarrollista Pragmático o Arquitecto Cambiario.',
+      'Rasgos acumulativos (Nivel I y Nivel II) que desbloquea tu gestión según tus decisiones sostenidas (BCRA: Halcón Monetario, Desarrollista, Arquitecto Cambiario, Saneador; Hacienda: Tijera de Oro, Arquitecto del Rollover, Domador de Gobernadores, Reformador Estructural).',
     positiveEffects:
-      'Cada nivel desbloqueado otorga bonificaciones pasivas permanentes en credibilidad, amortiguación de actividad o compresión de brecha y acumulación de reservas.',
+      'Cada nivel desbloqueado otorga bonificaciones pasivas permanentes en credibilidad, sintonía institucional, compresión de brecha/riesgo o menor prima en licitaciones.',
     risks:
-      'Cada especialización conlleva un trade-off estructural (por ejemplo, mayor exigencia de tasa, leve sesgo inflacionario o sensibilidad cambiaria).',
+      'Cada especialización exige consistencia sostenida y conlleva equilibrios políticos o macroeconómicos.',
   },
   shortChallenges: {
     title: 'Desafíos Rápidos (12 Turnos) y Semilla Competitiva',

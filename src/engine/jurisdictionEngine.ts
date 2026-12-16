@@ -1,9 +1,13 @@
 import type {
   BilateralTradeAgreementId,
+  CompetitionPolicyMode,
   EnergyInfrastructureState,
   MacroSnapshot,
   MinisterTradePolicyState,
+  PensionMobilityFormula,
+  ProductiveCreditLineMode,
   SefycSupervisionState,
+  SmvmUpdateMode,
   WageBargainingHomologationMode,
 } from '../simulation/types';
 
@@ -266,6 +270,26 @@ export function normalizeWageBargainingMode(v: unknown): WageBargainingHomologat
   return 'pauta-acordada';
 }
 
+export function normalizeCompetitionPolicyMode(v: unknown): CompetitionPolicyMode {
+  if (v === 'acuerdos-precios' || v === 'apertura-disciplinadora') return v;
+  return 'libre-competencia';
+}
+
+export function normalizeProductiveCreditLineMode(v: unknown): ProductiveCreditLineMode {
+  if (v === 'pyme-bonificada' || v === 'inversion-exportadora') return v;
+  return 'inactiva';
+}
+
+export function normalizePensionMobilityFormula(v: unknown): PensionMobilityFormula {
+  if (v === 'recaudacion-salarios' || v === 'bonos-minima') return v;
+  return 'ipc-mensual';
+}
+
+export function normalizeSmvmUpdateMode(v: unknown): SmvmUpdateMode {
+  if (v === 'prudente' || v === 'recuperacion') return v;
+  return 'indexado-ipc';
+}
+
 export interface BilateralTradeAgreementSpec {
   id: BilateralTradeAgreementId;
   name: string;
@@ -308,15 +332,15 @@ export const BILATERAL_TRADE_AGREEMENT_CATALOG: Record<
   },
   'acuerdo-asia': {
     id: 'acuerdo-asia',
-    name: 'Acuerdo Comercial Asia-Pacífico (China / ASEAN / India)',
-    partnerLabel: 'Asia-Pacífico',
-    monthlyReservesUsdM: 190,
-    activityBonusPts: 0.42,
-    cpiImpactPp: -0.16,
+    name: 'Acuerdo Estratégico Asia / Indo-Pacífico',
+    partnerLabel: 'Asia (China / India / ASEAN)',
+    monthlyReservesUsdM: 210,
+    activityBonusPts: 0.5,
+    cpiImpactPp: -0.15,
     countryRiskCutBps: -45,
-    initialUnrestFriction: 3,
+    initialUnrestFriction: 2,
     description:
-      'Amplía cuotas de agroalimentos, carnes, litio y GNL hacia mercados asiáticos (+USD 190M/m, -0,16 pp IPC).',
+      'Protocolos fitosanitarios de carnes, granos, litio y bienes industriales asiáticos (+USD 210M/m, -0,15 pp IPC).',
   },
   'mercosur-ampliado': {
     id: 'mercosur-ampliado',
