@@ -98,6 +98,9 @@ export function MandateOutcomeModal({
   const isVictory = assessment.outcome === 'victory';
   const isPartial = assessment.outcome === 'term-completed-partial';
   const isSovereignDefault = assessment.outcome === 'gameover-sovereign-default';
+  const isFiscalCollapse = assessment.outcome === 'gameover-fiscal-collapse';
+  const isSocialUnrest = assessment.outcome === 'gameover-social-unrest';
+  const isEconomyMinister = finalState.playerRole === 'economy-minister';
   const displayedArchetype = finalReport?.archetype ?? assessment.historicalStyle;
   const displayedLead = finalReport?.chronicleLead ?? assessment.historicalDescription;
   const achievements = evaluateMandateAchievements(mandateHistory, turnLogs, assessment);
@@ -120,7 +123,11 @@ export function MandateOutcomeModal({
         ? 'MANDATO COMPLETO (PARCIAL)'
         : isSovereignDefault
           ? 'DEFAULT Y REESTRUCTURACIÓN SOBERANA'
-          : 'DESTITUCIÓN / SALIDA ANTICIPADA';
+          : isFiscalCollapse
+            ? 'COLAPSO FISCAL EN HACIENDA'
+            : isSocialUnrest
+              ? 'ESTALLIDO SOCIAL / PARO GENERAL'
+              : 'DESTITUCIÓN / SALIDA ANTICIPADA';
 
   const unlockedTraits = (finalState.presidentTraits?.traits ?? []).filter((t) => t.level > 0);
   const unlockedTraitsSummary =
@@ -244,7 +251,7 @@ export function MandateOutcomeModal({
         <section className="mt-5 p-4 bg-[#111621] border border-[#253045] rounded-md">
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs font-mono text-slate-400">
-              Arquetipo de Banquero Central
+              {isEconomyMinister ? 'Perfil de Ministro de Economía' : 'Arquetipo de Banquero Central'}
             </div>
             {isLoadingReport && (
               <div className="inline-flex items-center gap-1.5 text-[11px] font-mono text-amber-400">
@@ -572,7 +579,9 @@ export function MandateOutcomeModal({
         <section className="mt-5 border border-[#222B3B] rounded-md overflow-hidden bg-[#111621]">
           <div className="px-4 py-2.5 border-b border-[#1E2636]">
             <h3 className="font-display text-sm font-semibold text-slate-100">
-              Cómo recibiste el BCRA vs. Cómo lo dejaste
+              {isEconomyMinister
+                ? 'Cómo recibiste la Economía vs. Cómo la dejaste'
+                : 'Cómo recibiste el BCRA vs. Cómo lo dejaste'}
             </h3>
           </div>
           <table className="w-full text-xs border-collapse">

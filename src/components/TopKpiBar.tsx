@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   TrendingUp,
   Vote,
+  X,
 } from 'lucide-react';
 import {
   BASE_USD_ENCAJES_USD_M,
@@ -26,6 +28,7 @@ import {
   getItcrmRegimeStatus,
   PRESIDENT_ARCHETYPES,
 } from '../engine/macroEngine';
+import { AI_BCRA_PROFILES, normalizeMinisterModeState } from '../engine/aiCounterpart';
 import { TOTAL_MANDATE_MONTHS } from '../simulation/scenarios';
 import type { BoardComplexityMode, GameMode, MacroSnapshot, RofexContract } from '../simulation/types';
 import {
@@ -161,6 +164,137 @@ function buildReservesBreakdown(current: MacroSnapshot): TooltipBreakdownData {
   };
 }
 
+function buildFxGapBreakdown(current: MacroSnapshot): TooltipBreakdownData | undefined {
+  const bd = current.lastTurnBreakdown;
+  if (!bd || !bd.fxGapFactors || bd.fxGapFactors.length === 0) return undefined;
+  const delta = bd.fxGapDeltaPp ?? 0;
+  return {
+    heading: '¿Por qué cambió la Brecha? (último turno)',
+    totalFormatted: formatSignedDelta(delta, 1, ' pp'),
+    totalTone: delta < 0 ? 'positive' : delta > 0 ? 'negative' : 'neutral',
+    items: bd.fxGapFactors.map((f) => ({
+      label: f.label,
+      formattedValue: formatSignedDelta(f.value, 1, ' pp'),
+      tone: f.value < 0 ? 'positive' : f.value > 0 ? 'negative' : 'neutral',
+    })),
+  };
+}
+
+function buildActivityBreakdown(current: MacroSnapshot): TooltipBreakdownData | undefined {
+  const bd = current.lastTurnBreakdown;
+  if (!bd || !bd.activityFactors || bd.activityFactors.length === 0) return undefined;
+  const delta = bd.activityDeltaPts ?? 0;
+  return {
+    heading: '¿Por qué cambió la Actividad? (último turno)',
+    totalFormatted: formatSignedDelta(delta, 1, ' pts'),
+    totalTone: delta > 0 ? 'positive' : delta < 0 ? 'negative' : 'neutral',
+    items: bd.activityFactors.map((f) => ({
+      label: f.label,
+      formattedValue: formatSignedDelta(f.value, 2, ' pts'),
+      tone: f.value > 0 ? 'positive' : f.value < 0 ? 'negative' : 'neutral',
+    })),
+  };
+}
+
+type CauseKpiKey = 'inflation' | 'fxGap' | 'reserves' | 'activity';
+
+interface KpiCausePopoverProps {
+  kpiKey: CauseKpiKey;
+  title: string;
+  dateLabel: string;
+  align?: 'left' | 'right';
+  netDeltaLabel: string;
+  netTone: 'positive' | 'negative' | 'neutral';
+  factors: Array<{ label: string; formattedValue: string; tone: 'positive' | 'negative' | 'neutral' }>;
+  emptyMessage: string;
+  onClose: () => void;
+}
+
+function KpiCausePopover({
+  kpiKey,
+  title,
+  dateLabel,
+  align = 'left',
+  netDeltaLabel,
+  netTone,
+  factors,
+  emptyMessage,
+  onClose,
+}: KpiCausePopoverProps) {
+  return (
+    <div
+      role="dialog"
+      aria-label={`Desglose causal de ${title}`}
+      data-testid={`kpi-cause-popover-${kpiKey}`}
+      className={`absolute top-full mt-1.5 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-md bg-[#0E1420] border border-amber-500/45 shadow-2xl p-3 text-left ${
+        align === 'right' ? 'right-0' : 'left-0'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#1E2636]">
+        <div className="min-w-0">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400">
+            ¿Por qué pasó esto? · {dateLabel}
+          </div>
+          <div className="text-xs font-semibold text-slate-100 mt-0.5 truncate">{title}</div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={`Cerrar desglose de ${title}`}
+          className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-[#1B2436] cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+
+      {factors.length === 0 ? (
+        <p className="mt-2 text-[11px] text-slate-400 leading-snug">{emptyMessage}</p>
+      ) : (
+        <>
+          <div className="mt-2 flex items-center justify-between text-[11px] font-mono tabular-nums bg-[#0A0F18] px-2 py-1.5 rounded border border-[#1B2333]">
+            <span className="text-slate-400 font-sans">Variación neta último turno</span>
+            <span
+              className={`font-semibold ${
+                netTone === 'positive'
+                  ? 'text-emerald-400'
+                  : netTone === 'negative'
+                    ? 'text-red-400'
+                    : 'text-slate-200'
+              }`}
+            >
+              {netDeltaLabel}
+            </span>
+          </div>
+
+          <ul className="mt-2 space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+            {factors.map((f, idx) => (
+              <li
+                key={`${kpiKey}-f-${idx}`}
+                className="flex items-center justify-between gap-2 text-[11px] leading-snug"
+              >
+                <span className="text-slate-300 truncate" title={f.label}>
+                  {f.label}
+                </span>
+                <span
+                  className={`font-mono tabular-nums font-semibold whitespace-nowrap shrink-0 ${
+                    f.tone === 'positive'
+                      ? 'text-emerald-400'
+                      : f.tone === 'negative'
+                        ? 'text-red-400'
+                        : 'text-slate-300'
+                  }`}
+                >
+                  {f.formattedValue}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function TopKpiBar({
   scenarioName,
   competitiveSeed,
@@ -234,6 +368,41 @@ export function TopKpiBar({
     : Math.min(effectiveEndMonth, Math.ceil((current.month + 0.01) / 3) * 3);
   const inflationBreakdown = buildInflationBreakdown(current);
   const reservesBreakdown = buildReservesBreakdown(current);
+  const fxGapBreakdown = buildFxGapBreakdown(current);
+  const activityBreakdown = buildActivityBreakdown(current);
+  const [openCauseKpi, setOpenCauseKpi] = useState<CauseKpiKey | null>(null);
+  const kpiStripRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openCauseKpi) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenCauseKpi(null);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (kpiStripRef.current && !kpiStripRef.current.contains(e.target as Node)) {
+        setOpenCauseKpi(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [openCauseKpi]);
+
+  const toggleCauseKpi = (key: CauseKpiKey) => {
+    setOpenCauseKpi((prevKey) => (prevKey === key ? null : key));
+  };
+
+  const reservesFlowItems = (current.lastTurnBreakdown?.reservesFactors ?? []).map((f) => ({
+    label: f.label,
+    formattedValue: formatSignedIntDelta(f.value, 'USD ', 'M'),
+    tone: (f.value > 0 ? 'positive' : f.value < 0 ? 'negative' : 'neutral') as
+      | 'positive'
+      | 'negative'
+      | 'neutral',
+  }));
   const encajeMetrics = calculateEncajeRunMetrics(current.netReservesUsdM);
   const electoralCycle = getElectoralCycleState(current.month);
   const seasonalCycle = getArgentineSeasonalCycle(current.month);
@@ -283,6 +452,11 @@ export function TopKpiBar({
       : managementStyle?.tone === 'sky'
         ? 'bg-sky-950/65 border-sky-400/55 text-sky-200'
         : 'bg-amber-950/65 border-amber-400/55 text-amber-200';
+  const isEconomyMinister = current.playerRole === 'economy-minister';
+  const ministerModeState = isEconomyMinister
+    ? normalizeMinisterModeState(current.ministerModeState)
+    : null;
+  const aiBcraSpec = ministerModeState ? AI_BCRA_PROFILES[ministerModeState.aiBcraProfile] : null;
   const activeBlackSwan = globalCtx.activeBlackSwan ?? null;
   const atmosphere = evaluateVisualAtmosphere(current, previous);
   const isRedAlert = atmosphere.mode === 'red-alert';
@@ -336,16 +510,38 @@ export function TopKpiBar({
               Seed: {competitiveSeed}
             </span>
           )}
-          {archetypeSpec && (
-            <MacroTooltip tooltipKey="presidentArchetype" preferredPlacement="bottom" showIcon={false}>
+          {isEconomyMinister ? (
+            <>
               <span
-                data-testid="president-archetype-badge"
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10.5px] font-mono font-semibold whitespace-nowrap shrink-0 ${archetypeBadgeClass}`}
+                data-testid="player-role-badge"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10.5px] font-mono font-semibold whitespace-nowrap shrink-0 bg-emerald-950/65 border-emerald-500/50 text-emerald-200"
               >
-                <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
-                <span>{archetypeSpec.shortLabel}</span>
+                <Building2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>Ministro de Economía</span>
               </span>
-            </MacroTooltip>
+              {aiBcraSpec && (
+                <span
+                  data-testid="top-bar-ai-bcra-badge"
+                  title={aiBcraSpec.doctrineSummary}
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10.5px] font-mono font-semibold whitespace-nowrap shrink-0 bg-sky-950/55 border-sky-500/45 text-sky-200"
+                >
+                  <Landmark className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>IA: {aiBcraSpec.shortLabel}</span>
+                </span>
+              )}
+            </>
+          ) : (
+            archetypeSpec && (
+              <MacroTooltip tooltipKey="presidentArchetype" preferredPlacement="bottom" showIcon={false}>
+                <span
+                  data-testid="president-archetype-badge"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10.5px] font-mono font-semibold whitespace-nowrap shrink-0 ${archetypeBadgeClass}`}
+                >
+                  <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{archetypeSpec.shortLabel}</span>
+                </span>
+              </MacroTooltip>
+            )
           )}
           {managementStyle && (
             <MacroTooltip tooltipKey="managementStyle" preferredPlacement="bottom" showIcon={false}>
@@ -724,11 +920,12 @@ export function TopKpiBar({
 
       {/* High-density 8-column Bloomberg KPI Strip */}
       <div
+        ref={kpiStripRef}
         aria-label="Indicadores macroeconómicos clave"
         className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-[#1E2636]"
       >
         {/* 1. Inflación Mensual & REM / Interanual */}
-        <div className="px-3.5 py-2">
+        <div className="relative px-3.5 py-2">
           <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
             <MacroTooltip
               tooltipKey="inflation"
@@ -737,16 +934,32 @@ export function TopKpiBar({
             >
               <span className="truncate">Inflación M/M</span>
             </MacroTooltip>
-            <DeltaIndicator
-              delta={current.monthlyInflation - prev.monthlyInflation}
-              decimals={1}
-              suffix=" pp"
-              lowerIsBetter
-            />
+            <button
+              type="button"
+              data-testid="kpi-cause-trigger-inflation"
+              aria-expanded={openCauseKpi === 'inflation'}
+              aria-label="¿Por qué cambió Inflación Mensual?"
+              title="Clic para ver ¿Por qué pasó esto? (desglose causal)"
+              onClick={() => toggleCauseKpi('inflation')}
+              className={`rounded px-1 -mx-1 py-0.5 transition-colors cursor-pointer shrink-0 border-b border-dotted ${
+                openCauseKpi === 'inflation'
+                  ? 'bg-amber-950/60 border-amber-400'
+                  : 'border-slate-600/70 hover:border-amber-400 hover:bg-[#161E2E]'
+              }`}
+            >
+              <DeltaIndicator
+                delta={current.monthlyInflation - prev.monthlyInflation}
+                decimals={1}
+                suffix=" pp"
+                lowerIsBetter
+              />
+            </button>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-1">
-            <span
-              className={`font-mono tabular-nums text-base font-semibold ${
+            <button
+              type="button"
+              onClick={() => toggleCauseKpi('inflation')}
+              className={`font-mono tabular-nums text-base font-semibold hover:underline decoration-amber-400/60 underline-offset-2 cursor-pointer text-left ${
                 current.monthlyInflation >= 20
                   ? 'text-red-400'
                   : current.monthlyInflation >= 6
@@ -757,7 +970,7 @@ export function TopKpiBar({
               }`}
             >
               {formatNumber(current.monthlyInflation, 1)}%
-            </span>
+            </button>
             <span className="font-mono tabular-nums text-[10px] text-slate-400 whitespace-nowrap">
               {formatNumber(current.annualInflation, 1)}% i.a.
             </span>
@@ -773,30 +986,66 @@ export function TopKpiBar({
               testId="kpi-sparkline-inflation"
             />
           </div>
+          {openCauseKpi === 'inflation' && (
+            <KpiCausePopover
+              kpiKey="inflation"
+              title="Inflación Mensual (IPC)"
+              dateLabel={current.dateLabel}
+              align="left"
+              netDeltaLabel={
+                inflationBreakdown?.totalFormatted ??
+                formatSignedDelta(current.monthlyInflation - prev.monthlyInflation, 1, ' pp')
+              }
+              netTone={inflationBreakdown?.totalTone ?? 'neutral'}
+              factors={inflationBreakdown?.items ?? []}
+              emptyMessage="Mes inicial del mandato. Ejecutá un turno para auditar cuánto sumó o restó cada factor (inercia, tarifas, crawling, tasa real y rezagos)."
+              onClose={() => setOpenCauseKpi(null)}
+            />
+          )}
         </div>
 
         {/* 2. Dólar Oficial & Financiero */}
-        <div className="px-3.5 py-2">
+        <div className="relative px-3.5 py-2">
           <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-            <MacroTooltip tooltipKey="fxGap" preferredPlacement="bottom">
+            <MacroTooltip
+              tooltipKey="fxGap"
+              breakdown={fxGapBreakdown}
+              preferredPlacement="bottom"
+            >
               <span className="truncate">Oficial / Fin.</span>
             </MacroTooltip>
-            <DeltaIndicator
-              delta={current.fxGap - prev.fxGap}
-              decimals={1}
-              suffix=" pp"
-              lowerIsBetter
-            />
+            <button
+              type="button"
+              data-testid="kpi-cause-trigger-fxGap"
+              aria-expanded={openCauseKpi === 'fxGap'}
+              aria-label="¿Por qué cambió Brecha Cambiaria?"
+              title="Clic para ver ¿Por qué pasó esto? (desglose causal de la brecha)"
+              onClick={() => toggleCauseKpi('fxGap')}
+              className={`rounded px-1 -mx-1 py-0.5 transition-colors cursor-pointer shrink-0 border-b border-dotted ${
+                openCauseKpi === 'fxGap'
+                  ? 'bg-amber-950/60 border-amber-400'
+                  : 'border-slate-600/70 hover:border-amber-400 hover:bg-[#161E2E]'
+              }`}
+            >
+              <DeltaIndicator
+                delta={current.fxGap - prev.fxGap}
+                decimals={1}
+                suffix=" pp"
+                lowerIsBetter
+              />
+            </button>
           </div>
           <div className="mt-1 flex items-baseline gap-1">
-            <span
+            <button
+              type="button"
+              onClick={() => toggleCauseKpi('fxGap')}
               data-testid="kpi-fx-pair"
-              className="font-mono tabular-nums text-sm font-semibold text-slate-100 whitespace-nowrap"
+              className="font-mono tabular-nums text-sm font-semibold text-slate-100 hover:underline decoration-amber-400/60 underline-offset-2 whitespace-nowrap cursor-pointer text-left"
             >
               ${formatFx(current.officialFx)}
               <span className="text-slate-500 mx-0.5">/</span>
               <span className="text-sky-400">${formatFx(current.financialFx)}</span>
-            </span>
+            </button>
           </div>
           <div className="mt-1 flex items-end justify-between gap-2">
             <div className="text-[10px] font-mono tabular-nums text-slate-400">
@@ -820,6 +1069,22 @@ export function TopKpiBar({
               testId="kpi-sparkline-fxGap"
             />
           </div>
+          {openCauseKpi === 'fxGap' && (
+            <KpiCausePopover
+              kpiKey="fxGap"
+              title="Brecha Cambiaria (CCL vs Oficial)"
+              dateLabel={current.dateLabel}
+              align="left"
+              netDeltaLabel={
+                fxGapBreakdown?.totalFormatted ??
+                formatSignedDelta(current.fxGap - prev.fxGap, 1, ' pp')
+              }
+              netTone={fxGapBreakdown?.totalTone ?? 'neutral'}
+              factors={fxGapBreakdown?.items ?? []}
+              emptyMessage="Mes inicial del mandato. Ejecutá un turno para ver qué factores ampliaron o comprimieron la brecha cambiaria."
+              onClose={() => setOpenCauseKpi(null)}
+            />
+          )}
         </div>
 
         {/* 3. ITCRM (Base 100) */}
@@ -868,7 +1133,7 @@ export function TopKpiBar({
 
         {/* 4. Reservas Internacionales: Brutas vs. Netas Líquidas */}
         <div
-          className={`px-3.5 py-2 ${
+          className={`relative px-3.5 py-2 ${
             encajeMetrics.isUsingEncajes ? 'bg-red-950/25' : ''
           }`}
         >
@@ -880,16 +1145,32 @@ export function TopKpiBar({
             >
               <span className="truncate">Reservas Netas</span>
             </MacroTooltip>
-            <DeltaIndicator
-              delta={current.netReservesUsdM - prev.netReservesUsdM}
-              isInteger
-              suffix="M"
-            />
+            <button
+              type="button"
+              data-testid="kpi-cause-trigger-reserves"
+              aria-expanded={openCauseKpi === 'reserves'}
+              aria-label="¿Por qué cambiaron las Reservas Netas?"
+              title="Clic para ver ¿Por qué pasó esto? (desglose de flujos de reservas)"
+              onClick={() => toggleCauseKpi('reserves')}
+              className={`rounded px-1 -mx-1 py-0.5 transition-colors cursor-pointer shrink-0 border-b border-dotted ${
+                openCauseKpi === 'reserves'
+                  ? 'bg-amber-950/60 border-amber-400'
+                  : 'border-slate-600/70 hover:border-amber-400 hover:bg-[#161E2E]'
+              }`}
+            >
+              <DeltaIndicator
+                delta={current.netReservesUsdM - prev.netReservesUsdM}
+                isInteger
+                suffix="M"
+              />
+            </button>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-1">
-            <span
+            <button
+              type="button"
+              onClick={() => toggleCauseKpi('reserves')}
               data-testid="kpi-net-reserves"
-              className={`font-mono tabular-nums text-base font-semibold whitespace-nowrap ${
+              className={`font-mono tabular-nums text-base font-semibold whitespace-nowrap hover:underline decoration-amber-400/60 underline-offset-2 cursor-pointer text-left ${
                 encajeMetrics.isUsingEncajes
                   ? 'text-red-400'
                   : current.netReservesUsdM < 0
@@ -898,7 +1179,7 @@ export function TopKpiBar({
               }`}
             >
               {formatUsdM(current.netReservesUsdM)}
-            </span>
+            </button>
           </div>
           <div className="mt-1 flex items-end justify-between gap-2">
             <div
@@ -913,6 +1194,30 @@ export function TopKpiBar({
               testId="kpi-sparkline-reserves"
             />
           </div>
+          {openCauseKpi === 'reserves' && (
+            <KpiCausePopover
+              kpiKey="reserves"
+              title="Reservas Internacionales Netas"
+              dateLabel={current.dateLabel}
+              align="left"
+              netDeltaLabel={formatSignedIntDelta(
+                current.lastTurnBreakdown?.reservesDeltaUsdM ??
+                  current.netReservesUsdM - prev.netReservesUsdM,
+                'USD ',
+                'M'
+              )}
+              netTone={
+                (current.lastTurnBreakdown?.reservesDeltaUsdM ?? 0) > 0
+                  ? 'positive'
+                  : (current.lastTurnBreakdown?.reservesDeltaUsdM ?? 0) < 0
+                    ? 'negative'
+                    : 'neutral'
+              }
+              factors={reservesFlowItems}
+              emptyMessage="Mes inicial del mandato. Ejecutá un turno para ver cuánto ingresó o salió por MULC, estacionalidad, cepo, swaps y deuda."
+              onClose={() => setOpenCauseKpi(null)}
+            />
+          )}
         </div>
 
         {/* 5. Base Monetaria + Pasivos Remunerados */}
@@ -939,20 +1244,40 @@ export function TopKpiBar({
         </div>
 
         {/* 6. Índice de Actividad Económica */}
-        <div className="px-3.5 py-2">
+        <div className="relative px-3.5 py-2">
           <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-            <MacroTooltip tooltipKey="activityIndex" preferredPlacement="bottom">
+            <MacroTooltip
+              tooltipKey="activityIndex"
+              breakdown={activityBreakdown}
+              preferredPlacement="bottom"
+            >
               <span className="truncate">Actividad</span>
             </MacroTooltip>
-            <DeltaIndicator
-              delta={current.activityIndex - prev.activityIndex}
-              decimals={1}
-              suffix=" pts"
-            />
+            <button
+              type="button"
+              data-testid="kpi-cause-trigger-activity"
+              aria-expanded={openCauseKpi === 'activity'}
+              aria-label="¿Por qué cambió Actividad Económica?"
+              title="Clic para ver ¿Por qué pasó esto? (desglose causal de actividad)"
+              onClick={() => toggleCauseKpi('activity')}
+              className={`rounded px-1 -mx-1 py-0.5 transition-colors cursor-pointer shrink-0 border-b border-dotted ${
+                openCauseKpi === 'activity'
+                  ? 'bg-amber-950/60 border-amber-400'
+                  : 'border-slate-600/70 hover:border-amber-400 hover:bg-[#161E2E]'
+              }`}
+            >
+              <DeltaIndicator
+                delta={current.activityIndex - prev.activityIndex}
+                decimals={1}
+                suffix=" pts"
+              />
+            </button>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-1">
-            <span
-              className={`font-mono tabular-nums text-base font-semibold ${
+            <button
+              type="button"
+              onClick={() => toggleCauseKpi('activity')}
+              className={`font-mono tabular-nums text-base font-semibold hover:underline decoration-amber-400/60 underline-offset-2 cursor-pointer text-left ${
                 current.activityIndex < 90
                   ? 'text-red-400'
                   : current.activityIndex < 95
@@ -961,7 +1286,7 @@ export function TopKpiBar({
               }`}
             >
               {formatNumber(current.activityIndex, 1)}
-            </span>
+            </button>
             <span className="font-mono tabular-nums text-[10px] text-slate-500">Base 100</span>
           </div>
           <div className="mt-1 flex items-end justify-between gap-2">
@@ -974,6 +1299,22 @@ export function TopKpiBar({
               testId="kpi-sparkline-activity"
             />
           </div>
+          {openCauseKpi === 'activity' && (
+            <KpiCausePopover
+              kpiKey="activity"
+              title="Índice de Actividad Económica"
+              dateLabel={current.dateLabel}
+              align="right"
+              netDeltaLabel={
+                activityBreakdown?.totalFormatted ??
+                formatSignedDelta(current.activityIndex - prev.activityIndex, 1, ' pts')
+              }
+              netTone={activityBreakdown?.totalTone ?? 'neutral'}
+              factors={activityBreakdown?.items ?? []}
+              emptyMessage="Mes inicial del mandato. Ejecutá un turno para auditar el impacto de tasa real, rezagos (2-4m), crowding-out, tarifas y shocks."
+              onClose={() => setOpenCauseKpi(null)}
+            />
+          )}
         </div>
 
         {/* 7. Credibilidad del BCRA */}
@@ -1074,6 +1415,81 @@ export function TopKpiBar({
           </div>
         </div>
       </div>
+
+      {/* Ministerial Critical KPI Sub-Bar (Economy Minister Role) */}
+      {isEconomyMinister && ministerModeState && (
+        <div
+          data-testid="minister-kpi-subbar"
+          aria-label="Indicadores críticos del Ministerio de Economía"
+          className="px-4 lg:px-5 py-2 bg-[#0B1219] border-t border-emerald-500/35 grid grid-cols-2 lg:grid-cols-4 gap-3 text-[11px] font-mono tabular-nums"
+        >
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded bg-[#0E1622] border border-[#1E2B3E]">
+            <span className="text-slate-400 font-sans">Resultado Fiscal:</span>
+            <span
+              data-testid="minister-kpi-fiscal"
+              className={`font-semibold ${
+                current.treasuryDeficitTrn <= 0
+                  ? 'text-emerald-400'
+                  : current.treasuryDeficitTrn >= 2.2
+                    ? 'text-red-400'
+                    : 'text-amber-300'
+              }`}
+            >
+              {current.treasuryDeficitTrn <= 0
+                ? `+$${formatNumber(Math.abs(current.treasuryDeficitTrn), 2)} B (Superávit)`
+                : `-$${formatNumber(current.treasuryDeficitTrn, 2)} B`}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded bg-[#0E1622] border border-[#1E2B3E]">
+            <span className="text-slate-400 font-sans">Rollover / Caja Tesoro:</span>
+            <span
+              data-testid="minister-kpi-rollover"
+              className={`font-semibold ${
+                ministerModeState.lastAuctionRolloverPct >= 100
+                  ? 'text-emerald-400'
+                  : ministerModeState.lastAuctionRolloverPct < 75
+                    ? 'text-red-400'
+                    : 'text-amber-300'
+              }`}
+            >
+              {formatNumber(ministerModeState.lastAuctionRolloverPct, 1)}% · ${formatNumber(current.treasuryAccountBalanceTrn ?? 0, 2)} B
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded bg-[#0E1622] border border-[#1E2B3E]">
+            <span className="text-slate-400 font-sans">Conflicto Social / Salario:</span>
+            <span
+              data-testid="minister-kpi-social"
+              className={`font-semibold ${
+                ministerModeState.socialUnrestPct >= 80
+                  ? 'text-red-400'
+                  : ministerModeState.socialUnrestPct >= 60
+                    ? 'text-amber-300'
+                    : 'text-emerald-400'
+              }`}
+            >
+              {ministerModeState.socialUnrestPct}% · Sal {formatNumber(ministerModeState.realWageIndex, 0)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded bg-[#0E1622] border border-[#1E2B3E]">
+            <span className="text-slate-400 font-sans">Conf. Presidencial / Cong.:</span>
+            <span
+              data-testid="minister-kpi-political"
+              className={`font-semibold ${
+                ministerModeState.presidentialTrustPct <= 25
+                  ? 'text-red-400'
+                  : ministerModeState.presidentialTrustPct >= 60
+                    ? 'text-emerald-400'
+                    : 'text-amber-300'
+              }`}
+            >
+              {ministerModeState.presidentialTrustPct}% · Votos {current.congress?.governingSupportPct ?? 45}% ({ministerModeState.passedLaws.length}/3)
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Pre-Electoral Climate Banner (Months 19-24 Legislative & Months 43-48 Presidential) */}
       {electoralCycle.isPreElectoral && (

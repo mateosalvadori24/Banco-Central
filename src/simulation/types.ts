@@ -325,7 +325,8 @@ export type SandboxShockId =
   | 'bank-run'
   | 'massive-emission'
   | 'banking-stress'
-  | 'crisis-room';
+  | 'crisis-room'
+  | 'provincial-scrip';
 
 export interface SandboxShockPreset {
   id: SandboxShockId;
@@ -863,7 +864,7 @@ export interface CepoLayers {
 export interface FactorContribution {
   label: string;
   value: number;
-  unit: 'pp' | 'USD M';
+  unit: 'pp' | 'USD M' | 'pts';
 }
 
 export interface TurnOutcomeBreakdown {
@@ -871,6 +872,10 @@ export interface TurnOutcomeBreakdown {
   inflationFactors: FactorContribution[];
   reservesDeltaUsdM: number;
   reservesFactors: FactorContribution[];
+  fxGapDeltaPp?: number;
+  fxGapFactors?: FactorContribution[];
+  activityDeltaPts?: number;
+  activityFactors?: FactorContribution[];
 }
 
 export interface MandateAchievement {
@@ -1034,6 +1039,8 @@ export interface PolicyDecision {
   cerIssuanceSharePct?: CerIssuanceSharePct;
   /** Etapa 5: Coordinated public utility tariff update pace with Economy Ministry */
   utilityTariffPace?: UtilityTariffPace;
+  /** Etapa 9: Active fiscal, debt auction, and federal negotiation levers when playing as Economy Minister */
+  ministerPolicy?: EconomyMinisterPolicy;
   /** Official Board Statement / Forward Guidance (max 300 chars) */
   statement: string;
 }
@@ -1188,6 +1195,181 @@ export interface CrisisRoomEvent {
   cumulativeActivityDelta: number;
   cumulativeCountryRiskDeltaBps: number;
   phaseLogs: CrisisRoomPhaseLog[];
+}
+
+// --- Etapa 7: Provincias, Crowding-Out, Microestructura, Inteligencia y Delegación ---
+
+export type ProvincialQuasiCurrencyChoice =
+  | 'pending'
+  | 'accept-partial-encaje'
+  | 'reject-demonetize';
+
+export interface ProvincialQuasiCurrencyState {
+  active: boolean;
+  issuingProvinces: string[];
+  /** Circulating provincial scrip stock as % of Monetary Base (0..18%) */
+  stockPctBase: number;
+  choice: ProvincialQuasiCurrencyChoice;
+  triggeredMonth: number | null;
+  lastNotice: string | null;
+}
+
+export interface CrowdingOutState {
+  /** Private sector productive credit measured as % of GDP (range 3.0%..28.0%, neutral ~10.5%) */
+  privateCreditPctGdp: number;
+  /** Consecutive months with high reserve requirements or heavy remunerated overhang */
+  highAbsorptionStreak: number;
+  /** Monthly variation in private credit (% of GDP) */
+  monthlyCreditDeltaPct: number;
+  /** Activity drag points caused by sustained financial disintermediation */
+  activityDragPts: number;
+  statusLabel: 'Sano' | 'En Tensión' | 'Desintermediación Severa';
+  lastNotice: string | null;
+}
+
+export interface ArcaFxAuditState {
+  active: boolean;
+  eligible: boolean;
+  lastRecoveredUsdM: number;
+  lastNotice: string | null;
+}
+
+export type FciCaucionCapPct = 100 | 60 | 35 | 15;
+
+export type RofexLongLegLevel = 'none' | 'moderate' | 'strong';
+
+export interface RofexCurvePoint {
+  tenorLabel: '1M' | '3M' | '6M';
+  impliedMonthlyDevalPct: number;
+  officialCrawlingPct: number;
+  spreadPp: number;
+}
+
+export interface MicrostructureState {
+  /** Local banks designated as Market Makers for ARS Letras & Treasury Bonds */
+  marketMakersEnabled: boolean;
+  /** Regulatory cap (%) Money Market / FCI funds can place in 1-day cauciones/pases (100 = sin tope) */
+  fciCaucionCapPct: FciCaucionCapPct;
+  /** Surgical ROFEX intervention in the long leg (3M–6M) to anchor forward expectations without spot USD drain */
+  rofexLongLegIntervention: RofexLongLegLevel;
+  lastNotice: string | null;
+}
+
+export interface OffTheRecordIntelItem {
+  id: string;
+  source: string;
+  category: 'mesa-externa' | 'hacienda' | 'gremios' | 'provincias' | 'bancos' | 'agro';
+  headline: string;
+  hint: string;
+  urgency: 'info' | 'warning' | 'critical';
+}
+
+export interface InstitutionalCapitalState {
+  /** Presidential institutional capital / backing meter (0..100) */
+  score: number;
+  deltaLastTurn: number;
+  /** True if score hit 0 during an active currency or banking run (Board support collapse) */
+  boardSupportLost: boolean;
+  statusLabel: 'Sólido' | 'Estable' | 'Desgastado' | 'Fractura de Directorio';
+  lastReason: string | null;
+}
+
+export type OperationalHorizon = 'all' | 'monthly' | 'quarterly' | 'structural';
+
+export interface GranularDelegationConfig {
+  encajes: boolean;
+  blendMulc: boolean;
+  marketMicrostructure: boolean;
+  normativaComA: boolean;
+}
+
+// --- Etapa 8: Rezagos Monetarios Realistas, Órdenes Permanentes, Calendario 6M, Alertas y Actas T+3m ---
+
+export interface MonetaryLagEntry {
+  month: number;
+  realRateDiffPct: number;
+  encajeDeltaPct: number;
+  activityIndex: number;
+}
+
+export interface ConditionalStandingOrderConfig {
+  enabled: boolean;
+  /** Desired monthly real spread over REM 3M (e.g. +2.0 pp) */
+  targetRealSpreadPp: number;
+  /** Monthly spot USD purchase amount (USD M) while FX gap < maxFxGapToBuyPct */
+  monthlyFxBuyUsdM: number;
+  /** Buy USD only while FX gap is below this % (e.g. 10%) */
+  maxFxGapToBuyPct: number;
+  /** Pause autopilot and alert immediately if FX gap exceeds this % (e.g. 15%) */
+  pauseOnFxGapAbovePct: number;
+  /** Pause autopilot if a Political shock or High/Critical shock occurs */
+  pauseOnPoliticalOrCriticalShock: boolean;
+  /** Maximum consecutive months to auto-advance per execution (3 or 6) */
+  maxAutoMonths: 3 | 6;
+}
+
+export type EconomicCalendarEventCategory =
+  | 'harvest'
+  | 'aguinaldo'
+  | 'debt-maturity'
+  | 'imf'
+  | 'election';
+
+export interface EconomicCalendarEvent {
+  id: string;
+  label: string;
+  shortLabel: string;
+  category: EconomicCalendarEventCategory;
+  tone: 'emerald' | 'amber' | 'red' | 'sky';
+  detail: string;
+}
+
+export interface EconomicCalendarMonth {
+  month: number;
+  dateLabel: string;
+  isCurrent: boolean;
+  events: EconomicCalendarEvent[];
+}
+
+export type TabAlertLevel = 'green' | 'amber' | 'red';
+
+export interface ThematicTabAlert {
+  level: TabAlertLevel;
+  reason: string;
+}
+
+export interface ThematicTabAlertsMap {
+  balance: ThematicTabAlert;
+  normativa: ThematicTabAlert;
+  external: ThematicTabAlert;
+}
+
+export interface BoardMinutesT3Outcome {
+  evaluatedAtMonth: number;
+  evaluatedDateLabel: string;
+  inflationDeltaPp: number;
+  reservesDeltaUsdM: number;
+  fxGapDeltaPp: number;
+  activityDeltaPts: number;
+  verdict: 'efectiva' | 'mixta' | 'costosa';
+  verdictLabel: string;
+}
+
+export interface BoardMinutesEntry {
+  id: string;
+  month: number;
+  dateLabel: string;
+  decisionSummary: string;
+  policyRateTna: number;
+  anchorLabel: string;
+  fxInterventionUsdM: number;
+  cepoActiveCount: number;
+  hadStatement: boolean;
+  baselineInflation: number;
+  baselineReservesUsdM: number;
+  baselineFxGap: number;
+  baselineActivity: number;
+  t3Outcome: BoardMinutesT3Outcome | null;
 }
 
 export interface MacroSnapshot {
@@ -1405,6 +1587,276 @@ export interface MacroSnapshot {
   lastCrisisRoomNotice?: string | null;
   /** Etapa 6: Number of Crisis Room events already triggered in this mandate */
   crisisRoomCount?: number;
+  /** Etapa 7: Provincial quasi-currencies (Patacones/Bocade) during severe fiscal-recession squeeze */
+  provincialQuasiCurrency?: ProvincialQuasiCurrencyState;
+  /** Etapa 7: Private credit to GDP (% PBI) & sustained financial disintermediation (Crowding-Out) */
+  crowdingOut?: CrowdingOutState;
+  /** Etapa 7: Joint BCRA / Aduana / ARCA FX under/over-invoicing audits (unlocked when fxGap > 35%) */
+  arcaFxAudit?: ArcaFxAuditState;
+  /** Etapa 7: Market Makers, FCI/Cauciones regulatory cap & surgical ROFEX 3M–6M intervention */
+  microstructure?: MicrostructureState;
+  /** Etapa 7: 2–3 pre-turn confidential "Off the Record" City intelligence leaks */
+  offTheRecordIntel?: OffTheRecordIntelItem[];
+  /** Etapa 7: Institutional Capital / Temple of the BCRA President (0..100) */
+  institutionalCapital?: InstitutionalCapitalState;
+  /** Etapa 8: Rolling 4-turn transmission pipeline for 2-4 month monetary lags (core CPI, Activity, Tax Revenue) */
+  monetaryLagPipeline?: MonetaryLagEntry[];
+  /** Etapa 8: Chronological Board Minutes log with automatic T+3m outcome backfilling */
+  boardMinutes?: BoardMinutesEntry[];
+  /** Etapa 9: Playable role for this mandate ('bcra-president' default or 'economy-minister') */
+  playerRole?: PlayerRole;
+  /** Etapa 9: Persistent state for Economy Minister mode & AI-controlled BCRA counterpart */
+  ministerModeState?: EconomyMinisterModeState;
+  /** Jurisdicción BCRA: Superintendencia de Entidades Financieras (SEFyC) y Dictámenes de Sostenibilidad */
+  sefycSupervision?: SefycSupervisionState;
+}
+
+export interface SefycSupervisionState {
+  lastInspectionMonth: number | null;
+  inspectionCooldownTurns: number;
+  authorizedEntitiesCount: number;
+  sustainabilityOpinionIssuedMonth: number | null;
+  lastSustainabilityStance: 'none' | 'warn-fiscal-inconsistency' | 'validate-fiscal-anchor';
+  fiscalWarningShieldTurns: number;
+  lastSefycNotice: string | null;
+}
+
+// --- Etapa 9: Modo Jugable Ministro de Economía y Contraparte BCRA IA ---
+
+export type PlayerRole = 'bcra-president' | 'economy-minister';
+
+export type AiBcraProfileId = 'halcon-monetario' | 'gradualista-coordinado' | 'heterodoxo';
+
+export type MinisterLegislativeProposalId =
+  | 'presupuesto-equilibrado'
+  | 'reforma-fiscal-tributaria'
+  | 'regimen-incentivos-rigi';
+
+export type HaciendaBcraNegotiationAction =
+  | 'rate-cut'
+  | 'treasury-fx-purchase'
+  | 'buyback-letras-intransferibles'
+  | 'emergency-advance';
+
+export interface DifferentiatedRetentions {
+  /** Complejo Sojero (0% to 40%, baseline 33%) */
+  soyPct: number;
+  /** Cereales: Trigo / Maíz (0% to 30%, baseline 12%) */
+  cerealsPct: number;
+  /** Economías Regionales (0% to 20%, baseline 5%) */
+  regionalEconomiesPct: number;
+  /** Energía y Minería (0% to 15%, baseline 8%) */
+  energyMiningPct: number;
+}
+
+export type DistortiveTaxCutLevel = 0 | 1 | 2;
+
+export type FgsMarketSupportMode = 'none' | 'primary-auction' | 'bond-intervention';
+
+export type TariffSegmentationMode =
+  | 'tarifa-social-focalizada'
+  | 'quita-generalizada-acelerada';
+
+export type RigiProjectId =
+  | 'vaca-muerta'
+  | 'litio-cobre'
+  | 'agroindustria'
+  | 'economia-conocimiento';
+
+export interface RigiProjectState {
+  id: RigiProjectId;
+  status: 'available' | 'maturing' | 'active';
+  turnsRemaining: number;
+  approvedMonth: number | null;
+}
+
+export type DeregulationPackageId =
+  | 'cielos-abiertos'
+  | 'alquileres'
+  | 'transporte-cargas'
+  | 'importacion-insumos';
+
+export interface DeregulationPackageState {
+  id: DeregulationPackageId;
+  status: 'inactive' | 'transition' | 'active';
+  turnsUntilMature: number;
+  enactedVia: LegislativeTrackMode | null;
+}
+
+export type RegionalBlocId = 'norte-grande' | 'region-centro' | 'patagonia' | 'amba';
+
+export interface RegionalPactState {
+  id: RegionalBlocId;
+  active: boolean;
+  signedMonth: number | null;
+}
+
+export type WageBargainingHomologationMode =
+  | 'techo-paritario'
+  | 'pauta-acordada'
+  | 'paritaria-libre';
+
+export type BilateralTradeAgreementId =
+  | 'mercosur-ue'
+  | 'acuerdo-eeuu'
+  | 'mercosur-ampliado';
+
+export interface EnergyInfrastructureState {
+  status: 'inactive' | 'maturing' | 'active';
+  turnsRemaining: number;
+  launchedMonth: number | null;
+}
+
+export interface MinisterTradePolicyState {
+  antidumpingActive: boolean;
+  sectoralImportQuotas: boolean;
+  signedAgreements: BilateralTradeAgreementId[];
+  lastTradeNotice: string | null;
+}
+
+export type LegislativeTrackMode = 'dnu' | 'ley';
+
+export interface PendingLegislativeBill {
+  proposalId: MinisterLegislativeProposalId;
+  turnsRemaining: number;
+  submittedMonth: number;
+}
+
+export interface JointBcraFiscalPact {
+  active: boolean;
+  turnsRemaining: number;
+  turnsComplied: number;
+  breachedLastTurn: boolean;
+  rateCutBonusTna: number;
+}
+
+export type TreasuryFxPurchaseSource = 'bcra' | 'mercado';
+
+export interface MinisterAdvancedState {
+  /** Ventana de Incentivo Exportador (60 días = 2 turnos activos + 2 turnos resaca + 6 cooldown) */
+  exportWindowActiveTurns: number;
+  exportWindowPaybackTurns: number;
+  exportWindowCooldownTurns: number;
+  /** Moratorias impositivas (ARCA) ejecutadas y erosión estructural */
+  moratoriaTotalCount: number;
+  moratoriaCooldownTurns: number;
+  moratoriaStructuralDragTrn: number;
+  /** Canjes Voluntarios a Bonos Duales */
+  dualBondSwapBufferTurns: number;
+  dualBondExposurePct: number;
+  /** Emisiones Internacionales Ley NY acumuladas (USD M) y cooldown */
+  nyLawBondsIssuedUsdM: number;
+  nyLawBondCooldownTurns: number;
+  /** Proyectos RIGI sectoriales (maduran en 4–8 turnos) */
+  rigiProjects: RigiProjectState[];
+  /** Paquetes de desregulación microeconómica */
+  deregulationPackages: DeregulationPackageState[];
+  /** Pactos Fiscales con Bloques Regionales (votos + compromiso cero cuasi-moneda) */
+  regionalPacts: RegionalPactState[];
+  /** Leyes en trámite parlamentario (vía Proyecto de Ley, 2–3 turnos) */
+  pendingBills: PendingLegislativeBill[];
+  /** Leyes vigentes por DNU (sujetas a posible rechazo bicameral/judicial si apoyo < 45%) */
+  dnuActiveLaws: MinisterLegislativeProposalId[];
+  /** Si el Presupuesto fue rechazado en el Congreso (habilita Reconducción Presupuestaria) */
+  budgetRejectedByCongress: boolean;
+  /** Si el Ministerio gobierna por Reconducción Presupuestaria */
+  budgetReconductionActive: boolean;
+  /** Acuerdo Trimestral Inflación–Superávit con el Presidente del BCRA (IA) */
+  jointBcraPact: JointBcraFiscalPact;
+  /** Secretaría de Energía: Plan Gas / Gasoductos (madura en 4 turnos -> superávit energético) */
+  energyInfrastructure?: EnergyInfrastructureState;
+  /** Comercio Exterior Real: Antidumping, Cupos Sectoriales y Acuerdos Bilaterales */
+  tradePolicy?: MinisterTradePolicyState;
+  /** Último aviso operativo de Etapa 10 */
+  lastAdvancedNotice: string | null;
+}
+
+export interface EconomyMinisterPolicy {
+  /** Retenciones al Agro / Derechos de Exportación promedio ponderado (0% to 45%, baseline 25%) */
+  agroRetentionsPct: number;
+  /** Etapa 10: Retenciones diferenciadas por complejo exportador */
+  differentiatedRetentions?: DifferentiatedRetentions;
+  /** Etapa 10: Reducción secuencial Impuesto PAÍS / Aranceles (0=Pleno, 1=-50%, 2=Eliminado) */
+  paisTaxCutLevel?: DistortiveTaxCutLevel;
+  /** Etapa 10: Reducción secuencial Impuesto al Cheque / Cargas Patronales (0=Pleno, 1=-35%, 2=-70%) */
+  payrollChequeCutLevel?: DistortiveTaxCutLevel;
+  /** Aranceles e Impuestos Cambiarios / Impuesto PAIS (0% to 35%, baseline 12%) */
+  fxTaxAndTariffsPct: number;
+  /** Presión Tributaria Interna índice (70% to 130%, baseline 100%) */
+  domesticTaxPressurePct: number;
+  /** Gasto en Obra Pública índice (0% to 150%, baseline 100%) */
+  publicWorksPct: number;
+  /** Subsidios Económicos a Energía y Transporte índice (0% to 150%, baseline 100%) */
+  economicSubsidiesPct: number;
+  /** Etapa 10: Segmentación tarifaria (Tarifa Social Focalizada vs Quita Generalizada Acelerada) */
+  tariffSegmentationMode?: TariffSegmentationMode;
+  /** Transferencias Discrecionales a Provincias índice (0% to 150%, baseline 100%) */
+  provincialTransfersPct: number;
+  /** Gasto Social y Jubilaciones índice (60% to 140%, baseline 100%) */
+  socialAndPensionsPct: number;
+  /** Sobretasa de corte en licitaciones del Tesoro sobre Pases BCRA (-4 to +8 pp) */
+  auctionCutOffSpreadPp: number;
+  /** Composición de licitación mensual: LECAPs tasa fija (%) */
+  lecapSharePct: number;
+  /** Composición de licitación mensual: BONCER indexados por IPC (%) */
+  boncerSharePct: number;
+  /** Composición de licitación mensual: Bonos Dollar-Linked (%) */
+  dollarLinkedSharePct: number;
+  /** Etapa 10: Coordinación con ANSES (FGS) y Aseguradoras */
+  fgsMarketSupportMode?: FgsMarketSupportMode;
+  /** Aportes del Tesoro Nacional (ATN) asignados a gobernadores (0 to 600 mil millones ARS) */
+  atnAllocationBnArs: number;
+  /** Convenio de obras focalizadas para gobernadores aliados/dialoguistas */
+  governorWorksCompact: boolean;
+  /** Etapa 10: Vía de implementación de reformas y leyes ('dnu' vs 'ley') */
+  legislativeTrack?: LegislativeTrackMode;
+  /** Secretaría de Producción/Trabajo: Homologación de Paritarias Sectoriales */
+  wageBargainingMode?: WageBargainingHomologationMode;
+}
+
+export interface EconomyMinisterModeState {
+  aiBcraProfile: AiBcraProfileId;
+  aiBcraLastActionSummary: string;
+  aiBcraLastStanceLabel: string;
+  aiBcraActionsTaken: string[];
+  /** Confianza operativa en la Mesa de Coordinación Hacienda–BCRA (0..100) */
+  bcraCoordinationTrustPct: number;
+  /** Turnos restantes de rebaja de tasa acordada con el BCRA */
+  activeRateCutTurnsRemaining: number;
+  /** Si el BCRA aprobó asistencia transitoria de emergencia para el turno actual */
+  activeEmergencyAdvanceApproved: boolean;
+  /** Último resultado de la Mesa de Coordinación Hacienda–BCRA */
+  lastCoordinationNotice: string | null;
+  /** Rollover observado en la última licitación mensual del Tesoro (%) */
+  lastAuctionRolloverPct: number;
+  /** Meses consecutivos con falla de rollover (<75%) y caja tensionada */
+  rolloverFailureStreak: number;
+  /** Meses consecutivos con déficit fiscal descontrolado (>$3.2B/mes) */
+  uncontrolledDeficitStreak: number;
+  /** Índice de salario real (Base 100) */
+  realWageIndex: number;
+  /** Termómetro de conflictividad / riesgo de paro general (0..100) */
+  socialUnrestPct: number;
+  /** Meses consecutivos con estallido social crítico (>=90%) */
+  criticalSocialUnrestStreak: number;
+  /** Confianza presidencial / respaldo de Casa Rosada (0..100) */
+  presidentialTrustPct: number;
+  /** Meses consecutivos con confianza presidencial en 0% */
+  zeroPresidentialTrustStreak: number;
+  /** Meses consecutivos de bloqueo legislativo (<28% apoyo en Congreso) */
+  legislativeBlockadeStreak: number;
+  /** Leyes clave aprobadas por el Congreso durante la gestión ministerial */
+  passedLaws: MinisterLegislativeProposalId[];
+  /** Última novedad legislativa o negociación federal */
+  lastLegislativeNotice: string | null;
+  /** Resumen compacto del resultado fiscal y licitación del último turno */
+  lastFiscalSummary: string | null;
+  /** Total acumulado de recompras de deuda soberana ejecutadas por el Tesoro (USD M) */
+  totalSovereignBuybacksUsdM: number;
+  /** Total acumulado de Letras Intransferibles recompradas al BCRA (USD M) */
+  totalLetrasRetiredUsdM: number;
+  /** Etapa 10: Estado avanzado de ARCA, Finanzas, RIGI, Desregulación, Pactos Regionales y DNU/Ley */
+  advanced?: MinisterAdvancedState;
 }
 
 export interface MarketEvaluation {
@@ -1501,6 +1953,8 @@ export type MandateOutcomeType =
   | 'gameover-hyperinflation'
   | 'gameover-default'
   | 'gameover-sovereign-default'
+  | 'gameover-fiscal-collapse'
+  | 'gameover-social-unrest'
   | 'gameover-dismissed';
 
 export interface MandateAssessment {

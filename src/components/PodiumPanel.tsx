@@ -30,13 +30,18 @@ import type {
   EconomicShock,
   EconomyMinisterState,
   ElectionOutcome,
+  InstitutionalCapitalState,
   LegislativeAgendaEvent,
   LegislativeDefenseChoice,
   MarketMemoryState,
+  OffTheRecordIntelItem,
+  PlayerRole,
   PresidentArchetypeId,
   PresidentTraitTreeState,
   PressRoomQuestion,
   PreventiveRiskSemaphore,
+  ProvincialQuasiCurrencyChoice,
+  ProvincialQuasiCurrencyState,
   SectorMessages,
   SectorRelations,
   TurnLogEntry,
@@ -44,6 +49,7 @@ import type {
 } from '../simulation/types';
 import { formatNumber, formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
+import { OffTheRecordIntelPanel } from './OffTheRecordIntelPanel';
 
 interface PodiumPanelProps {
   currentShock: EconomicShock;
@@ -88,6 +94,12 @@ interface PodiumPanelProps {
     fxBandCeilingDefenseUsdM?: number;
     riskSemaphore?: PreventiveRiskSemaphore;
   };
+  credibility?: number;
+  institutionalCapital?: InstitutionalCapitalState;
+  offTheRecordIntel?: OffTheRecordIntelItem[];
+  provincialQuasiCurrency?: ProvincialQuasiCurrencyState;
+  onResolveProvincialScrip?: (choice: Exclude<ProvincialQuasiCurrencyChoice, 'pending'>) => void;
+  playerRole?: PlayerRole;
 }
 
 const STATEMENT_TEMPLATES = [
@@ -102,6 +114,21 @@ const STATEMENT_TEMPLATES = [
   {
     label: 'Pedir prudencia fiscal al Tesoro',
     text: 'Reafirmamos la independencia monetaria y el compromiso de emisión cero, instando al Tesoro a sostener la prudencia fiscal para fortalecer las reservas.',
+  },
+];
+
+const MINISTER_STATEMENT_TEMPLATES = [
+  {
+    label: 'Ancla fiscal y superávit innegociable',
+    text: 'El Ministerio de Economía ratifica el ancla fiscal y el superávit primario para reducir el Riesgo País, asegurar el rollover de deuda y eliminar la necesidad de emisión.',
+  },
+  {
+    label: 'Pacto federal con Gobernadores y RIGI',
+    text: 'Impulsamos un acuerdo fiscal federal con gobernadores y el Congreso para destrabar inversiones RIGI, bajar impuestos distorsivos y evitar cuasi-monedas provinciales.',
+  },
+  {
+    label: 'Tarifas focalizadas y alivio productivo',
+    text: 'Protegeremos a los sectores vulnerables mediante tarifa social focalizada mientras ordenamos los subsidios económicos y defendemos el salario real y el empleo formal.',
   },
 ];
 
@@ -192,8 +219,16 @@ export function PodiumPanel({
   unionTariff,
   lastBankingStressNotice,
   livePreview,
+  credibility = 55,
+  institutionalCapital,
+  offTheRecordIntel,
+  provincialQuasiCurrency,
+  onResolveProvincialScrip,
+  playerRole = 'bcra-president',
 }: PodiumPanelProps) {
   const [optionalExpanded, setOptionalExpanded] = useState(false);
+  const isMinister = playerRole === 'economy-minister';
+  const activeStatementTemplates = isMinister ? MINISTER_STATEMENT_TEMPLATES : STATEMENT_TEMPLATES;
 
   // Collapse back down automatically after a turn clears the statement in optional mode
   useEffect(() => {
@@ -219,17 +254,41 @@ export function PodiumPanel({
 
   return (
     <aside
-      aria-label="El Atril: Presiones Sectoriales, Forward Guidance y Cables"
+      aria-label={
+        isMinister
+          ? 'El Atril (Palacio de Hacienda): Impuestos, Tarifas, Gobernadores y Empleo'
+          : 'El Atril (BCRA): Moneda, Bancos, Dólar y Forward Guidance'
+      }
+      data-testid="podium-panel"
+      data-role={playerRole}
       className="bg-[#111621] border border-[#222B3B] rounded-lg flex flex-col"
     >
-      <div className="px-4 py-2.5 border-b border-[#1E2636] flex items-center justify-between">
-        <h2 className="font-display text-sm font-semibold text-slate-100">
-          El Atril · Presiones y Discurso
+      <div className="px-4 py-2.5 border-b border-[#1E2636] flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+        <h2 className="font-display text-sm font-semibold text-slate-100 whitespace-nowrap">
+          {isMinister ? 'El Atril · Palacio de Hacienda' : 'El Atril · Reconquista 266'}
         </h2>
-        <span className="text-[11px] font-mono text-slate-400">Audiencias y Mercado</span>
+        <span
+          data-testid="podium-role-subtitle"
+          className={`text-[10px] font-mono whitespace-nowrap shrink-0 ${
+            isMinister ? 'text-emerald-300' : 'text-sky-300'
+          }`}
+        >
+          {isMinister ? 'Impuestos, Tarifas y Empleo' : 'Moneda, Bancos y Dólar'}
+        </span>
       </div>
 
       <div className="p-3.5 space-y-3.5 flex-1 flex flex-col">
+        {/* Etapa 7: Temple Presidencial, Cuasi-monedas Provinciales y Red Off the Record */}
+        <OffTheRecordIntelPanel
+          institutionalCapital={institutionalCapital}
+          offTheRecordIntel={offTheRecordIntel}
+          provincialQuasiCurrency={provincialQuasiCurrency}
+          credibility={credibility}
+          disabled={disabled || isEvaluating}
+          onResolveProvincialScrip={onResolveProvincialScrip}
+          playerRole={playerRole}
+        />
+
         {/* 0. Off-the-Record Press Leak ("Filtración en la City") */}
         {activeCityLeak && activeCityLeak.status === 'pending' && onResolveCityLeak && (
           <section
@@ -569,17 +628,33 @@ export function PodiumPanel({
             </div>
             <div className="border-t border-[#1A2230]" />
             <SectorRow
-              name="Asociación de Bancos (ADEBA/ABA)"
+              name={
+                isMinister
+                  ? 'Bonistas, Bancos y Tesorería Local'
+                  : 'Asociación de Bancos (ADEBA/ABA)'
+              }
               value={sectors.banks}
               message={sectorMessages.banks}
-              crisisWarning="Pánico bancario activo: retiros acelerados de depósitos y corrida hacia el dólar financiero."
+              crisisWarning={
+                isMinister
+                  ? 'Fuga en licitaciones del Tesoro: bancos rechazan renovar LECAPs y exigen tasas explosivas.'
+                  : 'Pánico bancario activo: retiros acelerados de depósitos y corrida hacia el dólar financiero.'
+              }
             />
             <div className="border-t border-[#1A2230]" />
             <SectorRow
-              name="Sector Exportador (Agro y Energía)"
+              name={
+                isMinister
+                  ? 'Agro, Industria y Cámaras Productivas'
+                  : 'Sector Exportador (Agro y Energía)'
+              }
               value={sectors.exporters}
               message={sectorMessages.exporters}
-              crisisWarning="Cese de liquidación: el complejo exportador retiene divisas y seca la oferta oficial."
+              crisisWarning={
+                isMinister
+                  ? 'Paro agroindustrial y caída de recaudación: el sector frena exportaciones por presión tributaria.'
+                  : 'Cese de liquidación: el complejo exportador retiene divisas y seca la oferta oficial.'
+              }
             />
           </div>
         </section>
@@ -1267,7 +1342,7 @@ export function PodiumPanel({
                   Respuestas rápidas (editables):
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {STATEMENT_TEMPLATES.map((tpl) => (
+                  {activeStatementTemplates.map((tpl) => (
                     <button
                       key={tpl.label}
                       type="button"

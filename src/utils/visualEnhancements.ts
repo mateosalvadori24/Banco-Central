@@ -343,15 +343,22 @@ export function buildNewspaperFrontPage({
         ? 'se deterioraron hasta'
         : 'cerraron en';
 
-  let sectionKicker = 'BALANCE DE GESTIÓN · BANCO CENTRAL';
+  const isMinister = finalState.playerRole === 'economy-minister';
+  let sectionKicker = isMinister
+    ? 'BALANCE DE GESTIÓN · PALACIO DE HACIENDA'
+    : 'BALANCE DE GESTIÓN · BANCO CENTRAL';
   let headline = '';
 
   if (isSandboxPreview) {
-    sectionKicker = 'EDICIÓN ESPECIAL · LABORATORIO MONETARIO';
+    sectionKicker = isMinister
+      ? 'EDICIÓN ESPECIAL · LABORATORIO FISCAL'
+      : 'EDICIÓN ESPECIAL · LABORATORIO MONETARIO';
     headline = `RADIOGRAFÍA DEL ENSAYO: IPC EN ${infFinal}% Y RESERVAS EN ${reservesFinal}`;
   } else if (assessment.outcome === 'victory') {
     sectionKicker = 'EDICIÓN HISTÓRICA · FIN DE MANDATO';
-    if (grade === 'AAA') {
+    if (isMinister) {
+      headline = `SUPERÁVIT Y ESTABILIDAD: HACIENDA ORDENA LAS CUENTAS PÚBLICAS Y BAJA LA INFLACIÓN AL ${infFinal}%`;
+    } else if (grade === 'AAA') {
       headline = `GESTIÓN HISTÓRICA: EL BCRA DOMA LA INFLACIÓN AL ${infFinal}% Y BLINDA LAS RESERVAS`;
     } else if (finalState.exchangeRegime === 'free-float') {
       headline = `UNIFICACIÓN EXITOSA: CAYÓ EL CEPO, LA INFLACIÓN BAJÓ AL ${infFinal}% Y EL PESO GANA CREDIBILIDAD`;
@@ -365,13 +372,26 @@ export function buildNewspaperFrontPage({
     } else if (assessment.targets.inflationMet && !assessment.targets.activityMet) {
       headline = `DESINFLACIÓN CON COSTO RECESIVO: EL IPC CEDIÓ AL ${infFinal}%, PERO LA ACTIVIDAD QUEDÓ EN ${formatNumber(finalState.activityIndex, 1)} PTS`;
     } else if (!assessment.targets.reservesMet) {
-      headline = `SIN COLAPSO PERO CON BALANCE DÉBIL: EL DIRECTORIO CIERRA EL CICLO CON RESERVAS EN ${reservesFinal}`;
+      headline = `SIN COLAPSO PERO CON BALANCE DÉBIL: SE CIERRA EL CICLO CON RESERVAS EN ${reservesFinal}`;
     } else {
       headline = `CIERRE DE MANDATO CON SABOR AGRIDULCE: SE EVITÓ LA CRISIS PERO QUEDAN METAS PENDIENTES`;
     }
+  } else if (assessment.outcome === 'gameover-fiscal-collapse') {
+    sectionKicker = 'EDICIÓN EXTRAORDINARIA · CRISIS EN HACIENDA';
+    headline = `DÉFICIT FISCAL DESCONTROLADO: CAE EL MINISTRO DE ECONOMÍA EN EL MES ${Math.max(1, turnsPlayed)}`;
+  } else if (assessment.outcome === 'gameover-social-unrest') {
+    sectionKicker = 'EDICIÓN EXTRAORDINARIA · PARO GENERAL';
+    headline = `ESTALLIDO SOCIAL Y PARO GENERAL: EL EJECUTIVO RELEVA AL TITULAR DE HACIENDA TRAS ${Math.max(1, turnsPlayed)} MESES`;
+  } else if (assessment.outcome === 'gameover-sovereign-default') {
+    sectionKicker = 'EDICIÓN EXTRAORDINARIA · DEFAULT SOBERANO';
+    headline = `FALLA DE ROLLOVER Y DEFAULT DE DEUDA: COLAPSA LA GESTIÓN EN EL MES ${Math.max(1, turnsPlayed)}`;
   } else {
-    sectionKicker = 'EDICIÓN EXTRAORDINARIA · RELEVO EN EL BCRA';
-    if (finalState.monthlyInflation >= 25) {
+    sectionKicker = isMinister
+      ? 'EDICIÓN EXTRAORDINARIA · RELEVO EN HACIENDA'
+      : 'EDICIÓN EXTRAORDINARIA · RELEVO EN EL BCRA';
+    if (isMinister) {
+      headline = `SIN RESPALDO PRESIDENCIAL NI CONGRESO: RENUNCIA EL MINISTRO DE ECONOMÍA TRAS ${Math.max(1, turnsPlayed)} MESES`;
+    } else if (finalState.monthlyInflation >= 25) {
       headline = `DESBORDE INFLACIONARIO: EL IPC SALTA AL ${infFinal}% Y FUERZA LA SALIDA DEL TITULAR DEL BCRA`;
     } else if (finalState.netReservesUsdM <= -8000 || finalState.sectors.banks <= 0) {
       headline = `CORRIDA Y ENCAJES AL LÍMITE: CAE LA CONDUCCIÓN DEL BANCO CENTRAL EN EL MES ${Math.max(1, turnsPlayed)}`;

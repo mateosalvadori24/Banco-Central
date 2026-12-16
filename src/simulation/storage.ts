@@ -16,6 +16,7 @@ import {
 } from '../engine/macroEngine';
 import { getScenarioConfigById, SCENARIOS, SHORT_CHALLENGE_CATALOG } from './scenarios';
 import type {
+  AiBcraProfileId,
   EconomicShock,
   GameMode,
   ImfAuditEvent,
@@ -23,6 +24,7 @@ import type {
   MacroSnapshot,
   MandateHistoryRecord,
   Milestone,
+  PlayerRole,
   PolicyDecision,
   PresidentArchetypeId,
   ProfitDistributionEvent,
@@ -60,6 +62,8 @@ export interface SavedMandateSession {
   scenarioConfig?: ScenarioConfig;
   competitiveSeed?: string | null;
   gameMode?: GameMode;
+  playerRole?: PlayerRole;
+  aiBcraProfile?: AiBcraProfileId;
   presidentArchetype?: PresidentArchetypeId;
   history: MacroSnapshot[];
   trailingInflations: number[];
@@ -228,6 +232,13 @@ export function loadMandateSession(
           ? parsed.competitiveSeed.trim()
           : null,
       gameMode: parsed.gameMode === 'sandbox' ? 'sandbox' : 'standard',
+      playerRole: parsed.playerRole === 'economy-minister' ? 'economy-minister' : 'bcra-president',
+      aiBcraProfile:
+        parsed.aiBcraProfile === 'halcon-monetario' ||
+        parsed.aiBcraProfile === 'gradualista-coordinado' ||
+        parsed.aiBcraProfile === 'heterodoxo'
+          ? parsed.aiBcraProfile
+          : undefined,
       presidentArchetype: parsed.presidentArchetype,
       history: sanitizedHistory,
       trailingInflations: Array.isArray(parsed.trailingInflations)

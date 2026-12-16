@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BankingStressModal } from './components/BankingStressModal';
 import { BankStressTestModal } from './components/BankStressTestModal';
 import { CrisisRoomModal } from './components/CrisisRoomModal';
+import { EconomicCalendarStrip } from './components/EconomicCalendarStrip';
+import { EconomyMinisterControlsPanel } from './components/EconomyMinisterControlsPanel';
 import { ImfAuditModal } from './components/ImfAuditModal';
 import { LiquidityAgreementModal } from './components/LiquidityAgreementModal';
 import { LiveNewsTicker } from './components/LiveNewsTicker';
@@ -44,6 +46,7 @@ import {
   calculateMandateScore,
   clonePolicyBaseline,
   computeTnaForRealSpread,
+  countActiveCepoLayers,
   createBlackSwanEvent,
   createCityLeakEvent,
   createEventMilestone,
@@ -101,6 +104,53 @@ import {
   toggleStateEntityAgreement,
 } from './engine/etapa6Engine';
 import {
+  applyGranularDelegation,
+  computeAutopilotMicrostructure,
+  createDefaultGranularDelegation,
+  normalizeArcaFxAudit,
+  normalizeMicrostructure,
+  resolveProvincialQuasiCurrencyChoice,
+} from './engine/etapa7Engine';
+import {
+  applyStandingOrderToPolicy,
+  backfillBoardMinutesT3,
+  createBoardMinuteEntry,
+  createDefaultStandingOrderConfig,
+  evaluateStandingOrderPause,
+  normalizeStandingOrderConfig,
+} from './engine/etapa8Engine';
+import {
+  AI_BCRA_PROFILES,
+  createDefaultEconomyMinisterPolicy,
+  createInitialMinisterModeState,
+  executeHaciendaBcraNegotiation,
+  executeMinisterSovereignBuyback,
+  normalizeEconomyMinisterPolicy,
+  normalizeMinisterModeState,
+} from './engine/aiCounterpart';
+import {
+  approveRigiSectorProject,
+  enactDeregulationPackage,
+  executeDualBondVoluntarySwap,
+  executeTreasuryFxPurchaseWithSurplus,
+  issueNyLawInternationalBond,
+  launchEnergyInfrastructurePlan,
+  launchExportIncentiveWindow,
+  launchTaxMoratoria,
+  proposeQuarterlyJointBcraPact,
+  signBilateralTradeAgreement,
+  signRegionalFiscalPact,
+  submitMinisterLawWithTrack,
+  toggleAntidumpingMeasures,
+  toggleBudgetReconduction,
+  toggleSectoralImportQuotas,
+} from './engine/etapa10MinisterEngine';
+import {
+  authorizeNewFinancialEntity,
+  issueBcraSustainabilityOpinion,
+  runSefycLiquidityInspection,
+} from './engine/jurisdictionEngine';
+import {
   evaluateCommunicationRequirement,
   generateLocalFinalReport,
   generateLocalMarketEvaluation,
@@ -125,22 +175,28 @@ import {
   type SavedMandateSession,
 } from './simulation/storage';
 import type {
+  AiBcraProfileId,
   BankingStressChoice,
   BcraBillId,
+  BilateralTradeAgreementId,
   BlackSwanEventId,
   BoardComplexityMode,
   BudgetOpinionChoice,
   CityLeakChoice,
   CityLeakType,
+  ConditionalStandingOrderConfig,
   CrisisRoomChoiceId,
   DebtSwapIndexation,
   EconomicShock,
+  EconomyMinisterPolicy,
   FinalReportData,
   FiscalPactType,
   FxBandDefenseMode,
   FxBandWidthPct,
   GameMode,
   GoldOperationAction,
+  GranularDelegationConfig,
+  HaciendaBcraNegotiationAction,
   ImfAuditChoice,
   ImfAuditEvent,
   ImfCorrectiveMeasure,
@@ -153,14 +209,18 @@ import type {
   ManagementStyleId,
   MandateHistoryRecord,
   MarketEvaluation,
+  MicrostructureState,
   Milestone,
+  MinisterLegislativeProposalId,
   MultilateralInstitutionId,
   NominalAnchorRegime,
   NormativaComAState,
+  PlayerRole,
   PolicyDecision,
   PresidentArchetypeId,
   ProfitDistributionChoice,
   ProfitDistributionEvent,
+  ProvincialQuasiCurrencyChoice,
   RealMinisterId,
   RoadshowSpeechTone,
   RofexContract,
@@ -174,6 +234,11 @@ import type {
   SwapTrancheId,
   TreasuryAuctionChoice,
   TreasuryAuctionEvent,
+  DeregulationPackageId,
+  LegislativeTrackMode,
+  RegionalBlocId,
+  RigiProjectId,
+  TreasuryFxPurchaseSource,
   TurnLogEntry,
 } from './simulation/types';
 
@@ -182,6 +247,8 @@ interface ActiveSession {
   scenarioId: ScenarioId;
   scenarioConfig: ScenarioConfig;
   gameMode: GameMode;
+  playerRole: PlayerRole;
+  aiBcraProfile: AiBcraProfileId;
   competitiveSeed: string | null;
   presidentArchetype: PresidentArchetypeId;
   ministerId?: RealMinisterId | null;
@@ -252,7 +319,9 @@ function createInitialSession(
   nominalAnchor: NominalAnchorRegime = 'inflation-targeting',
   presidentArchetype: PresidentArchetypeId = DEFAULT_PRESIDENT_ARCHETYPE,
   competitiveSeed: string | null = null,
-  ministerId: RealMinisterId | null = null
+  ministerId: RealMinisterId | null = null,
+  playerRole: PlayerRole = 'bcra-president',
+  aiBcraProfile: AiBcraProfileId = 'gradualista-coordinado'
 ): ActiveSession {
   const safeArchetype = normalizePresidentArchetype(presidentArchetype);
   const initialActiveRepoTna = Math.min(1000, cfg.initialPolicy.policyRateTna + 15);
@@ -262,6 +331,11 @@ function createInitialSession(
       activeRepoRateTna: initialActiveRepoTna,
       nominalAnchor: createInitialNominalAnchorState(nominalAnchor, cfg.initialState),
       maturityWall: createInitialMaturityWall(cfg.initialState.remuneratedLiabilitiesTrn),
+      playerRole,
+      ministerModeState:
+        playerRole === 'economy-minister'
+          ? createInitialMinisterModeState(aiBcraProfile, cfg.initialState)
+          : undefined,
     },
     safeArchetype
   );
@@ -269,7 +343,16 @@ function createInitialSession(
     ministerId && archetypeSnapshot.minister?.id !== ministerId
       ? applyEconomyMinisterToSnapshot(archetypeSnapshot, ministerId)
       : archetypeSnapshot;
-  const initialSnapshot = sanitizeSnapshot(baseInitialSnapshot);
+  const initialSnapshot = sanitizeSnapshot({
+    ...baseInitialSnapshot,
+    playerRole,
+    ministerModeState:
+      playerRole === 'economy-minister'
+        ? createInitialMinisterModeState(aiBcraProfile, baseInitialSnapshot)
+        : undefined,
+  });
+  const defaultMinisterPolicy =
+    playerRole === 'economy-minister' ? createDefaultEconomyMinisterPolicy() : undefined;
   const baseline = clonePolicyBaseline({
     ...cfg.initialPolicy,
     activeRepoRateTna: initialActiveRepoTna,
@@ -282,15 +365,25 @@ function createInitialSession(
     cepoStockDebtRestriction: initialSnapshot.cepoStockDebtRestriction,
     conditionalBuyUnlimited: false,
     fxCircuitBreakerEnabled: false,
+    ministerPolicy: defaultMinisterPolicy,
   });
   const anchorLabel = NOMINAL_ANCHOR_META[nominalAnchor].label;
   const archetypeLabel = PRESIDENT_ARCHETYPES[safeArchetype].shortLabel;
+  const aiBcraLabel = AI_BCRA_PROFILES[aiBcraProfile].name;
   const startMilestone = createEventMilestone(
     'mandate-start',
-    gameMode === 'sandbox' ? 'Inicio de Laboratorio Sandbox' : 'Asunción del Directorio',
-    gameMode === 'sandbox'
-      ? `Apertura del laboratorio económico en "${cfg.name}" (${archetypeLabel}) con ancla "${anchorLabel}" sin límite de meses ni destitución.`
-      : `Inicio del mandato en "${cfg.name}" como ${archetypeLabel} bajo "${anchorLabel}" con IPC ${initialSnapshot.monthlyInflation.toFixed(1)}% mensual y reservas netas USD ${initialSnapshot.netReservesUsdM.toLocaleString('es-AR')}M.`,
+    playerRole === 'economy-minister'
+      ? gameMode === 'sandbox'
+        ? 'Inicio de Laboratorio Fiscal (Hacienda)'
+        : 'Asunción en el Palacio de Hacienda'
+      : gameMode === 'sandbox'
+        ? 'Inicio de Laboratorio Sandbox'
+        : 'Asunción del Directorio',
+    playerRole === 'economy-minister'
+      ? `Inicio de gestión como Ministro de Economía en "${cfg.name}" frente a un BCRA conducido por IA (${aiBcraLabel}). Resultado fiscal inicial: ${initialSnapshot.treasuryDeficitTrn <= 0 ? 'Superávit' : 'Déficit'} $${Math.abs(initialSnapshot.treasuryDeficitTrn).toFixed(2)} B.`
+      : gameMode === 'sandbox'
+        ? `Apertura del laboratorio económico en "${cfg.name}" (${archetypeLabel}) con ancla "${anchorLabel}" sin límite de meses ni destitución.`
+        : `Inicio del mandato en "${cfg.name}" como ${archetypeLabel} bajo "${anchorLabel}" con IPC ${initialSnapshot.monthlyInflation.toFixed(1)}% mensual y reservas netas USD ${initialSnapshot.netReservesUsdM.toLocaleString('es-AR')}M.`,
     'political',
     initialSnapshot
   );
@@ -300,18 +393,22 @@ function createInitialSession(
     (effectiveMinister?.id !== cfg.initialState.minister?.id ||
       effectiveMinister?.id !== archetypeSnapshot.minister?.id);
   const resolvedEconomyMinistryMsg =
-    ministerChanged && effectiveMinister
-      ? effectiveMinister.profile === 'orthodox-fiscal'
-        ? `${effectiveMinister.name} exige sostener cero emisión fiscal y disciplina monetaria para consolidar el superávit primario.`
-        : effectiveMinister.profile === 'pro-consumption'
-          ? `${effectiveMinister.name} presiona por sostener el crédito productivo y evitar que la actividad (${initialSnapshot.activityIndex.toFixed(1)} pts) caiga en recesión.`
-          : `${effectiveMinister.name} acompaña el ordenamiento macro inicial, pero exigirá resultados visibles en 6 meses.`
-      : cfg.initialSectorMessages.economyMinistry;
+    playerRole === 'economy-minister'
+      ? `Conducís el Palacio de Hacienda frente a un BCRA IA (${aiBcraLabel}). Coordiná equilibrio fiscal, licitaciones de deuda y apoyos en el Congreso.`
+      : ministerChanged && effectiveMinister
+        ? effectiveMinister.profile === 'orthodox-fiscal'
+          ? `${effectiveMinister.name} exige sostener cero emisión fiscal y disciplina monetaria para consolidar el superávit primario.`
+          : effectiveMinister.profile === 'pro-consumption'
+            ? `${effectiveMinister.name} presiona por sostener el crédito productivo y evitar que la actividad (${initialSnapshot.activityIndex.toFixed(1)} pts) caiga en recesión.`
+            : `${effectiveMinister.name} acompaña el ordenamiento macro inicial, pero exigirá resultados visibles en 6 meses.`
+        : cfg.initialSectorMessages.economyMinistry;
   return {
     runId: generateRunId(cfg.id),
     scenarioId: cfg.id,
     scenarioConfig: cfg,
     gameMode,
+    playerRole,
+    aiBcraProfile,
     competitiveSeed: competitiveSeed && competitiveSeed.trim().length > 0 ? competitiveSeed.trim().toUpperCase() : null,
     presidentArchetype: safeArchetype,
     ministerId: ministerId ?? initialSnapshot.minister?.id ?? null,
@@ -336,10 +433,14 @@ function createInitialSession(
       ...cfg.initialSectorMessages,
       economyMinistry: resolvedEconomyMinistryMsg,
     },
-    advisorTip: cfg.initialAdvisorTip,
+    advisorTip:
+      playerRole === 'economy-minister'
+        ? `Prioridad en Hacienda: sostené un rollover >100% en las licitaciones del Tesoro, evitá que el déficit supere $2,2 B y construí votos en el Congreso con ATN u obras federales.`
+        : cfg.initialAdvisorTip,
     policy: {
       ...baseline,
       cepoLayers: { ...baseline.cepoLayers },
+      ministerPolicy: defaultMinisterPolicy ? { ...defaultMinisterPolicy } : undefined,
       statement: '',
     },
     turnStartPolicy: baseline,
@@ -379,6 +480,10 @@ function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
     saved.presidentArchetype ?? latest.presidentArchetype,
     DEFAULT_PRESIDENT_ARCHETYPE
   );
+  const restoredPlayerRole: PlayerRole =
+    saved.playerRole ?? latest.playerRole ?? 'bcra-president';
+  const restoredAiBcraProfile: AiBcraProfileId =
+    saved.aiBcraProfile ?? latest.ministerModeState?.aiBcraProfile ?? 'gradualista-coordinado';
   const hydratedLatest = sanitizeSnapshot({
     ...latest,
     activeRepoRateTna: latest.activeRepoRateTna ?? normalizedActiveRepo,
@@ -388,6 +493,11 @@ function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
       latest.maturityWall ?? createInitialMaturityWall(latest.remuneratedLiabilitiesTrn),
     victoryTargets: latest.victoryTargets ?? resolvedScenarioConfig.victoryTargets,
     presidentArchetype: restoredArchetype,
+    playerRole: restoredPlayerRole,
+    ministerModeState:
+      restoredPlayerRole === 'economy-minister'
+        ? normalizeMinisterModeState(latest.ministerModeState, restoredAiBcraProfile)
+        : latest.ministerModeState,
   });
   const cleanHistory = [...rawCleanHistory.slice(0, -1), hydratedLatest];
   const fallbackStartSnap =
@@ -410,6 +520,8 @@ function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
     scenarioId: saved.scenarioId,
     scenarioConfig: resolvedScenarioConfig,
     gameMode: saved.gameMode ?? 'standard',
+    playerRole: restoredPlayerRole,
+    aiBcraProfile: restoredAiBcraProfile,
     competitiveSeed: saved.competitiveSeed ?? null,
     presidentArchetype: restoredArchetype,
     history: cleanHistory,
@@ -436,6 +548,10 @@ function hydrateSessionFromSaved(saved: SavedMandateSession): ActiveSession {
       activeRepoRateTna: normalizedActiveRepo,
       cepoLayers: { ...baseline.cepoLayers },
       exchangeRegime: baseline.exchangeRegime,
+      ministerPolicy:
+        restoredPlayerRole === 'economy-minister'
+          ? normalizeEconomyMinisterPolicy(saved.policy.ministerPolicy)
+          : saved.policy.ministerPolicy,
     },
     turnStartPolicy: baseline,
     turnLogs: saved.turnLogs,
@@ -638,6 +754,29 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
+  };
+  const [delegation, setDelegation] = useState<GranularDelegationConfig>(() =>
+    createDefaultGranularDelegation()
+  );
+  const handleToggleDelegation = (key: keyof GranularDelegationConfig) => {
+    setDelegation((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+  const [standingOrderConfig, setStandingOrderConfig] = useState<ConditionalStandingOrderConfig>(
+    () => createDefaultStandingOrderConfig()
+  );
+  const [isStandingOrderRunning, setIsStandingOrderRunning] = useState(false);
+  const [standingOrderProgress, setStandingOrderProgress] = useState(0);
+  const [standingOrderAlert, setStandingOrderAlert] = useState<{
+    reason: string;
+    severity: 'info' | 'warning' | 'critical';
+  } | null>(null);
+  const stopStandingOrderRef = useRef(false);
+
+  const handleStandingOrderChange = (patch: Partial<ConditionalStandingOrderConfig>) => {
+    setStandingOrderConfig((prev) => normalizeStandingOrderConfig({ ...prev, ...patch }));
+  };
+  const handleStopStandingOrder = () => {
+    stopStandingOrderRef.current = true;
   };
   const [savedSession, setSavedSession] = useState<SavedMandateSession | null>(() => loadMandateSession());
   const [mandateHistory, setMandateHistory] = useState<MandateHistoryRecord[]>(() => loadMandateHistory());
@@ -1194,7 +1333,9 @@ export default function App() {
     anchor: NominalAnchorRegime = 'inflation-targeting',
     archetype: PresidentArchetypeId = DEFAULT_PRESIDENT_ARCHETYPE,
     competitiveSeed: string | null = null,
-    ministerId: RealMinisterId | null = null
+    ministerId: RealMinisterId | null = null,
+    playerRole: PlayerRole = 'bcra-president',
+    aiBcraProfile: AiBcraProfileId = 'gradualista-coordinado'
   ) => {
     setErrorMessage(null);
     setIsSwapModalOpen(false);
@@ -1206,7 +1347,18 @@ export default function App() {
     setFinalReport(null);
     setReportError(null);
     reportRequestedForKey.current = null;
-    setSession(createInitialSession(scenarioConfig, mode, anchor, archetype, competitiveSeed, ministerId));
+    setSession(
+      createInitialSession(
+        scenarioConfig,
+        mode,
+        anchor,
+        archetype,
+        competitiveSeed,
+        ministerId,
+        playerRole,
+        aiBcraProfile
+      )
+    );
   };
 
   const handleContinueSaved = () => {
@@ -1257,7 +1409,9 @@ export default function App() {
         currentAnchor,
         session.presidentArchetype,
         session.competitiveSeed,
-        session.ministerId ?? null
+        session.ministerId ?? null,
+        session.playerRole,
+        session.aiBcraProfile
       )
     );
   };
@@ -1321,6 +1475,240 @@ export default function App() {
       };
     });
   };
+
+  const handleMinisterPolicyChange = (patch: Partial<EconomyMinisterPolicy>) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const currentMinisterPolicy = normalizeEconomyMinisterPolicy(prev.policy.ministerPolicy);
+      const nextMinisterPolicy = normalizeEconomyMinisterPolicy({
+        ...currentMinisterPolicy,
+        ...patch,
+      });
+      return {
+        ...prev,
+        policy: {
+          ...prev.policy,
+          ministerPolicy: nextMinisterPolicy,
+        },
+      };
+    });
+  };
+
+  const handleHaciendaBcraNegotiation = (action: HaciendaBcraNegotiationAction) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = executeHaciendaBcraNegotiation(latest, action);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleMinisterLegislativeVote = (
+    proposalId: MinisterLegislativeProposalId,
+    track?: LegislativeTrackMode
+  ) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const chosenTrack: LegislativeTrackMode =
+        track ?? prev.policy.ministerPolicy?.legislativeTrack ?? 'ley';
+      const { updatedSnapshot, executed, notice } = submitMinisterLawWithTrack(
+        latest,
+        proposalId,
+        chosenTrack
+      );
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      const lawMilestone = executed
+        ? createEventMilestone(
+            `minister-law-${proposalId}-${chosenTrack}-m${clean.month}`,
+            chosenTrack === 'dnu'
+              ? `DNU Vigente: ${proposalId}`
+              : `Proyecto de Ley al Congreso: ${proposalId}`,
+            notice,
+            'positive',
+            clean
+          )
+        : null;
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+        milestones: lawMilestone ? [...prev.milestones, lawMilestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleMinisterSovereignBuyback = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice } = executeMinisterSovereignBuyback(latest);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      const buybackMilestone = executed
+        ? createEventMilestone(
+            `minister-buyback-m${clean.month}-${Date.now()}`,
+            'Recompra Soberana de Deuda',
+            notice,
+            'positive',
+            clean
+          )
+        : null;
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+        milestones: buybackMilestone ? [...prev.milestones, buybackMilestone] : prev.milestones,
+      };
+    });
+  };
+
+  const applyEtapa10Outcome = (
+    executor: (latest: MacroSnapshot) => {
+      executed: boolean;
+      notice: string;
+      updatedSnapshot: MacroSnapshot;
+    },
+    milestonePrefix?: string,
+    milestoneTitle?: string
+  ) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice } = executor(latest);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      const milestone =
+        executed && milestonePrefix && milestoneTitle
+          ? createEventMilestone(
+              `${milestonePrefix}-m${clean.month}-${Date.now()}`,
+              milestoneTitle,
+              notice,
+              'positive',
+              clean
+            )
+          : null;
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+        milestones: milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  const handleLaunchExportWindow = () =>
+    applyEtapa10Outcome(
+      launchExportIncentiveWindow,
+      'export-window',
+      'Ventana de Incentivo Exportador (60d)'
+    );
+
+  const handleLaunchTaxMoratoria = () =>
+    applyEtapa10Outcome(launchTaxMoratoria, 'arca-moratoria', 'Moratoria Impositiva ARCA');
+
+  const handleDualBondSwap = () =>
+    applyEtapa10Outcome(executeDualBondVoluntarySwap, 'dual-swap', 'Canje Voluntario a Bonos Duales');
+
+  const handleIssueNyLawBond = () =>
+    applyEtapa10Outcome(
+      issueNyLawInternationalBond,
+      'ny-law-bond',
+      'Retorno a Mercados Internacionales (Ley NY)'
+    );
+
+  const handleTreasuryFxPurchaseSource = (source: TreasuryFxPurchaseSource) =>
+    applyEtapa10Outcome(
+      (latest) => executeTreasuryFxPurchaseWithSurplus(latest, source),
+      `treasury-fx-${source}`,
+      source === 'bcra'
+        ? 'Compra de Divisas al BCRA con Superávit'
+        : 'Compra de Divisas del Tesoro en el Mercado'
+    );
+
+  const handleApproveRigiProject = (projectId: RigiProjectId) =>
+    applyEtapa10Outcome(
+      (latest) => approveRigiSectorProject(latest, projectId),
+      `rigi-${projectId}`,
+      `Aprobación Proyecto RIGI (${projectId})`
+    );
+
+  const handleEnactDeregulation = (
+    packageId: DeregulationPackageId,
+    track: LegislativeTrackMode
+  ) =>
+    applyEtapa10Outcome(
+      (latest) => enactDeregulationPackage(latest, packageId, track),
+      `dereg-${packageId}`,
+      `Desregulación Microeconómica (${packageId})`
+    );
+
+  const handleSignRegionalPact = (blocId: RegionalBlocId) =>
+    applyEtapa10Outcome(
+      (latest) => signRegionalFiscalPact(latest, blocId),
+      `regional-pact-${blocId}`,
+      `Pacto Fiscal Regional (${blocId})`
+    );
+
+  const handleToggleBudgetReconduction = () =>
+    applyEtapa10Outcome(toggleBudgetReconduction);
+
+  const handleProposeJointBcraPact = () =>
+    applyEtapa10Outcome(
+      proposeQuarterlyJointBcraPact,
+      'joint-bcra-pact',
+      'Acuerdo Trimestral Inflación–Superávit con BCRA'
+    );
+
+  // Jurisdictional Actions: BCRA SEFyC & Dictámenes de Sostenibilidad
+  const handleRunSefycInspection = () =>
+    applyEtapa10Outcome(
+      runSefycLiquidityInspection,
+      'sefyc-inspection',
+      'Inspección de Liquidez SEFyC'
+    );
+
+  const handleAuthorizeFinancialEntity = () =>
+    applyEtapa10Outcome(
+      authorizeNewFinancialEntity,
+      'sefyc-license',
+      'Nueva Licencia Financiera SEFyC'
+    );
+
+  const handleIssueSustainabilityOpinion = (
+    stance: 'warn-fiscal-inconsistency' | 'validate-fiscal-anchor'
+  ) =>
+    applyEtapa10Outcome(
+      (latest) => issueBcraSustainabilityOpinion(latest, stance),
+      `bcra-opinion-${stance}`,
+      stance === 'warn-fiscal-inconsistency'
+        ? 'Dictamen BCRA: Advertencia Fiscal'
+        : 'Dictamen BCRA: Aval al Ancla Fiscal'
+    );
+
+  // Jurisdictional Actions: Minister Secretaría de Energía & Comercio Exterior Real
+  const handleLaunchEnergyPlan = () =>
+    applyEtapa10Outcome(
+      launchEnergyInfrastructurePlan,
+      'plan-gas-energy',
+      'Plan Gas / Ampliación de Gasoductos'
+    );
+
+  const handleToggleAntidumping = () =>
+    applyEtapa10Outcome(toggleAntidumpingMeasures);
+
+  const handleToggleImportQuotas = () =>
+    applyEtapa10Outcome(toggleSectoralImportQuotas);
+
+  const handleSignTradeAgreement = (agreementId: BilateralTradeAgreementId) =>
+    applyEtapa10Outcome(
+      (latest) => signBilateralTradeAgreement(latest, agreementId),
+      `trade-agreement-${agreementId}`,
+      `Acuerdo Comercial Bilateral (${agreementId})`
+    );
 
   const handleToggleCepoLayer = (layerKey: keyof PolicyDecision['cepoLayers']) => {
     setSession((prev) => {
@@ -1805,7 +2193,69 @@ export default function App() {
     });
   };
 
-  // --- Etapa 6 Handlers ---
+  // --- Etapa 6 & 7 Handlers ---
+  const handleUpdateMicrostructure = (patch: Partial<MicrostructureState>) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const nextMicro = normalizeMicrostructure({
+        ...latest.microstructure,
+        ...patch,
+      });
+      const updated = sanitizeSnapshot({ ...latest, microstructure: nextMicro });
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updated],
+      };
+    });
+  };
+
+  const handleToggleArcaAudit = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const currentArca = normalizeArcaFxAudit(latest.arcaFxAudit, latest.fxGap);
+      if (!currentArca.eligible) return prev;
+      const nextActive = !currentArca.active;
+      const notice = nextActive
+        ? 'Operativo BCRA / Aduana / ARCA activado: fiscalizará subfacturación y sobrefacturación al cierre del mes.'
+        : 'Operativo cambiario BCRA / Aduana / ARCA desactivado.';
+      const updated = sanitizeSnapshot({
+        ...latest,
+        arcaFxAudit: {
+          ...currentArca,
+          active: nextActive,
+          lastNotice: notice,
+        },
+      });
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), updated],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleResolveProvincialScrip = (
+    choice: Exclude<ProvincialQuasiCurrencyChoice, 'pending'>
+  ) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice, milestone } = resolveProvincialQuasiCurrencyChoice(
+        latest,
+        choice
+      );
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        advisorTip: notice,
+        milestones: [...prev.milestones, milestone],
+      };
+    });
+  };
+
   const handleUpdateNormativaComA = (nextComA: NormativaComAState) => {
     setSession((prev) => {
       if (!prev) return prev;
@@ -1946,17 +2396,22 @@ export default function App() {
     setIsEvaluating(true);
 
     try {
-      const turnPolicy =
-        boardMode === 'executive'
-          ? applyExecutiveTechnicalBoardPolicy(session.policy, current)
-          : session.policy;
-      const turnCurrentSnapshot =
-        boardMode === 'executive'
-          ? sanitizeSnapshot({
-              ...current,
-              normativaComA: applyExecutiveNormativaComA(current),
-            })
-          : current;
+      let turnPolicy: PolicyDecision;
+      let turnCurrentSnapshot: MacroSnapshot;
+      if (boardMode === 'executive') {
+        const autoMicro = computeAutopilotMicrostructure(current);
+        turnPolicy = applyExecutiveTechnicalBoardPolicy(session.policy, current);
+        turnCurrentSnapshot = sanitizeSnapshot({
+          ...current,
+          normativaComA: applyExecutiveNormativaComA(current),
+          microstructure: autoMicro.microstructure,
+          arcaFxAudit: autoMicro.arcaFxAudit,
+        });
+      } else {
+        const delegated = applyGranularDelegation(current, session.policy, delegation);
+        turnPolicy = delegated.effectivePolicy;
+        turnCurrentSnapshot = sanitizeSnapshot(delegated.effectiveSnapshot);
+      }
       const baseCalc = calculateBaseTurn(turnCurrentSnapshot, turnPolicy, session.currentShock, {
         trailingMonthlyInflations: session.trailingInflations,
         unsterilizedLagQueueTrn: session.unsterilizedLagQueueTrn,
@@ -2031,9 +2486,21 @@ export default function App() {
         evaluation,
         session.trailingInflations
       );
+      const minuteEntry = createBoardMinuteEntry({
+        prevSnapshot: current,
+        policy: turnPolicy,
+        effectiveTna: resolveEffectivePassiveRateTna(turnPolicy, current),
+        hadStatement: trimmedStatement.length > 0,
+        cepoActiveCount: countActiveCepoLayers(turnPolicy.cepoLayers),
+      });
+      const updatedBoardMinutes = backfillBoardMinutesT3(
+        [...(current.boardMinutes ?? []), minuteEntry],
+        evaluatedSnapshot
+      );
       const finalSnapshot = sanitizeSnapshot({
         ...evaluatedSnapshot,
         managementStyle: evaluateManagementStyle([...session.history, evaluatedSnapshot]),
+        boardMinutes: updatedBoardMinutes,
       });
 
       const newLogEntry: TurnLogEntry = {
@@ -2094,6 +2561,7 @@ export default function App() {
       setSession((prev) => {
         if (!prev) return prev;
         const shouldTriggerAuction =
+          prev.playerRole !== 'economy-minister' &&
           nextStatus.outcome === 'ongoing' &&
           finalSnapshot.month > 0 &&
           (finalSnapshot.month <= effectiveEndMonth || prev.gameMode === 'sandbox') &&
@@ -2101,6 +2569,7 @@ export default function App() {
           !prev.resolvedAuctionMonths.includes(finalSnapshot.month);
 
         const shouldTriggerProfitDistribution =
+          prev.playerRole !== 'economy-minister' &&
           nextStatus.outcome === 'ongoing' &&
           finalSnapshot.month > 0 &&
           (finalSnapshot.month <= effectiveEndMonth || prev.gameMode === 'sandbox') &&
@@ -2110,28 +2579,40 @@ export default function App() {
         const nextTurnBaseline = clonePolicyBaseline({
           ...prev.policy,
           rofexIntervention: 'none',
+          ...(prev.playerRole === 'economy-minister'
+            ? {
+                policyRateTna: finalSnapshot.policyRateTna,
+                activeRepoRateTna:
+                  finalSnapshot.activeRepoRateTna ?? Math.min(1000, finalSnapshot.policyRateTna + 15),
+                crawlingPegRatePct: baseCalc.officialDevalPct,
+                encajePesoSightPct: finalSnapshot.encajePesoSightPct,
+                ministerPolicy: normalizeEconomyMinisterPolicy(prev.policy.ministerPolicy),
+              }
+            : {}),
         });
 
         const bandHikeTna = baseCalc.informativeBandRateHikeTna ?? 0;
-        if (nextTurnBaseline.rateCorridorMode === 'real-rate-target') {
-          const syncedAutoTna = computeTnaForRealSpread(
-            finalSnapshot.remInflation3m,
-            nextTurnBaseline.targetRealSpreadPp ?? 2.0
-          );
-          nextTurnBaseline.policyRateTna = Math.min(1000, syncedAutoTna + bandHikeTna);
-          nextTurnBaseline.activeRepoRateTna = Math.max(
-            nextTurnBaseline.policyRateTna,
-            nextTurnBaseline.activeRepoRateTna ?? Math.min(1000, nextTurnBaseline.policyRateTna + 15)
-          );
-        } else if (bandHikeTna > 0) {
-          nextTurnBaseline.policyRateTna = Math.min(
-            1000,
-            nextTurnBaseline.policyRateTna + bandHikeTna
-          );
-          nextTurnBaseline.activeRepoRateTna = Math.max(
-            nextTurnBaseline.policyRateTna,
-            nextTurnBaseline.activeRepoRateTna ?? nextTurnBaseline.policyRateTna
-          );
+        if (prev.playerRole !== 'economy-minister') {
+          if (nextTurnBaseline.rateCorridorMode === 'real-rate-target') {
+            const syncedAutoTna = computeTnaForRealSpread(
+              finalSnapshot.remInflation3m,
+              nextTurnBaseline.targetRealSpreadPp ?? 2.0
+            );
+            nextTurnBaseline.policyRateTna = Math.min(1000, syncedAutoTna + bandHikeTna);
+            nextTurnBaseline.activeRepoRateTna = Math.max(
+              nextTurnBaseline.policyRateTna,
+              nextTurnBaseline.activeRepoRateTna ?? Math.min(1000, nextTurnBaseline.policyRateTna + 15)
+            );
+          } else if (bandHikeTna > 0) {
+            nextTurnBaseline.policyRateTna = Math.min(
+              1000,
+              nextTurnBaseline.policyRateTna + bandHikeTna
+            );
+            nextTurnBaseline.activeRepoRateTna = Math.max(
+              nextTurnBaseline.policyRateTna,
+              nextTurnBaseline.activeRepoRateTna ?? nextTurnBaseline.policyRateTna
+            );
+          }
         }
 
         const newMilestones = detectTurnMilestones({
@@ -2226,6 +2707,289 @@ export default function App() {
     }
   };
 
+  const handleRunStandingOrder = async () => {
+    if (!session || isEvaluating || isStandingOrderRunning || isMandateEnded || hasBlockingModal) {
+      return;
+    }
+    stopStandingOrderRef.current = false;
+    setIsStandingOrderRunning(true);
+    setStandingOrderProgress(0);
+    setStandingOrderAlert(null);
+    setErrorMessage(null);
+
+    let working: ActiveSession = session;
+    let stepsDone = 0;
+
+    try {
+      while (stepsDone < standingOrderConfig.maxAutoMonths) {
+        if (stopStandingOrderRef.current) {
+          setStandingOrderAlert({
+            reason: `Piloto automático pausado manualmente tras ${stepsDone} ${stepsDone === 1 ? 'mes' : 'meses'}.`,
+            severity: 'info',
+          });
+          break;
+        }
+
+        const stepCurrent = working.history[working.history.length - 1];
+        const stepRulePolicy = applyStandingOrderToPolicy(
+          working.policy,
+          stepCurrent,
+          standingOrderConfig,
+          computeTnaForRealSpread
+        );
+
+        let effectiveTurnPolicy: PolicyDecision;
+        let effectiveTurnSnap: MacroSnapshot;
+        if (boardMode === 'executive') {
+          const autoMicro = computeAutopilotMicrostructure(stepCurrent);
+          effectiveTurnPolicy = applyExecutiveTechnicalBoardPolicy(stepRulePolicy, stepCurrent);
+          effectiveTurnSnap = sanitizeSnapshot({
+            ...stepCurrent,
+            normativaComA: applyExecutiveNormativaComA(stepCurrent),
+            microstructure: autoMicro.microstructure,
+            arcaFxAudit: autoMicro.arcaFxAudit,
+          });
+        } else {
+          const delegated = applyGranularDelegation(stepCurrent, stepRulePolicy, delegation);
+          effectiveTurnPolicy = delegated.effectivePolicy;
+          effectiveTurnSnap = sanitizeSnapshot(delegated.effectiveSnapshot);
+        }
+
+        const baseCalc = calculateBaseTurn(effectiveTurnSnap, effectiveTurnPolicy, working.currentShock, {
+          trailingMonthlyInflations: working.trailingInflations,
+          unsterilizedLagQueueTrn: working.unsterilizedLagQueueTrn,
+          activeRofexContracts: working.activeRofexContracts,
+          activeAgreement: working.activeAgreement,
+          imfWaiversUsed: working.imfWaiversUsed,
+          recentHistory: working.history,
+          blackSwanRandomFn: working.competitiveSeed
+            ? createSeededTurnRng(working.competitiveSeed, 'black-swan', stepCurrent.month)
+            : undefined,
+          cityLeakRandomFn: working.competitiveSeed
+            ? createSeededTurnRng(working.competitiveSeed, 'city-leak', stepCurrent.month)
+            : undefined,
+          legislativeRandomFn: working.competitiveSeed
+            ? createSeededTurnRng(working.competitiveSeed, 'legislative', stepCurrent.month)
+            : undefined,
+        });
+
+        const stepPrev =
+          working.history.length >= 2 ? working.history[working.history.length - 2] : null;
+        const stepCommReq = evaluateCommunicationRequirement(
+          stepCurrent,
+          stepPrev,
+          effectiveTurnPolicy,
+          working.currentShock,
+          baseCalc.nextBaseSnapshot
+        );
+        const evaluation = generateSilentTurnEvaluation(
+          stepCurrent,
+          effectiveTurnPolicy,
+          baseCalc.nextBaseSnapshot,
+          stepCommReq
+        );
+
+        const { finalSnapshot: evaluatedSnapshot, finalTrailingInflations } = applyMarketEvaluation(
+          baseCalc,
+          evaluation,
+          working.trailingInflations
+        );
+        const minuteEntry = createBoardMinuteEntry({
+          prevSnapshot: stepCurrent,
+          policy: effectiveTurnPolicy,
+          effectiveTna: resolveEffectivePassiveRateTna(effectiveTurnPolicy, stepCurrent),
+          hadStatement: false,
+          cepoActiveCount: countActiveCepoLayers(effectiveTurnPolicy.cepoLayers),
+        });
+        const updatedBoardMinutes = backfillBoardMinutesT3(
+          [...(stepCurrent.boardMinutes ?? []), minuteEntry],
+          evaluatedSnapshot
+        );
+        const finalSnapshot = sanitizeSnapshot({
+          ...evaluatedSnapshot,
+          managementStyle: evaluateManagementStyle([...working.history, evaluatedSnapshot]),
+          boardMinutes: updatedBoardMinutes,
+        });
+
+        const newLogEntry: TurnLogEntry = {
+          month: stepCurrent.month,
+          dateLabel: stepCurrent.dateLabel,
+          policy: { ...effectiveTurnPolicy },
+          shockTitle: working.currentShock.title,
+          marketReactionHeadline: evaluation.marketReactionHeadline,
+          analystQuote: evaluation.analystQuote,
+          advisorTip: evaluation.advisorTip,
+          usedLocalFallback: evaluation.usedLocalFallback,
+          fastSilentTurn: true,
+          credibilityDelta:
+            evaluation.credibilityDelta +
+            baseCalc.agreementCredibilityDelta +
+            baseCalc.leakInconsistencyPenaltyPts +
+            (baseCalc.electionOutcome?.credibilityDelta ?? 0) +
+            (baseCalc.semestralRatingReport?.credibilityDelta ?? 0),
+          inflationExpectationModifier: evaluation.inflationExpectationModifier,
+          endogenousEmissionTrn: baseCalc.endogenousEmissionTrn,
+          fiscalEmissionTrn: baseCalc.fiscalEmissionTrn,
+          rofexLossEmissionTrn: baseCalc.rofexLossEmissionTrn,
+          agreementEvent: baseCalc.agreementEvent,
+          cabinetEvent: baseCalc.cabinetChangeHeadline,
+          electionEvent: baseCalc.electionOutcome?.headline ?? null,
+          leakEvent: baseCalc.leakEvent,
+          legislativeEvent: baseCalc.legislativeEvent ?? null,
+          fiscalPactEvent: baseCalc.fiscalPactEvent ?? null,
+          diplomacyEvent: baseCalc.diplomacyEvent ?? null,
+          exportDollarEvent: baseCalc.exportDollarEvent,
+          monthlyInflationResult: finalSnapshot.monthlyInflation,
+          netReservesResultUsdM: finalSnapshot.netReservesUsdM,
+          itcrmResult: finalSnapshot.itcrm,
+        };
+
+        const nextShock: EconomicShock = working.competitiveSeed
+          ? generateDeterministicCompetitiveShock(
+              working.competitiveSeed,
+              finalSnapshot.month,
+              working.scenarioId
+            )
+          : {
+              id: `shock-m${finalSnapshot.month}`,
+              ...evaluation.nextMonthShock,
+            };
+
+        const nextLogs = [newLogEntry, ...working.turnLogs];
+        const nextStatus = evaluateMandateStatus(
+          finalSnapshot,
+          nextLogs,
+          working.gameMode,
+          working.scenarioId
+        );
+
+        const startM =
+          finalSnapshot.mandateStartMonth ?? working.scenarioConfig.initialState.month ?? 1;
+        const configuredLen =
+          finalSnapshot.mandateLengthMonths ?? working.scenarioConfig.mandateLengthMonths;
+        const effEndMonth = configuredLen ? startM + configuredLen - 1 : TOTAL_MANDATE_MONTHS;
+
+        const shouldTriggerAuction =
+          nextStatus.outcome === 'ongoing' &&
+          finalSnapshot.month > 0 &&
+          (finalSnapshot.month <= effEndMonth || working.gameMode === 'sandbox') &&
+          finalSnapshot.month % 3 === 0 &&
+          !working.resolvedAuctionMonths.includes(finalSnapshot.month);
+
+        const shouldTriggerProfitDistribution =
+          nextStatus.outcome === 'ongoing' &&
+          finalSnapshot.month > 0 &&
+          (finalSnapshot.month <= effEndMonth || working.gameMode === 'sandbox') &&
+          finalSnapshot.month % 12 === 0 &&
+          !working.resolvedProfitDistributionMonths.includes(finalSnapshot.month);
+
+        const nextTurnBaseline = clonePolicyBaseline({
+          ...effectiveTurnPolicy,
+          rofexIntervention: 'none',
+        });
+        const syncedAutoTna = computeTnaForRealSpread(
+          finalSnapshot.remInflation3m,
+          standingOrderConfig.targetRealSpreadPp
+        );
+        nextTurnBaseline.policyRateTna = Math.min(1000, syncedAutoTna);
+        nextTurnBaseline.activeRepoRateTna = Math.max(
+          nextTurnBaseline.policyRateTna,
+          nextTurnBaseline.activeRepoRateTna ?? Math.min(1000, nextTurnBaseline.policyRateTna + 15)
+        );
+
+        const newMilestones = detectTurnMilestones({
+          prev: stepCurrent,
+          next: finalSnapshot,
+          existingMilestones: working.milestones,
+          cabinetChangeHeadline: baseCalc.cabinetChangeHeadline,
+          electionOutcome: baseCalc.electionOutcome,
+          unifiedFloatBonusTriggered: baseCalc.unifiedFloatBonusTriggered,
+          currencyRunTriggered: baseCalc.currencyRunTriggered,
+          semestralRatingReport: baseCalc.semestralRatingReport,
+        });
+
+        const nextPendingImfAudit =
+          nextStatus.outcome === 'ongoing' ? baseCalc.triggeredImfAudit : null;
+        const nextPendingAuction = shouldTriggerAuction
+          ? createTreasuryAuctionEvent(finalSnapshot)
+          : null;
+        const nextPendingProfit = shouldTriggerProfitDistribution
+          ? calculateAnnualProfitDistribution(finalSnapshot)
+          : null;
+        const nextPendingRating =
+          nextStatus.outcome === 'ongoing' ? baseCalc.semestralRatingReport : null;
+
+        const nextWorking: ActiveSession = {
+          ...working,
+          history: [...working.history, finalSnapshot],
+          trailingInflations: finalTrailingInflations,
+          unsterilizedLagQueueTrn: baseCalc.nextUnsterilizedLagQueueTrn,
+          activeRofexContracts: baseCalc.nextRofexContracts,
+          activeAgreement: baseCalc.nextActiveAgreement,
+          pendingImfAudit: nextPendingImfAudit,
+          latestImfNotice:
+            baseCalc.agreementEvent && !baseCalc.triggeredImfAudit ? baseCalc.agreementEvent : null,
+          pendingAuction: nextPendingAuction,
+          pendingProfitDistribution: nextPendingProfit,
+          pendingRatingReport: nextPendingRating,
+          pendingStaffReport: null,
+          currentShock: nextShock,
+          sectorMessages: evaluation.sectorReactions,
+          advisorTip: evaluation.advisorTip,
+          turnLogs: nextLogs,
+          milestones: [...working.milestones, ...newMilestones],
+          turnShocks: [...working.turnShocks, working.currentShock],
+          policy: {
+            ...nextTurnBaseline,
+            cepoLayers: { ...nextTurnBaseline.cepoLayers },
+            statement: '',
+          },
+          turnStartPolicy: nextTurnBaseline,
+        };
+
+        working = nextWorking;
+        stepsDone += 1;
+        setSession(nextWorking);
+        setStandingOrderProgress(stepsDone);
+
+        const stepBlockingModal =
+          Boolean(nextPendingImfAudit) ||
+          Boolean(nextPendingAuction) ||
+          Boolean(nextPendingProfit) ||
+          Boolean(nextPendingRating) ||
+          Boolean(finalSnapshot.pendingBankingStress) ||
+          Boolean(finalSnapshot.pendingCrisisRoom);
+        const provincialScripPending =
+          Boolean(finalSnapshot.provincialQuasiCurrency?.active) &&
+          finalSnapshot.provincialQuasiCurrency?.choice === 'pending';
+
+        const pauseCheck = evaluateStandingOrderPause({
+          config: standingOrderConfig,
+          snapshot: finalSnapshot,
+          nextShock,
+          hasBlockingModal: stepBlockingModal,
+          mandateOutcome: nextStatus.outcome,
+          provincialScripPending,
+          stepsCompleted: stepsDone,
+        });
+
+        if (pauseCheck.shouldPause) {
+          if (pauseCheck.reason) {
+            setStandingOrderAlert({
+              reason: pauseCheck.reason,
+              severity: pauseCheck.severity,
+            });
+          }
+          break;
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 90));
+      }
+    } finally {
+      setIsStandingOrderRunning(false);
+    }
+  };
+
   const activeCreditRating = current.creditRating ?? createInitialCreditRating(current);
   const activeRatingModalReport =
     session.pendingRatingReport ?? (isRatingInspectorOpen ? activeCreditRating.lastReport : null);
@@ -2288,34 +3052,78 @@ export default function App() {
         onOpenStaffReport={() => setIsStaffReportInspectorOpen(true)}
       />
 
+      <EconomicCalendarStrip
+        current={current}
+        activeAgreement={session.activeAgreement}
+      />
+
       <main className="no-print flex-1 p-4 grid grid-cols-1 lg:grid-cols-[324px_minmax(0,1fr)_372px] gap-4 items-start">
-        <PolicyControlsPanel
-          current={current}
-          policy={session.policy}
-          gameMode={session.gameMode}
-          boardMode={boardMode}
-          liveOfficialDevalPct={liveBaseProjection.officialDevalPct}
-          liveCeilingDefenseUsdM={liveBaseProjection.fxBandCeilingDefenseUsdM}
-          activeRofexContracts={session.activeRofexContracts}
-          activeAgreement={session.activeAgreement}
-          disabled={isEvaluating || isMandateEnded || hasBlockingModal}
-          onChange={handlePolicyChange}
-          onToggleCepoLayer={handleToggleCepoLayer}
-          onOpenSwapModal={() => setIsSwapModalOpen(true)}
-          onSwitchNominalAnchor={handleSwitchNominalAnchor}
-          onUpdateFxBandConfig={handleUpdateFxBandConfig}
-          lastAnchorNotice={session.lastAnchorNotice}
-          onExitCurrencyBoard={handleExitCurrencyBoard}
-          lastScenarioNotice={session.lastScenarioNotice}
-          onInjectSandboxShock={handleInjectSandboxShock}
-          lastSandboxNotice={session.lastSandboxNotice}
-          onExecuteLelinkAuction={handleExecuteLelinkAuction}
-          lastLelinkNotice={session.lastLelinkNotice}
-          onExecuteOma={handleExecuteOma}
-          lastOmaNotice={session.lastOmaNotice}
-          onExecuteBopreal={handleExecuteBopreal}
-          lastBoprealNotice={session.lastBoprealNotice}
-        />
+        {session.playerRole === 'economy-minister' ? (
+          <EconomyMinisterControlsPanel
+            current={current}
+            projectedNext={liveBaseProjection.nextBaseSnapshot}
+            liveOfficialDevalPct={liveBaseProjection.officialDevalPct}
+            policy={session.policy}
+            gameMode={session.gameMode}
+            boardMode={boardMode}
+            disabled={isEvaluating || isStandingOrderRunning || isMandateEnded || hasBlockingModal}
+            onMinisterPolicyChange={handleMinisterPolicyChange}
+            onHaciendaBcraNegotiation={handleHaciendaBcraNegotiation}
+            onMinisterLegislativeVote={handleMinisterLegislativeVote}
+            onMinisterSovereignBuyback={handleMinisterSovereignBuyback}
+            onLaunchExportWindow={handleLaunchExportWindow}
+            onLaunchTaxMoratoria={handleLaunchTaxMoratoria}
+            onDualBondSwap={handleDualBondSwap}
+            onIssueNyLawBond={handleIssueNyLawBond}
+            onTreasuryFxPurchaseSource={handleTreasuryFxPurchaseSource}
+            onApproveRigiProject={handleApproveRigiProject}
+            onEnactDeregulation={handleEnactDeregulation}
+            onSignRegionalPact={handleSignRegionalPact}
+            onToggleBudgetReconduction={handleToggleBudgetReconduction}
+            onProposeJointBcraPact={handleProposeJointBcraPact}
+            onInjectSandboxShock={handleInjectSandboxShock}
+            lastSandboxNotice={session.lastSandboxNotice}
+          />
+        ) : (
+          <PolicyControlsPanel
+            current={current}
+            policy={session.policy}
+            gameMode={session.gameMode}
+            boardMode={boardMode}
+            liveOfficialDevalPct={liveBaseProjection.officialDevalPct}
+            liveCeilingDefenseUsdM={liveBaseProjection.fxBandCeilingDefenseUsdM}
+            activeRofexContracts={session.activeRofexContracts}
+            activeAgreement={session.activeAgreement}
+            disabled={isEvaluating || isStandingOrderRunning || isMandateEnded || hasBlockingModal}
+            onChange={handlePolicyChange}
+            onToggleCepoLayer={handleToggleCepoLayer}
+            onOpenSwapModal={() => setIsSwapModalOpen(true)}
+            onSwitchNominalAnchor={handleSwitchNominalAnchor}
+            onUpdateFxBandConfig={handleUpdateFxBandConfig}
+            lastAnchorNotice={session.lastAnchorNotice}
+            onExitCurrencyBoard={handleExitCurrencyBoard}
+            lastScenarioNotice={session.lastScenarioNotice}
+            onInjectSandboxShock={handleInjectSandboxShock}
+            lastSandboxNotice={session.lastSandboxNotice}
+            onExecuteLelinkAuction={handleExecuteLelinkAuction}
+            lastLelinkNotice={session.lastLelinkNotice}
+            onExecuteOma={handleExecuteOma}
+            lastOmaNotice={session.lastOmaNotice}
+            onExecuteBopreal={handleExecuteBopreal}
+            lastBoprealNotice={session.lastBoprealNotice}
+            delegation={delegation}
+            onToggleDelegation={handleToggleDelegation}
+            onUpdateMicrostructure={handleUpdateMicrostructure}
+            onToggleArcaAudit={handleToggleArcaAudit}
+            standingOrderConfig={standingOrderConfig}
+            onStandingOrderChange={handleStandingOrderChange}
+            onRunStandingOrder={handleRunStandingOrder}
+            onStopStandingOrder={handleStopStandingOrder}
+            isStandingOrderRunning={isStandingOrderRunning}
+            standingOrderProgress={standingOrderProgress}
+            standingOrderAlert={standingOrderAlert}
+          />
+        )}
 
         <MacroChartsPanel
           history={session.history}
@@ -2353,6 +3161,33 @@ export default function App() {
           onIssueBudgetOpinion={handleIssueBudgetOpinion}
           onToggleStateEntity={handleToggleStateEntity}
           onEnactIrreversibleRegime={handleEnactIrreversibleRegime}
+          onUpdateMicrostructure={handleUpdateMicrostructure}
+          playerRole={session.playerRole}
+          onRunSefycInspection={handleRunSefycInspection}
+          onAuthorizeEntity={handleAuthorizeFinancialEntity}
+          onIssueSustainabilityOpinion={handleIssueSustainabilityOpinion}
+          onUpdateMinisterPolicy={handleMinisterPolicyChange}
+          onSubmitLawWithTrack={handleMinisterLegislativeVote}
+          onToggleBudgetReconduction={handleToggleBudgetReconduction}
+          onSignRegionalPact={handleSignRegionalPact}
+          onApproveRigiProject={handleApproveRigiProject}
+          onEnactDeregulation={(pkgId) =>
+            handleEnactDeregulation(
+              pkgId,
+              session.policy.ministerPolicy?.legislativeTrack ?? 'ley'
+            )
+          }
+          onLaunchEnergyPlan={handleLaunchEnergyPlan}
+          onToggleAntidumping={handleToggleAntidumping}
+          onToggleImportQuotas={handleToggleImportQuotas}
+          onSignTradeAgreement={handleSignTradeAgreement}
+          onExecuteDualBondSwap={handleDualBondSwap}
+          onPurchaseTreasuryFx={handleTreasuryFxPurchaseSource}
+          onMinisterSovereignBuyback={handleMinisterSovereignBuyback}
+          onIssueNyLawBond={handleIssueNyLawBond}
+          onNegotiateWithBcra={handleHaciendaBcraNegotiation}
+          onProposeJointBcraPact={handleProposeJointBcraPact}
+          onSelectStatementTemplate={(text) => handlePolicyChange({ statement: text })}
           disabled={isEvaluating || isMandateEnded || hasBlockingModal}
         />
 
@@ -2391,6 +3226,12 @@ export default function App() {
           unionTariff={current.unionTariff}
           lastBankingStressNotice={current.lastBankingStressNotice}
           livePreview={livePreviewData}
+          credibility={current.credibility}
+          institutionalCapital={current.institutionalCapital}
+          offTheRecordIntel={current.offTheRecordIntel}
+          provincialQuasiCurrency={current.provincialQuasiCurrency}
+          onResolveProvincialScrip={handleResolveProvincialScrip}
+          playerRole={session.playerRole}
         />
       </main>
 

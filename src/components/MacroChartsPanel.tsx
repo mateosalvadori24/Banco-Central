@@ -40,28 +40,41 @@ import {
   decodeGhostRun,
   encodeGhostRun,
 } from '../engine/etapa6Engine';
+import { normalizeCrowdingOut } from '../engine/etapa7Engine';
+import { computeThematicTabAlerts } from '../engine/etapa8Engine';
 import type {
   BcraBillId,
+  BilateralTradeAgreementId,
   BoardComplexityMode,
   BudgetOpinionChoice,
   CepoLayers,
   CityThermometerMetrics,
   DebtSwapIndexation,
+  DeregulationPackageId,
+  EconomyMinisterPolicy,
   FiscalPactType,
   GhostRunData,
   GoldOperationAction,
+  HaciendaBcraNegotiationAction,
   IrreversibleRegimeType,
+  LegislativeTrackMode,
   LiquidityAgreement,
   MacroSnapshot,
+  MicrostructureState,
   Milestone,
   MilestoneCategory,
+  MinisterLegislativeProposalId,
   MultilateralInstitutionId,
   NormativaComAState,
+  PlayerRole,
   PolicyDecision,
+  RegionalBlocId,
+  RigiProjectId,
   RoadshowSpeechTone,
   RofexContract,
   SovereignBuybackSource,
   StateEntityAgreementId,
+  TreasuryFxPurchaseSource,
 } from '../simulation/types';
 import {
   formatFx,
@@ -71,12 +84,19 @@ import {
   formatUsdM,
   getExchangeRegimeLabel,
 } from '../utils/formatters';
+import { createDefaultEconomyMinisterPolicy } from '../engine/aiCounterpart';
+import { BCRAExternasTab } from './BCRAExternasTab';
+import { BCRANormativaTab } from './BCRANormativaTab';
+import { BoardMinutesCard } from './BoardMinutesCard';
 import { CapitalMarketsPanel } from './CapitalMarketsPanel';
-import { ExternalRelationsPanel } from './ExternalRelationsPanel';
 import { FiscalCoordinationPanel } from './FiscalCoordinationPanel';
 import { MacroTooltip } from './MacroTooltip';
-import { NormativaGovernancePanel } from './NormativaGovernancePanel';
+import { MinisterAccountsDebtTab } from './MinisterAccountsDebtTab';
+import { MinisterBcraDeskTab } from './MinisterBcraDeskTab';
+import { MinisterExternasTab } from './MinisterExternasTab';
+import { MinisterLegislacionTab } from './MinisterLegislacionTab';
 import { QuantitativeAnalysisPanel } from './QuantitativeAnalysisPanel';
+import { RofexImpliedCurveCard } from './RofexImpliedCurveCard';
 import {
   buildInflationFanChart,
   buildMaturityHeatmap12M,
@@ -91,7 +111,24 @@ type ChartTab =
   | 'fiscal-treasury'
   | 'external-relations'
   | 'normativa'
-  | 'milestones';
+  | 'milestones'
+  | 'podium';
+
+type PrimaryNavId =
+  | 'dashboard'
+  | 'balance'
+  | 'normativa'
+  | 'external-relations'
+  | 'fiscal-treasury'
+  | 'podium';
+
+const DASHBOARD_SUB_TABS: ChartTab[] = [
+  'inflation-rate',
+  'reserves-gap',
+  'activity-credibility',
+  'markets',
+  'milestones',
+];
 
 interface MacroChartsPanelProps {
   history: MacroSnapshot[];
@@ -129,6 +166,34 @@ interface MacroChartsPanelProps {
   onIssueBudgetOpinion?: (choice: BudgetOpinionChoice) => void;
   onToggleStateEntity?: (entityId: StateEntityAgreementId) => void;
   onEnactIrreversibleRegime?: (regime: Exclude<IrreversibleRegimeType, 'none'>) => void;
+  onUpdateMicrostructure?: (patch: Partial<MicrostructureState>) => void;
+  /** Jurisdictional separation props (BCRA President vs Economy Minister) */
+  playerRole?: PlayerRole;
+  onRunSefycInspection?: () => void;
+  onAuthorizeEntity?: () => void;
+  onIssueSustainabilityOpinion?: (
+    stance: 'warn-fiscal-inconsistency' | 'validate-fiscal-anchor'
+  ) => void;
+  onUpdateMinisterPolicy?: (patch: Partial<EconomyMinisterPolicy>) => void;
+  onSubmitLawWithTrack?: (
+    proposalId: MinisterLegislativeProposalId,
+    track: LegislativeTrackMode
+  ) => void;
+  onToggleBudgetReconduction?: () => void;
+  onSignRegionalPact?: (blocId: RegionalBlocId) => void;
+  onApproveRigiProject?: (projectId: RigiProjectId) => void;
+  onEnactDeregulation?: (packageId: DeregulationPackageId) => void;
+  onLaunchEnergyPlan?: () => void;
+  onToggleAntidumping?: () => void;
+  onToggleImportQuotas?: () => void;
+  onSignTradeAgreement?: (agreementId: BilateralTradeAgreementId) => void;
+  onExecuteDualBondSwap?: () => void;
+  onPurchaseTreasuryFx?: (source: TreasuryFxPurchaseSource) => void;
+  onMinisterSovereignBuyback?: () => void;
+  onIssueNyLawBond?: () => void;
+  onNegotiateWithBcra?: (action: HaciendaBcraNegotiationAction) => void;
+  onProposeJointBcraPact?: () => void;
+  onSelectStatementTemplate?: (text: string) => void;
   disabled?: boolean;
 }
 
@@ -200,6 +265,11 @@ const CHART_TABS: Array<{ id: ChartTab; label: string; subtitle: string }> = [
     id: 'milestones',
     label: 'Hitos',
     subtitle: 'Línea de tiempo interactiva del mandato · Selecciona cualquier hito para auditar los indicadores de ese mes',
+  },
+  {
+    id: 'podium',
+    label: 'El Atril',
+    subtitle: 'Sala de Prensa, termómetro sectorial y plantillas de discurso adaptadas a tu cargo actual',
   },
 ];
 
@@ -361,9 +431,32 @@ export function MacroChartsPanel({
   onIssueBudgetOpinion,
   onToggleStateEntity,
   onEnactIrreversibleRegime,
+  onUpdateMicrostructure,
+  playerRole = 'bcra-president',
+  onRunSefycInspection,
+  onAuthorizeEntity,
+  onIssueSustainabilityOpinion,
+  onUpdateMinisterPolicy,
+  onSubmitLawWithTrack,
+  onToggleBudgetReconduction,
+  onSignRegionalPact,
+  onApproveRigiProject,
+  onEnactDeregulation,
+  onLaunchEnergyPlan,
+  onToggleAntidumping,
+  onToggleImportQuotas,
+  onSignTradeAgreement,
+  onExecuteDualBondSwap,
+  onPurchaseTreasuryFx,
+  onMinisterSovereignBuyback,
+  onIssueNyLawBond,
+  onNegotiateWithBcra,
+  onProposeJointBcraPact,
+  onSelectStatementTemplate,
   disabled = false,
 }: MacroChartsPanelProps) {
   const [activeTab, setActiveTab] = useState<ChartTab>('inflation-rate');
+  const [lastDashboardTab, setLastDashboardTab] = useState<ChartTab>('inflation-rate');
   const [selectedMilestoneId, setSelectedMilestoneId] = useState<string | null>(null);
   const [swapIndexation, setSwapIndexation] = useState<DebtSwapIndexation>('cer');
   const [selectedHeatmapMonth, setSelectedHeatmapMonth] = useState<number>(1);
@@ -372,7 +465,106 @@ export function MacroChartsPanel({
   const [ghostFeedback, setGhostFeedback] = useState<string | null>(null);
   const [copiedGhost, setCopiedGhost] = useState(false);
 
-  const activeTabMeta = CHART_TABS.find((t) => t.id === activeTab)!;
+  const isMinister = playerRole === 'economy-minister';
+  const effectiveMinisterPolicy =
+    policy?.ministerPolicy ?? createDefaultEconomyMinisterPolicy();
+  const activeTabMeta = CHART_TABS.find((t) => t.id === activeTab) ?? CHART_TABS[0];
+  const isDashboardActive = DASHBOARD_SUB_TABS.includes(activeTab);
+  const activePrimaryId: PrimaryNavId = isDashboardActive
+    ? 'dashboard'
+    : (activeTab as PrimaryNavId);
+
+  const primaryNavTabs: Array<{ id: PrimaryNavId; label: string; title: string; testId: string }> =
+    isMinister
+      ? [
+          {
+            id: 'dashboard',
+            label: 'Tablero Fiscal',
+            title: 'Series macro, recaudación, actividad, mercados e hitos del mandato',
+            testId: 'nav-tab-dashboard',
+          },
+          {
+            id: 'balance',
+            label: 'Cuentas y Deuda',
+            title: 'Resultado primario/financiero, Caja Tesoro y Curva Soberana',
+            testId: 'chart-tab-balance',
+          },
+          {
+            id: 'normativa',
+            label: 'Leyes y Federalismo',
+            title: 'DNU/Congreso, Mapa Federal (4 bloques), RIGI, Desregulación, Plan Gas y Paritarias',
+            testId: 'chart-tab-normativa',
+          },
+          {
+            id: 'external-relations',
+            label: 'Externas (Diplomacia y Comercio)',
+            title: 'Aranceles, Antidumping, Acuerdos Comerciales, BID/BM/CAF, Wall Street y FMI',
+            testId: 'chart-tab-external-relations',
+          },
+          {
+            id: 'fiscal-treasury',
+            label: 'Mesa con el BCRA',
+            title: 'Coordinación con el BCRA (IA): tasas, compra de divisas, Letras y vencimientos',
+            testId: 'chart-tab-fiscal-treasury',
+          },
+          {
+            id: 'podium',
+            label: 'El Atril',
+            title: 'Discurso oficial, prensa y reclamos de Gobernadores, Gremios y Consumidores',
+            testId: 'chart-tab-podium',
+          },
+        ]
+      : [
+          {
+            id: 'dashboard',
+            label: 'Tablero Monetario',
+            title: 'IPC, Tasa, Reservas, Actividad, Mercados e Hitos',
+            testId: 'nav-tab-dashboard',
+          },
+          {
+            id: 'balance',
+            label: 'Balance BCRA',
+            title: 'Reservas Brutas/Netas, Base Monetaria, Pasivos Remunerados y Solvencia Patrimonial',
+            testId: 'chart-tab-balance',
+          },
+          {
+            id: 'normativa',
+            label: 'Normativa (Com. "A")',
+            title: 'Comunicaciones "A", PGNM, Market Makers, Supervisión SEFyC y Dictámenes',
+            testId: 'chart-tab-normativa',
+          },
+          {
+            id: 'external-relations',
+            label: 'Externas (Banca Central)',
+            title: 'Swap PBOC China, Sistema SML Brasil, Repos Internacionales, Oro BIS y FMI',
+            testId: 'chart-tab-external-relations',
+          },
+          {
+            id: 'fiscal-treasury',
+            label: 'Mesa con Hacienda',
+            title: 'Coordinación fiscal-monetaria, superávit primario y Cuenta del Tesoro',
+            testId: 'chart-tab-fiscal-treasury',
+          },
+          {
+            id: 'podium',
+            label: 'El Atril',
+            title: 'Discurso monetario, prensa de la City y reclamos de Bancos y Exportadores',
+            testId: 'chart-tab-podium',
+          },
+        ];
+
+  const handleSelectPrimaryTab = (id: PrimaryNavId) => {
+    if (id === 'dashboard') {
+      setActiveTab(lastDashboardTab);
+    } else {
+      setActiveTab(id);
+    }
+  };
+
+  const handleSelectDashboardSubTab = (subId: ChartTab) => {
+    setLastDashboardTab(subId);
+    setActiveTab(subId);
+  };
   const recentRows = [...history].reverse().slice(0, 10);
   const latestSnapshot = history[history.length - 1];
   const maturityWall =
@@ -556,57 +748,119 @@ export function MacroChartsPanel({
       className="bg-[#111621] border border-[#222B3B] rounded-lg flex flex-col min-w-0"
     >
       {/* Tab Bar */}
-      <div className="px-3 sm:px-4 pt-2 pb-0 border-b border-[#1E2636] flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <div
-          role="tablist"
-          aria-label="Selector de gráfico macroeconómico"
-          className="flex flex-wrap items-center gap-x-0.5 gap-y-0.5"
-        >
-          {CHART_TABS.map((tab) => {
-            const selected = tab.id === activeTab;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                id={`tab-${tab.id}`}
-                data-testid={`chart-tab-${tab.id}`}
-                aria-selected={selected}
-                aria-controls={`panel-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-1.5 py-2 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 ${
-                  selected
-                    ? 'border-amber-400 text-amber-400'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
+      {(() => {
+        const tabAlerts = computeThematicTabAlerts(latestSnapshot, activeAgreement ?? null);
+        const dotColor = (level: 'green' | 'amber' | 'red') =>
+          level === 'red'
+            ? 'bg-red-500'
+            : level === 'amber'
+              ? 'bg-amber-400'
+              : 'bg-emerald-400';
+
+        return (
+          <div className="border-b border-[#1E2636]">
+            {/* Primary 6-Tab Role-Dynamic Navigation Bar */}
+            <div className="px-3 sm:px-4 pt-2 pb-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <div
+                role="tablist"
+                aria-label="Navegación principal por rol"
+                data-testid="role-dynamic-nav-bar"
+                className="flex flex-wrap items-center gap-x-1 gap-y-0.5"
               >
-                <span>{tab.label}</span>
-                {tab.id === 'balance' && maturitySummary.hasWall && (
-                  <span
-                    data-testid="balance-wall-indicator"
-                    className="font-mono text-[10px] text-red-400 font-semibold"
-                  >
-                    (!)
-                  </span>
-                )}
-                {tab.id === 'milestones' && (
-                  <span
-                    data-testid="milestones-count-badge"
-                    className={`font-mono tabular-nums text-[10px] ${
-                      selected ? 'text-amber-300' : 'text-slate-500'
-                    }`}
-                  >
-                    ({milestones.length})
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        <div className="pb-1.5 sm:pb-0 text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap shrink-0">
-          {history.length}m + 1 proy.
-        </div>
-      </div>
+                {primaryNavTabs.map((tab) => {
+                  const selected = tab.id === activePrimaryId;
+                  const thematicAlert =
+                    tab.id === 'balance'
+                      ? tabAlerts.balance
+                      : tab.id === 'normativa'
+                        ? tabAlerts.normativa
+                        : tab.id === 'external-relations'
+                          ? tabAlerts.external
+                          : null;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      id={`tab-${tab.id}`}
+                      data-testid={tab.testId}
+                      aria-selected={selected}
+                      aria-controls={`panel-${activeTab}`}
+                      title={thematicAlert ? `${tab.label}: ${thematicAlert.reason}` : tab.title}
+                      onClick={() => handleSelectPrimaryTab(tab.id)}
+                      className={`px-2 py-2 text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
+                        selected
+                          ? isMinister
+                            ? 'border-emerald-400 text-emerald-300'
+                            : 'border-amber-400 text-amber-400'
+                          : 'border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {thematicAlert && (
+                        <span
+                          data-testid={`tab-alert-dot-${tab.id}`}
+                          data-alert-level={thematicAlert.level}
+                          aria-hidden="true"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor(thematicAlert.level)}`}
+                        />
+                      )}
+                      <span>{tab.label}</span>
+                      {!isMinister && tab.id === 'balance' && maturitySummary.hasWall && (
+                        <span
+                          data-testid="balance-wall-indicator"
+                          className="font-mono text-[10px] text-red-400 font-semibold"
+                        >
+                          (!)
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="pb-1.5 sm:pb-0 text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap shrink-0">
+                {history.length}m + 1 proy.
+              </div>
+            </div>
+
+            {/* Secondary Chart Sub-Bar (visible inside Tablero Monetario / Tablero Fiscal) */}
+            {isDashboardActive && (
+              <div
+                data-testid="dashboard-sub-tabs"
+                className="px-3 sm:px-4 py-1.5 bg-[#0C1018] border-t border-[#1A2230] flex flex-wrap items-center gap-1"
+              >
+                {CHART_TABS.filter((t) => DASHBOARD_SUB_TABS.includes(t.id)).map((sub) => {
+                  const subSelected = sub.id === activeTab;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      data-testid={`chart-tab-${sub.id}`}
+                      onClick={() => handleSelectDashboardSubTab(sub.id)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-medium transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                        subSelected
+                          ? 'bg-slate-800 text-amber-300 border border-amber-500/35'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      <span>{sub.label}</span>
+                      {sub.id === 'milestones' && (
+                        <span
+                          data-testid="milestones-count-badge"
+                          className={`font-mono tabular-nums text-[10px] ${
+                            subSelected ? 'text-amber-300' : 'text-slate-500'
+                          }`}
+                        >
+                          ({milestones.length})
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Live Ghost Projection Strip */}
       <div
@@ -730,7 +984,29 @@ export function MacroChartsPanel({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <div className="flex items-center gap-1.5 min-w-0">
-            <p className="text-xs text-slate-400">{activeTabMeta.subtitle}</p>
+            <p className="text-xs text-slate-400">
+              {activeTab === 'balance'
+                ? isMinister
+                  ? 'Cuentas Públicas del Tesoro, Caja ARS/USD, Curva de Deuda Soberana y Licitaciones'
+                  : 'Balance BCRA: Reservas Brutas/Netas, Base Monetaria, Pasivos Remunerados y Muro de Vencimientos'
+                : activeTab === 'normativa'
+                  ? isMinister
+                    ? 'Leyes en el Congreso, Pactos Federales (ATN/AMBA), RIGI, Desregulación, Plan Gas y Paritarias'
+                    : 'Poder Normativo BCRA: Comunicaciones "A", Microestructura, SEFyC, Dictámenes de Sostenibilidad y Carta Orgánica'
+                  : activeTab === 'external-relations'
+                    ? isMinister
+                      ? 'Comercio Exterior Real, Aranceles, Antidumping, Acuerdos Comerciales, BID/BM/CAF y Bonos Ley NY'
+                      : 'Relaciones Externas (Banca Central): Swap PBOC China, SML Brasil, Repos Internacionales, Oro en el BIS y FMI'
+                    : activeTab === 'fiscal-treasury'
+                      ? isMinister
+                        ? 'Coordinación con el BCRA (IA): Tasas, Compra de Divisas, Rescate de Letras Intransferibles y Vencimientos'
+                        : 'Mesa con Hacienda: Coordinación Fiscal-Monetaria, Pactos con Economía y Cuenta del Tesoro'
+                      : activeTab === 'podium'
+                        ? isMinister
+                          ? 'El Atril de Hacienda: Discurso Fiscal, Prensa Económica, Gobernadores, Gremios y Empleo'
+                          : 'El Atril de Reconquista 266: Forward Guidance, Prensa de la City, Bancos y Exportadores'
+                        : activeTabMeta.subtitle}
+            </p>
             {activeTab === 'inflation-rate' && (
               <MacroTooltip tooltipKey="inflationFanChart" preferredPlacement="bottom">
                 <span className="sr-only">Información sobre Gráfico de Abanico de Inflación (Fan Chart)</span>
@@ -741,7 +1017,7 @@ export function MacroChartsPanel({
                 <span className="sr-only">Información sobre Monitor Bursátil (Merval y Riesgo País)</span>
               </MacroTooltip>
             )}
-            {activeTab === 'balance' && (
+            {activeTab === 'balance' && !isMinister && (
               <MacroTooltip tooltipKey="maturityWallSwap" preferredPlacement="bottom">
                 <span className="sr-only">Información sobre Muro de Vencimientos y Canje Voluntario</span>
               </MacroTooltip>
@@ -784,7 +1060,7 @@ export function MacroChartsPanel({
                 <span className="text-slate-400">⋯ Preview turno</span>
               </>
             )}
-            {activeTab === 'balance' && (
+            {activeTab === 'balance' && !isMinister && (
               <>
                 <span className="text-red-400">■ Muro (&gt;40%)</span>
                 <span className="text-sky-400">■ Curva normal</span>
@@ -808,44 +1084,238 @@ export function MacroChartsPanel({
             hasModifiedControls={hasModifiedControls}
           />
         ) : activeTab === 'fiscal-treasury' ? (
-          <FiscalCoordinationPanel
-            current={latestSnapshot}
-            onNegotiatePact={(pactType) => onNegotiateFiscalPact?.(pactType)}
-            onExecuteSovereignBuyback={onExecuteSovereignBuyback}
-            lastFiscalNotice={lastFiscalNotice}
-            lastBuybackNotice={lastBuybackNotice}
-            disabled={disabled}
-          />
+          isMinister ? (
+            <MinisterBcraDeskTab
+              current={latestSnapshot}
+              disabled={disabled}
+              onNegotiateWithBcra={onNegotiateWithBcra}
+              onPurchaseTreasuryFx={onPurchaseTreasuryFx}
+              onProposeJointBcraPact={onProposeJointBcraPact}
+            />
+          ) : (
+            <FiscalCoordinationPanel
+              current={latestSnapshot}
+              onNegotiatePact={(pactType) => onNegotiateFiscalPact?.(pactType)}
+              onExecuteSovereignBuyback={onExecuteSovereignBuyback}
+              lastFiscalNotice={lastFiscalNotice}
+              lastBuybackNotice={lastBuybackNotice}
+              disabled={disabled}
+            />
+          )
         ) : activeTab === 'external-relations' ? (
-          <ExternalRelationsPanel
-            current={latestSnapshot}
-            cepoLayers={cepoLayers ?? latestSnapshot.cepoLayers}
-            activeAgreement={activeAgreement}
-            lastDiplomacyNotice={lastDiplomacyNotice}
-            onToggleChinaSwapFreeUse={(action) => onToggleChinaSwapFreeUse?.(action)}
-            onToggleSmlBrazil={() => onToggleSmlBrazil?.()}
-            onExecuteInvestorRoadshow={(tone) => onExecuteInvestorRoadshow?.(tone)}
-            onDisburseMultilateral={(instId) => onDisburseMultilateral?.(instId)}
-            onRequestProactiveImfAdvance={() => onRequestProactiveImfAdvance?.()}
-            onOpenSwapModal={onOpenSwapModal}
-            disabled={disabled}
-          />
+          isMinister ? (
+            <MinisterExternasTab
+              current={latestSnapshot}
+              ministerPolicy={effectiveMinisterPolicy}
+              cepoLayers={cepoLayers ?? latestSnapshot.cepoLayers}
+              activeAgreement={activeAgreement}
+              lastDiplomacyNotice={lastDiplomacyNotice}
+              onUpdateMinisterPolicy={(patch) => onUpdateMinisterPolicy?.(patch)}
+              onToggleAntidumping={onToggleAntidumping}
+              onToggleImportQuotas={onToggleImportQuotas}
+              onSignTradeAgreement={onSignTradeAgreement}
+              onDisburseMultilateral={(instId) => onDisburseMultilateral?.(instId)}
+              onExecuteInvestorRoadshow={(tone) => onExecuteInvestorRoadshow?.(tone)}
+              onMinisterSovereignBuyback={onMinisterSovereignBuyback}
+              onIssueNyLawBond={onIssueNyLawBond}
+              onRequestProactiveImfAdvance={() => onRequestProactiveImfAdvance?.()}
+              disabled={disabled}
+            />
+          ) : (
+            <BCRAExternasTab
+              current={latestSnapshot}
+              activeAgreement={activeAgreement}
+              lastDiplomacyNotice={lastDiplomacyNotice}
+              onToggleChinaSwapFreeUse={(action) => onToggleChinaSwapFreeUse?.(action)}
+              onToggleSmlBrazil={() => onToggleSmlBrazil?.()}
+              onExecuteGoldOperation={onExecuteGoldOperation}
+              onRequestProactiveImfAdvance={() => onRequestProactiveImfAdvance?.()}
+              onOpenSwapModal={onOpenSwapModal}
+              disabled={disabled}
+            />
+          )
         ) : activeTab === 'normativa' ? (
-          <NormativaGovernancePanel
-            current={latestSnapshot}
-            boardMode={boardMode}
-            disabled={disabled}
-            onUpdateNormativaComA={(next) => onUpdateNormativaComA?.(next)}
-            onProposeBill={(billId) => onProposeBill?.(billId)}
-            onIssueBudgetOpinion={(choice) => onIssueBudgetOpinion?.(choice)}
-            onToggleStateEntity={(entityId) => onToggleStateEntity?.(entityId)}
-            onEnactIrreversibleRegime={(regime) => onEnactIrreversibleRegime?.(regime)}
-          />
+          isMinister ? (
+            <MinisterLegislacionTab
+              current={latestSnapshot}
+              ministerPolicy={effectiveMinisterPolicy}
+              boardMode={boardMode}
+              disabled={disabled}
+              onUpdateMinisterPolicy={(patch) => onUpdateMinisterPolicy?.(patch)}
+              onSubmitLawWithTrack={onSubmitLawWithTrack}
+              onToggleBudgetReconduction={onToggleBudgetReconduction}
+              onSignRegionalPact={onSignRegionalPact}
+              onApproveRigiProject={onApproveRigiProject}
+              onEnactDeregulation={onEnactDeregulation}
+              onLaunchEnergyPlan={onLaunchEnergyPlan}
+            />
+          ) : (
+            <BCRANormativaTab
+              current={latestSnapshot}
+              boardMode={boardMode}
+              disabled={disabled}
+              onUpdateNormativaComA={(next) => onUpdateNormativaComA?.(next)}
+              onProposeBill={(billId) => onProposeBill?.(billId)}
+              onIssueBudgetOpinion={(choice) => onIssueBudgetOpinion?.(choice)}
+              onToggleStateEntity={(entityId) => onToggleStateEntity?.(entityId)}
+              onEnactIrreversibleRegime={(regime) => onEnactIrreversibleRegime?.(regime)}
+              onUpdateMicrostructure={onUpdateMicrostructure}
+              onRunSefycInspection={onRunSefycInspection}
+              onAuthorizeEntity={onAuthorizeEntity}
+              onIssueSustainabilityOpinion={onIssueSustainabilityOpinion}
+              onOpenStressTest={onOpenStressTest}
+            />
+          )
+        ) : activeTab === 'podium' ? (
+          <div data-testid="central-podium-dossier" className="space-y-4">
+            <div
+              className={`px-3.5 py-2.5 rounded-md border text-xs ${
+                isMinister
+                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-100'
+                  : 'bg-sky-500/10 border-sky-500/35 text-sky-100'
+              }`}
+            >
+              <div className="font-semibold">
+                {isMinister
+                  ? 'El Atril · Palacio de Hacienda (Discurso Fiscal, Tarifa, Federalismo y Empleo)'
+                  : 'El Atril · Reconquista 266 (Discurso Monetario, Dólar, Tasas y Sistema Financiero)'}
+              </div>
+              <p className="text-[11px] opacity-85 mt-0.5">
+                {isMinister
+                  ? 'Seleccioná una declaración oficial para el Palacio de Hacienda o redactá tu mensaje en la columna derecha antes de ejecutar el mes.'
+                  : 'Seleccioná una declaración oficial del Presidente del BCRA o redactá tu comunicado en la columna derecha antes de ejecutar el mes.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                  {isMinister
+                    ? 'Agenda de Reclamos al Ministro de Economía'
+                    : 'Agenda de Reclamos al Presidente del BCRA'}
+                </div>
+                {isMinister ? (
+                  <ul className="space-y-2 text-[11px] text-slate-300">
+                    <li className="p-2 rounded bg-slate-900/60 border border-slate-800">
+                      <strong className="text-emerald-300">Gobernadores y Congreso:</strong>{' '}
+                      Respaldo legislativo actual{' '}
+                      <span className="font-mono">{latestSnapshot.congress?.governingSupportPct ?? 45}%</span>.
+                      Reclaman ATN, obras públicas y previsibilidad en transferencias.
+                    </li>
+                    <li className="p-2 rounded bg-slate-900/60 border border-slate-800">
+                      <strong className="text-amber-300">Gremios, Salarios y Tarifas:</strong>{' '}
+                      Salario Real{' '}
+                      <span className="font-mono">
+                        {(latestSnapshot.ministerModeState?.realWageIndex ?? 96).toFixed(1)}
+                      </span>{' '}
+                      · Conflictividad{' '}
+                      <span className="font-mono">
+                        {latestSnapshot.ministerModeState?.socialUnrestPct ?? 30}%
+                      </span>.
+                    </li>
+                    <li className="p-2 rounded bg-slate-900/60 border border-slate-800">
+                      <strong className="text-sky-300">Bonistas y Tesorería:</strong>{' '}
+                      Riesgo País{' '}
+                      <span className="font-mono">
+                        {Math.round(latestSnapshot.capitalMarkets?.countryRiskBps ?? 1200)} pb
+                      </span>{' '}
+                      · Rollover{' '}
+                      <span className="font-mono">
+                        {(latestSnapshot.ministerModeState?.lastAuctionRolloverPct ?? 100).toFixed(0)}%
+                      </span>.
+                    </li>
+                  </ul>
+                ) : (
+                  <ul className="space-y-2 text-[11px] text-slate-300">
+                    <li className="p-2 rounded bg-slate-900/60 border border-slate-800">
+                      <strong className="text-sky-300">Bancos y Sistema Financiero:</strong>{' '}
+                      Relación <span className="font-mono">{Math.round(latestSnapshot.sectors.banks)}/100</span> ·
+                      Monitorean Pases, encajes y liquidez SEFyC.
+                    </li>
+                    <li className="p-2 rounded bg-slate-900/60 border border-slate-800">
+                      <strong className="text-amber-300">Mesa Cambiaria y Exportadores:</strong>{' '}
+                      Relación <span className="font-mono">{Math.round(latestSnapshot.sectors.exporters)}/100</span> ·
+                      Brecha <span className="font-mono">{latestSnapshot.fxGap.toFixed(1)}%</span> · ITCRM{' '}
+                      <span className="font-mono">{latestSnapshot.itcrm.toFixed(1)}</span>.
+                    </li>
+                    <li className="p-2 rounded bg-slate-900/60 border border-slate-800">
+                      <strong className="text-emerald-300">Credibilidad y Ministerio de Economía:</strong>{' '}
+                      Credibilidad <span className="font-mono">{Math.round(latestSnapshot.credibility)}%</span> ·
+                      Hacienda <span className="font-mono">{Math.round(latestSnapshot.sectors.economyMinistry)}/100</span>.
+                    </li>
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                  Plantillas de Comunicado Oficial ({isMinister ? 'Hacienda' : 'BCRA'})
+                </div>
+                <div className="space-y-1.5">
+                  {(isMinister
+                    ? [
+                        {
+                          label: 'Ancla Fiscal y Superávit Innegociable',
+                          text: 'El equilibrio fiscal primario no se negocia. Sostendremos el superávit del Tesoro para desplomar el Riesgo País, normalizar el crédito y garantizar el pago de vencimientos sin emisión.',
+                        },
+                        {
+                          label: 'Pacto Federal y Alivio Productivo',
+                          text: 'Convocamos a los gobernadores y al Congreso a consolidar un Pacto Fiscal Federal que elimine impuestos distorsivos, acelere inversiones RIGI y proteja el empleo formal.',
+                        },
+                        {
+                          label: 'Tarifas Focalizadas y Defensa del Salario',
+                          text: 'El ordenamiento tarifario protege a los sectores vulnerables mediante tarifa social focalizada mientras recuperamos el poder adquisitivo con baja sostenida de la inflación.',
+                        },
+                      ]
+                    : [
+                        {
+                          label: 'Halcón Anti-Inflacionario (Emisión Cero)',
+                          text: 'La prioridad absoluta del Banco Central es erradicar la inflación. Mantendremos tasas reales positivas, emisión fiscal cero y firmeza en el ancla nominal.',
+                        },
+                        {
+                          label: 'Defensa de Reservas y Estabilidad Cambiaria',
+                          text: 'El BCRA defenderá con disciplina la acumulación de reservas internacionales y la solvencia del sistema financiero supervisado por la SEFyC.',
+                        },
+                        {
+                          label: 'Normalización Cambiaria Ordenada',
+                          text: 'Avanzaremos con prudencia técnica en el levantamiento secuencial de restricciones cambiarias a medida que se consoliden las reservas netas.',
+                        },
+                      ]
+                  ).map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      disabled={disabled || !onSelectStatementTemplate}
+                      onClick={() => onSelectStatementTemplate?.(tpl.text)}
+                      className="w-full text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:bg-slate-800/80 hover:border-sky-500/40 transition-colors cursor-pointer disabled:opacity-45"
+                    >
+                      <div className="text-[11px] font-semibold text-sky-300">{tpl.label}</div>
+                      <div className="text-[10.5px] text-slate-400 mt-0.5 line-clamp-2">
+                        {tpl.text}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
         ) : activeTab === 'balance' ? (
-          <div
-            data-testid="balance-sheet-panel"
-            className="min-h-[290px] flex flex-col justify-between gap-3"
-          >
+          isMinister ? (
+            <MinisterAccountsDebtTab
+              current={latestSnapshot}
+              ministerPolicy={effectiveMinisterPolicy}
+              disabled={disabled}
+              onUpdateMinisterPolicy={(patch) => onUpdateMinisterPolicy?.(patch)}
+              onExecuteDualBondSwap={onExecuteDualBondSwap}
+              onPurchaseTreasuryFx={onPurchaseTreasuryFx}
+              onMinisterSovereignBuyback={onMinisterSovereignBuyback}
+              onIssueNyLawBond={onIssueNyLawBond}
+            />
+          ) : (
+            <div
+              data-testid="balance-sheet-panel"
+              className="min-h-[290px] flex flex-col justify-between gap-3"
+            >
             {/* Bank Stress Test Diagnostic Bar (does not consume turns) */}
             {onOpenStressTest && (
               <div className="px-3 py-2 rounded-md bg-sky-950/25 border border-sky-500/35 flex flex-wrap items-center justify-between gap-2">
@@ -1326,6 +1796,48 @@ export function MacroChartsPanel({
               </div>
             )}
 
+            {/* Etapa 7: Desintermediación Financiera (Crowding-Out · Crédito al Sector Privado % PBI) */}
+            {(() => {
+              const crowd = normalizeCrowdingOut(latestSnapshot.crowdingOut);
+              const toneClass =
+                crowd.statusLabel === 'Desintermediación Severa'
+                  ? 'border-red-500/45 text-red-300'
+                  : crowd.statusLabel === 'En Tensión'
+                    ? 'border-amber-500/45 text-amber-300'
+                    : 'border-emerald-500/35 text-emerald-300';
+              return (
+                <div
+                  data-testid="crowding-out-card"
+                  className={`p-3 rounded-md bg-[#0E131D] border space-y-1.5 ${toneClass.split(' ')[0]}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-100">
+                      Crédito al Sector Privado (% PBI) · Crowding-Out
+                    </span>
+                    <span className={`text-[11px] font-mono font-semibold tabular-nums ${toneClass.split(' ')[1]}`}>
+                      {formatNumber(crowd.privateCreditPctGdp, 1)}% PBI · {crowd.statusLabel}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-slate-400">
+                    <span>
+                      Variación mensual: {crowd.monthlyCreditDeltaPct >= 0 ? '+' : ''}
+                      {formatNumber(crowd.monthlyCreditDeltaPct, 2)} pp PBI
+                    </span>
+                    <span>
+                      Racha absorción alta: {crowd.highAbsorptionStreak}m · Impacto Actividad:{' '}
+                      <strong className={crowd.activityDragPts < 0 ? 'text-red-300' : 'text-emerald-300'}>
+                        {crowd.activityDragPts >= 0 ? '+' : ''}
+                        {formatNumber(crowd.activityDragPts, 2)} pts
+                      </strong>
+                    </span>
+                  </div>
+                  {crowd.lastNotice && (
+                    <p className="text-[10.5px] text-slate-300 leading-snug">{crowd.lastNotice}</p>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Gold Operations Panel (Etapa 5: Colocación Internacional / Repo de Oro BCRA) */}
             {onExecuteGoldOperation && (() => {
               const gold = latestSnapshot.goldOperations;
@@ -1439,18 +1951,25 @@ export function MacroChartsPanel({
               <QuantitativeAnalysisPanel current={latestSnapshot} policy={policy} />
             )}
           </div>
+          )
         ) : activeTab === 'milestones' ? (
           <div
             data-testid="milestones-timeline-panel"
             className="min-h-[290px] flex flex-col justify-between gap-4"
           >
+            {/* Etapa 8: Registro de Actas del Directorio (Evaluación T+3m) */}
+            <BoardMinutesCard
+              entries={latestSnapshot.boardMinutes ?? []}
+              currentMonth={latestSnapshot.month}
+            />
+
             {milestones.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 bg-[#0E131D] border border-[#1E2636] rounded-md">
-                <Clock className="w-6 h-6 text-slate-500 mb-2" aria-hidden="true" />
-                <p className="text-sm font-medium text-slate-200">
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-5 bg-[#0E131D] border border-[#1E2636] rounded-md">
+                <Clock className="w-5 h-5 text-slate-500 mb-1.5" aria-hidden="true" />
+                <p className="text-xs font-medium text-slate-200">
                   Sin hitos históricos registrados todavía
                 </p>
-                <p className="text-xs text-slate-400 max-w-md mt-1">
+                <p className="text-[11px] text-slate-400 max-w-md mt-1">
                   Los eventos clave del mandato (desinflación &lt;2%, reservas positivas, levantamiento del cepo, cambios de Ministro o Waivers del FMI) se registrarán automáticamente aquí.
                 </p>
               </div>
@@ -1993,6 +2512,15 @@ export function MacroChartsPanel({
             )}
           </ResponsiveContainer>
         </div>
+        {activeTab === 'reserves-gap' && policy && (
+          <RofexImpliedCurveCard
+            snapshot={latestSnapshot}
+            policy={policy}
+            boardMode={boardMode}
+            disabled={disabled}
+            onUpdateMicrostructure={onUpdateMicrostructure}
+          />
+        )}
         </div>
         )}
       </div>

@@ -41,11 +41,14 @@ import {
   TOTAL_MANDATE_MONTHS,
 } from '../simulation/scenarios';
 import type { SavedMandateSession } from '../simulation/storage';
+import { AI_BCRA_PROFILE_LIST, AI_BCRA_PROFILES } from '../engine/aiCounterpart';
 import type {
+  AiBcraProfileId,
   GameMode,
   LegacyScenarioId,
   MandateHistoryRecord,
   NominalAnchorRegime,
+  PlayerRole,
   PresidentArchetypeId,
   RealMinisterId,
   ScenarioConfig,
@@ -69,7 +72,9 @@ interface ScenarioSelectorProps {
     anchor: NominalAnchorRegime,
     archetype: PresidentArchetypeId,
     competitiveSeed?: string | null,
-    ministerId?: RealMinisterId | null
+    ministerId?: RealMinisterId | null,
+    playerRole?: PlayerRole,
+    aiBcraProfile?: AiBcraProfileId
   ) => void;
 }
 
@@ -88,6 +93,10 @@ function getOutcomeBadge(outcome: MandateHistoryRecord['outcome']): {
       return { label: 'Default', colorClass: 'text-red-400' };
     case 'gameover-sovereign-default':
       return { label: 'Default Soberano', colorClass: 'text-red-400' };
+    case 'gameover-fiscal-collapse':
+      return { label: 'Colapso Fiscal', colorClass: 'text-red-400' };
+    case 'gameover-social-unrest':
+      return { label: 'Estallido Social', colorClass: 'text-red-400' };
     case 'gameover-dismissed':
       return { label: 'Remoción', colorClass: 'text-red-400' };
   }
@@ -202,6 +211,9 @@ export function ScenarioSelector({
   const [selectedArchetype, setSelectedArchetype] = useState<PresidentArchetypeId>(
     DEFAULT_PRESIDENT_ARCHETYPE
   );
+  const [selectedRole, setSelectedRole] = useState<PlayerRole>('bcra-president');
+  const [selectedAiBcraProfile, setSelectedAiBcraProfile] =
+    useState<AiBcraProfileId>('gradualista-coordinado');
   const [selectedMinisterId, setSelectedMinisterId] = useState<RealMinisterId | null>(null);
   const [competitiveSeed, setCompetitiveSeed] = useState<string>('');
 
@@ -427,11 +439,15 @@ export function ScenarioSelector({
       <main className="flex-1 max-w-[1320px] w-full mx-auto px-6 py-3 flex flex-col">
         {activeTab === 'scenarios' ? (
           <>
-            {/* Compact Hero Framing + Format Switcher (48m vs 12m) */}
+            {/* Compact Hero Framing + Role Switcher (BCRA vs Hacienda) + Format Switcher (48m vs 12m) */}
             <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3 pb-2.5 border-b border-[#1E2636]">
               <div className="max-w-2xl">
                 <div className="flex items-center gap-2 text-[11px] font-mono text-amber-400 mb-0.5">
-                  <span>Terminal de Política Monetaria</span>
+                  <span>
+                    {selectedRole === 'economy-minister'
+                      ? 'Palacio de Hacienda · Política Fiscal y Deuda'
+                      : 'Terminal de Política Monetaria'}
+                  </span>
                   <span aria-hidden="true">·</span>
                   <MacroTooltip tooltipKey={isShortFormat ? 'shortChallenges' : 'proceduralGenerator'} preferredPlacement="bottom">
                     <span className="text-slate-300">
@@ -440,48 +456,89 @@ export function ScenarioSelector({
                   </MacroTooltip>
                 </div>
                 <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-slate-50 leading-tight [text-wrap:balance]">
-                  Presidente del Banco Central
+                  {selectedRole === 'economy-minister'
+                    ? 'Ministro de Economía de la Nación'
+                    : 'Presidente del Banco Central'}
                 </h1>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0">
-                <div
-                  role="group"
-                  aria-label="Formato de partida"
-                  className="inline-flex items-center gap-1 p-1 rounded-md bg-[#111621] border border-[#222B3B]"
-                >
-                  <button
-                    type="button"
-                    data-testid="mode-format-48m"
-                    aria-pressed={!isShortFormat}
-                    onClick={() => setFormatMode('campaign-48m')}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      !isShortFormat
-                        ? 'bg-amber-500 text-slate-950 font-semibold'
-                        : 'text-slate-300 hover:text-slate-100'
-                    }`}
+              <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Etapa 9: Playable Role Selector */}
+                  <div
+                    role="group"
+                    aria-label="Selector de rol jugable"
+                    data-testid="role-selector-group"
+                    className="inline-flex items-center gap-1 p-1 rounded-md bg-[#111621] border border-emerald-500/40"
                   >
-                    Campaña (48 Meses)
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="mode-format-12m"
-                    aria-pressed={isShortFormat}
-                    onClick={() => {
-                      setFormatMode('short-12m');
-                      setSelectedMode('standard');
-                    }}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      isShortFormat
-                        ? 'bg-amber-500 text-slate-950 font-semibold'
-                        : 'text-slate-300 hover:text-slate-100'
-                    }`}
+                    <button
+                      type="button"
+                      data-testid="role-btn-bcra"
+                      aria-pressed={selectedRole === 'bcra-president'}
+                      onClick={() => setSelectedRole('bcra-president')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        selectedRole === 'bcra-president'
+                          ? 'bg-amber-500 text-slate-950 font-semibold'
+                          : 'text-slate-300 hover:text-slate-100'
+                      }`}
+                    >
+                      Presidente del BCRA
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="role-btn-minister"
+                      aria-pressed={selectedRole === 'economy-minister'}
+                      onClick={() => setSelectedRole('economy-minister')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        selectedRole === 'economy-minister'
+                          ? 'bg-emerald-500 text-slate-950 font-semibold'
+                          : 'text-slate-300 hover:text-slate-100'
+                      }`}
+                    >
+                      Ministro de Economía
+                    </button>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Formato de partida"
+                    className="inline-flex items-center gap-1 p-1 rounded-md bg-[#111621] border border-[#222B3B]"
                   >
-                    Desafíos Rápidos (12 Turnos)
-                  </button>
+                    <button
+                      type="button"
+                      data-testid="mode-format-48m"
+                      aria-pressed={!isShortFormat}
+                      onClick={() => setFormatMode('campaign-48m')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        !isShortFormat
+                          ? 'bg-amber-500 text-slate-950 font-semibold'
+                          : 'text-slate-300 hover:text-slate-100'
+                      }`}
+                    >
+                      Campaña (48 Meses)
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="mode-format-12m"
+                      aria-pressed={isShortFormat}
+                      onClick={() => {
+                        setFormatMode('short-12m');
+                        setSelectedMode('standard');
+                      }}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        isShortFormat
+                          ? 'bg-amber-500 text-slate-950 font-semibold'
+                          : 'text-slate-300 hover:text-slate-100'
+                      }`}
+                    >
+                      Desafíos Rápidos (12 Turnos)
+                    </button>
+                  </div>
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono">
-                  Destitución: IPC &gt; 30% · Res. &lt; -8.000M
+                  {selectedRole === 'economy-minister'
+                    ? 'Destitución Hacienda: Default/Rollover · Déficit >$5B · Estallido Social · Bloqueo'
+                    : 'Destitución: IPC > 30% · Res. < -8.000M'}
                 </div>
               </div>
             </section>
@@ -1345,12 +1402,13 @@ export function ScenarioSelector({
                   </div>
                 </div>
 
-                {/* Section 4: BCRA President Archetype Selector */}
-                <div
-                  aria-label="Arquetipo de Presidente del BCRA"
-                  data-testid="president-archetype-selector"
-                  className="px-5 py-2.5 border-b border-[#1E2636]"
-                >
+                {/* Section 4: BCRA President Archetype Selector (BCRA President mode only) */}
+                {selectedRole === 'bcra-president' && (
+                  <div
+                    aria-label="Arquetipo de Presidente del BCRA"
+                    data-testid="president-archetype-selector"
+                    className="px-5 py-2.5 border-b border-[#1E2636]"
+                  >
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <div className="flex items-center gap-1.5">
                       <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
@@ -1419,7 +1477,57 @@ export function ScenarioSelector({
                       );
                     })}
                   </div>
-                </div>
+                  </div>
+                )}
+
+                {/* Etapa 9: AI BCRA President Counterpart selector when playing as Economy Minister */}
+                {selectedRole === 'economy-minister' && (
+                  <div
+                    aria-label="Perfil del Presidente del BCRA controlado por IA"
+                    data-testid="ai-bcra-profile-selector"
+                    className="px-5 py-2.5 border-b border-[#1E2636] bg-emerald-950/10"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs font-mono font-semibold text-emerald-300 tracking-wide">
+                        Contraparte BCRA (Controlada por IA)
+                      </span>
+                      <span className="text-[10.5px] font-mono text-slate-400">
+                        Fija tasas de Pases, encajes y bandas según su doctrina
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {AI_BCRA_PROFILE_LIST.map((prof) => {
+                        const active = selectedAiBcraProfile === prof.id;
+                        return (
+                          <button
+                            key={prof.id}
+                            type="button"
+                            data-testid={`ai-bcra-btn-${prof.id}`}
+                            aria-pressed={active}
+                            onClick={() => setSelectedAiBcraProfile(prof.id)}
+                            className={`text-left p-2.5 rounded-md border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-emerald-950/40 border-emerald-500/80'
+                                : 'bg-[#0D111A] border-[#1E2636] hover:border-[#324059]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-display text-xs font-semibold text-slate-100">
+                                {prof.name}
+                              </span>
+                              <span className="font-mono text-[10px] text-emerald-400">
+                                {prof.shortLabel}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[10.5px] text-slate-400 leading-snug">
+                              {prof.doctrineSummary}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Section 3b: Selectable Real Argentine Economy Minister */}
                 <div
@@ -1431,7 +1539,9 @@ export function ScenarioSelector({
                     <div className="flex items-center gap-2">
                       <MacroTooltip tooltipKey="economyMinister" preferredPlacement="top">
                         <span className="text-xs font-mono font-semibold text-slate-200 tracking-wide">
-                          Ministro de Economía (Palacio de Hacienda)
+                          {selectedRole === 'economy-minister'
+                            ? 'Tu Identidad en el Palacio de Hacienda (Ministro)'
+                            : 'Ministro de Economía (Palacio de Hacienda)'}
                         </span>
                       </MacroTooltip>
                     </div>
@@ -1502,9 +1612,14 @@ export function ScenarioSelector({
                 <div className="px-5 py-2.5 bg-[#0E131D] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                   <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span>
-                      Perfil:{' '}
-                      <strong className="text-slate-100" data-testid="selected-archetype-summary">
-                        {activeArchetypeSpec.shortLabel}
+                      {selectedRole === 'economy-minister' ? 'Rol:' : 'Perfil:'}{' '}
+                      <strong
+                        className={selectedRole === 'economy-minister' ? 'text-emerald-300' : 'text-slate-100'}
+                        data-testid="selected-archetype-summary"
+                      >
+                        {selectedRole === 'economy-minister'
+                          ? `Ministro de Economía (BCRA IA: ${AI_BCRA_PROFILES[selectedAiBcraProfile].shortLabel})`
+                          : activeArchetypeSpec.shortLabel}
                       </strong>
                     </span>
                     <span aria-hidden="true">·</span>
@@ -1552,7 +1667,9 @@ export function ScenarioSelector({
                             selectedAnchor,
                             selectedArchetype,
                             normalizedSeed || null,
-                            selectedMinisterId
+                            selectedMinisterId,
+                            selectedRole,
+                            selectedAiBcraProfile
                           );
                         } else {
                           onSelectScenario(
@@ -1561,22 +1678,32 @@ export function ScenarioSelector({
                             selectedAnchor,
                             selectedArchetype,
                             normalizedSeed || null,
-                            selectedMinisterId
+                            selectedMinisterId,
+                            selectedRole,
+                            selectedAiBcraProfile
                           );
                         }
                       }}
                       className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md font-semibold text-xs sm:text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 whitespace-nowrap cursor-pointer ${
                         !isShortFormat && selectedMode === 'sandbox'
                           ? 'bg-sky-500 hover:bg-sky-400 text-slate-950 focus-visible:outline-sky-400'
-                          : 'bg-amber-500 hover:bg-amber-400 text-slate-950 focus-visible:outline-amber-400'
+                          : selectedRole === 'economy-minister'
+                            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 focus-visible:outline-emerald-400'
+                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950 focus-visible:outline-amber-400'
                       }`}
                     >
                       <span>
-                        {isShortFormat
-                          ? 'Iniciar Desafío (12 Turnos)'
-                          : selectedMode === 'sandbox'
-                            ? 'Iniciar Laboratorio Sandbox'
-                            : 'Asumir Presidencia del BCRA'}
+                        {selectedRole === 'economy-minister'
+                          ? isShortFormat
+                            ? 'Iniciar Desafío en Hacienda (12 Turnos)'
+                            : selectedMode === 'sandbox'
+                              ? 'Iniciar Sandbox en Hacienda'
+                              : 'Asumir Ministerio de Economía'
+                          : isShortFormat
+                            ? 'Iniciar Desafío (12 Turnos)'
+                            : selectedMode === 'sandbox'
+                              ? 'Iniciar Laboratorio Sandbox'
+                              : 'Asumir Presidencia del BCRA'}
                       </span>
                       <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </button>

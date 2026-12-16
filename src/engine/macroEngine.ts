@@ -15,6 +15,32 @@ import {
   normalizeGovernanceState,
   normalizeNormativaComA,
 } from './etapa6Engine';
+import {
+  evaluateArcaFxAuditTurn,
+  evaluateCrowdingOutTurn,
+  evaluateInstitutionalCapitalTurn,
+  evaluateMicrostructureTurn,
+  evaluateProvincialQuasiCurrencyTurn,
+  generateOffTheRecordIntel,
+  normalizeArcaFxAudit,
+  normalizeCrowdingOut,
+  normalizeInstitutionalCapital,
+  normalizeMicrostructure,
+  normalizeProvincialQuasiCurrency,
+} from './etapa7Engine';
+import {
+  appendMonetaryLagEntry,
+  evaluateMonetaryLagEffects,
+  normalizeMonetaryLagPipeline,
+} from './etapa8Engine';
+import {
+  computeAiBcraNormativaComA,
+  computeAiBcraPolicy,
+  evaluateEconomyMinisterTurn,
+  normalizeMinisterModeState,
+} from './aiCounterpart';
+import { applyCongressSeatShift } from './etapa10MinisterEngine';
+import { advanceSefycCooldowns, normalizeSefycState } from './jurisdictionEngine';
 import type {
   ActiveBlackSwanEvent,
   ActiveFiscalPact,
@@ -2591,6 +2617,16 @@ export function clonePolicyBaseline(
     usdCreditNonExportersEnabled: Boolean(policy.usdCreditNonExportersEnabled),
     cerIssuanceSharePct: normalizeCerIssuanceSharePct(policy.cerIssuanceSharePct),
     utilityTariffPace: normalizeUtilityTariffPace(policy.utilityTariffPace),
+    ...(policy.ministerPolicy
+      ? {
+          ministerPolicy: {
+            ...policy.ministerPolicy,
+            ...(policy.ministerPolicy.differentiatedRetentions
+              ? { differentiatedRetentions: { ...policy.ministerPolicy.differentiatedRetentions } }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -2649,7 +2685,8 @@ export function areControlsModified(
     normalizeCerIssuanceSharePct(current.cerIssuanceSharePct) !==
       normalizeCerIssuanceSharePct(baseline.cerIssuanceSharePct) ||
     normalizeUtilityTariffPace(current.utilityTariffPace) !==
-      normalizeUtilityTariffPace(baseline.utilityTariffPace)
+      normalizeUtilityTariffPace(baseline.utilityTariffPace) ||
+    JSON.stringify(current.ministerPolicy ?? null) !== JSON.stringify(baseline.ministerPolicy ?? null)
   );
 }
 
@@ -3751,6 +3788,35 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
     pendingCrisisRoom: snapshot.pendingCrisisRoom ?? null,
     lastCrisisRoomNotice: snapshot.lastCrisisRoomNotice ?? null,
     crisisRoomCount: Math.max(0, Math.round(safeFinite(snapshot.crisisRoomCount ?? 0, 0))),
+    provincialQuasiCurrency: normalizeProvincialQuasiCurrency(snapshot.provincialQuasiCurrency),
+    crowdingOut: normalizeCrowdingOut(snapshot.crowdingOut),
+    arcaFxAudit: normalizeArcaFxAudit(snapshot.arcaFxAudit, fxGap),
+    microstructure: normalizeMicrostructure(snapshot.microstructure),
+    institutionalCapital: normalizeInstitutionalCapital(snapshot.institutionalCapital, credibility),
+    offTheRecordIntel:
+      Array.isArray(snapshot.offTheRecordIntel) && snapshot.offTheRecordIntel.length >= 2
+        ? snapshot.offTheRecordIntel.slice(0, 3)
+        : generateOffTheRecordIntel({
+            ...snapshot,
+            fxGap,
+            netReservesUsdM,
+            activityIndex,
+            treasuryDeficitTrn,
+            monthlyInflation,
+            provincialQuasiCurrency: normalizeProvincialQuasiCurrency(snapshot.provincialQuasiCurrency),
+            crowdingOut: normalizeCrowdingOut(snapshot.crowdingOut),
+            microstructure: normalizeMicrostructure(snapshot.microstructure),
+          }),
+    monetaryLagPipeline: normalizeMonetaryLagPipeline(snapshot.monetaryLagPipeline),
+    boardMinutes: Array.isArray(snapshot.boardMinutes)
+      ? snapshot.boardMinutes.slice(-48)
+      : undefined,
+    playerRole: snapshot.playerRole === 'economy-minister' ? 'economy-minister' : 'bcra-president',
+    ministerModeState:
+      snapshot.playerRole === 'economy-minister' || snapshot.ministerModeState
+        ? normalizeMinisterModeState(snapshot.ministerModeState)
+        : undefined,
+    sefycSupervision: normalizeSefycState(snapshot.sefycSupervision),
   };
 }
 
@@ -3883,11 +3949,18 @@ export function applyTreasuryAuctionDecision(
  */
 export function calculateBaseTurn(
   rawCurrent: MacroSnapshot,
-  policy: PolicyDecision,
+  rawPolicy: PolicyDecision,
   shock: EconomicShock,
   context: BaseTurnContext
 ): BaseTurnCalculation {
   const current = sanitizeSnapshot(rawCurrent);
+  const isMinisterRole = current.playerRole === 'economy-minister';
+  const aiBcraDecision = isMinisterRole
+    ? computeAiBcraPolicy(current, rawPolicy, computeTnaForRealSpread)
+    : null;
+  const policy: PolicyDecision = aiBcraDecision
+    ? { ...aiBcraDecision.policy, ministerPolicy: rawPolicy.ministerPolicy, statement: rawPolicy.statement }
+    : rawPolicy;
   const safeTna = resolveEffectivePassiveRateTna(policy, current);
   const depositTna =
     policy.minPlazoFijoRateTna !== undefined
@@ -4023,8 +4096,14 @@ export function calculateBaseTurn(
   const isFullDollarizationActive = current.irreversibleRegime === 'full-dollarization';
   const isSuperCiclo = scenarioId === 'super-ciclo-commodities';
   const isHotSeat = scenarioId === 'silla-caliente';
-  // Etapa 6: Normativa Com. "A" & Legislative/State Governance evaluation
-  const normativaComAEval = evaluateNormativaComATurn(current.normativaComA);
+  // Etapa 6 + Jurisdicción: Normativa Com. "A" (en modo Ministro delegada automáticamente al BCRA IA)
+  const effectiveNormativaComA = isMinisterRole
+    ? computeAiBcraNormativaComA(
+        current,
+        current.ministerModeState?.aiBcraProfile ?? 'gradualista-coordinado'
+      )
+    : normalizeNormativaComA(current.normativaComA);
+  const normativaComAEval = evaluateNormativaComATurn(effectiveNormativaComA);
   const governanceEval = evaluateGovernanceTurnEffects(
     current.governance,
     nextMonth,
@@ -5146,7 +5225,8 @@ export function calculateBaseTurn(
     )
   );
 
-  // 6. Monthly Inflation Base Dynamics
+  // 6. Monthly Inflation Base Dynamics (Etapa 8: realistic 2-4 turn monetary lag transmission)
+  const lagEffects = evaluateMonetaryLagEffects(current.monetaryLagPipeline);
   const baseInertiaComponent = current.monthlyInflation * 0.76;
   const anchoredInertiaSavingsPp = round2(baseInertiaComponent * anchoringDiscount);
   const inertiaComponent = baseInertiaComponent - anchoredInertiaSavingsPp;
@@ -5198,12 +5278,30 @@ export function calculateBaseTurn(
     activityIndex: current.activityIndex,
   });
 
+  // Etapa 7: Auditorías ARCA (>35% brecha), Cuasi-monedas Provinciales y Microestructura Financiera
+  const arcaAuditEval = evaluateArcaFxAuditTurn(current.arcaFxAudit, current.fxGap);
+  const provincialScripEval = evaluateProvincialQuasiCurrencyTurn(current.provincialQuasiCurrency, {
+    month: nextMonth,
+    activityIndex: current.activityIndex,
+    treasuryDeficitTrn: current.treasuryDeficitTrn,
+    fiscalDisciplineStreak: current.fiscalDisciplineStreak ?? 0,
+    isPreview: context.isPreview,
+  });
+  const microEval = evaluateMicrostructureTurn(current.microstructure, {
+    officialDevalPct,
+    crawlingPegRatePct: policy.crawlingPegRatePct,
+    fxGap: current.fxGap,
+    bankRunActive,
+  });
+
   const rawMonthlyInfWithEtapa6 =
     preTariffBaseInf +
+    lagEffects.laggedCoreCpiDeltaPp +
     unionTariffEval.tariffCpiDeltaPp +
     unionTariffEval.wageInertiaPp +
     normativaComAEval.inflationDeltaPp +
-    governanceEval.inflationDeltaPp;
+    governanceEval.inflationDeltaPp +
+    provincialScripEval.inflationDeltaPp;
   const baseMonthlyInflation = isFullDollarizationActive
     ? safeClamp(Math.min(rawMonthlyInfWithEtapa6, 0.9), 0.2, 3.0, 0.5)
     : safeClamp(rawMonthlyInfWithEtapa6, 0.2, 45.0, current.monthlyInflation);
@@ -5297,25 +5395,34 @@ export function calculateBaseTurn(
     );
   }
 
-  // Etapa 6: Comunicaciones "A", Gobernanza Estatal y Dolarización Plena
+  // Etapa 6 & 7: Comunicaciones "A", Gobernanza Estatal, ARCA, Cuasi-monedas, Microestructura y Dolarización Plena
   const etapa6ReservesFlowUsdM =
     normativaComAEval.reservesDeltaUsdM +
     governanceEval.reservesDeltaUsdM +
+    arcaAuditEval.reservesDeltaUsdM +
     (isFullDollarizationActive && safeShockRes < 0 ? Math.round(safeShockRes * 0.35) : 0);
   if (etapa6ReservesFlowUsdM !== 0) {
     nextNetReservesUsdM = Math.round(
       safeClamp(nextNetReservesUsdM + etapa6ReservesFlowUsdM, -25000, 120000, nextNetReservesUsdM)
     );
   }
-  const etapa6FxGapDeltaPp = normativaComAEval.fxGapDeltaPp + governanceEval.fxGapDeltaPp;
+  const etapa6FxGapDeltaPp =
+    normativaComAEval.fxGapDeltaPp +
+    governanceEval.fxGapDeltaPp +
+    arcaAuditEval.fxGapDeltaPp +
+    provincialScripEval.fxGapDeltaPp +
+    microEval.fxGapDeltaPp;
   if (isFullDollarizationActive) {
     nextFxGap = 0;
   } else if (etapa6FxGapDeltaPp !== 0) {
     nextFxGap = safeClamp(nextFxGap + etapa6FxGapDeltaPp, 0.5, 280, nextFxGap);
   }
-  if (normativaComAEval.baseMoneyDeltaTrn !== 0 && !isFullDollarizationActive) {
+  const etapa67BaseDeltaTrn = round2(
+    normativaComAEval.baseMoneyDeltaTrn + microEval.contingentBaseEmissionTrn
+  );
+  if (etapa67BaseDeltaTrn !== 0 && !isFullDollarizationActive) {
     nextMonetaryBaseTrn = round2(
-      safeClamp(nextMonetaryBaseTrn + normativaComAEval.baseMoneyDeltaTrn, 1.0, 5000.0, nextMonetaryBaseTrn)
+      safeClamp(nextMonetaryBaseTrn + etapa67BaseDeltaTrn, 1.0, 5000.0, nextMonetaryBaseTrn)
     );
     nextTotalStockTrn = round2(nextMonetaryBaseTrn + nextRemuneratedTrn);
   }
@@ -5358,8 +5465,8 @@ export function calculateBaseTurn(
     }
   }
 
-  // Advance 6-month Maturity Wall if active
-  const nextMaturityWall: MaturityWallState | undefined = current.maturityWall
+  // Advance 6-month Maturity Wall if active (and apply FCI 1D cauciones duration relief when capped)
+  const rawNextMaturityWall: MaturityWallState | undefined = current.maturityWall
     ? advanceMaturityWall(
         current.maturityWall,
         sterilizedLetrasTrn,
@@ -5370,6 +5477,24 @@ export function calculateBaseTurn(
         termBonusTenorDays
       ).nextWall
     : undefined;
+  const nextMaturityWall: MaturityWallState | undefined =
+    rawNextMaturityWall && microEval.maturityWallReliefRatio > 0
+      ? (() => {
+          const [b0, b1, b2, b3, b4, b5] = rawNextMaturityWall.bucketsTrn;
+          const shifted = round2(b0 * microEval.maturityWallReliefRatio);
+          return {
+            ...rawNextMaturityWall,
+            bucketsTrn: [
+              round2(Math.max(0.05, b0 - shifted)),
+              b1,
+              round2(b2 + shifted * 0.55),
+              round2(b3 + shifted * 0.45),
+              b4,
+              b5,
+            ],
+          };
+        })()
+      : rawNextMaturityWall;
 
   // Build factor-by-factor outcome breakdown ("¿Por qué cambió?")
   const rawInflationFactors: FactorContribution[] = [
@@ -5378,6 +5503,15 @@ export function calculateBaseTurn(
       value: round2(-rateBrake - encajeBrake),
       unit: 'pp',
     },
+    ...(Math.abs(lagEffects.laggedCoreCpiDeltaPp) >= 0.05
+      ? [
+          {
+            label: 'Rezago tasa real (2-4 turnos)',
+            value: round2(lagEffects.laggedCoreCpiDeltaPp),
+            unit: 'pp' as const,
+          },
+        ]
+      : []),
     {
       label: 'Emisión monetaria, fiscal y ROFEX',
       value: round2(monetaryPressure + fiscalPressure + rofexEmissionInflation + laggedInflationPressure),
@@ -5387,8 +5521,8 @@ export function calculateBaseTurn(
       label: currencyRunTriggered
         ? `Corrida cambiaria (Pass-Through ${passThroughInfo.ratePct}%)`
         : cepoImportInflationPp > 0
-          ? `Pass-Through ${passThroughInfo.ratePct}% y cupos SIRA`
-          : `Traslado cambiario (Pass-Through ${passThroughInfo.ratePct}%)`,
+          ? `Crawling / Pass-Through ${passThroughInfo.ratePct}% y SIRA`
+          : `Crawling / Pass-Through ${passThroughInfo.ratePct}%`,
       value: round2(fxPassThroughPct + itcrmInflationPressure + cepoImportInflationPp),
       unit: 'pp',
     },
@@ -5409,7 +5543,7 @@ export function calculateBaseTurn(
     ...(Math.abs(unionTariffEval.tariffCpiDeltaPp + unionTariffEval.wageInertiaPp) >= 0.05
       ? [
           {
-            label: 'Paritarias y actualización tarifaria',
+            label: 'Tarifas públicas y paritarias',
             value: round2(unionTariffEval.tariffCpiDeltaPp + unionTariffEval.wageInertiaPp),
             unit: 'pp' as const,
           },
@@ -5705,10 +5839,21 @@ export function calculateBaseTurn(
   const fiscalStimulusShortTerm = effectiveTreasuryAssistance ? 0.25 : -0.1;
   const bankRunActivityDrag = bankRunActive ? -1.8 : 0;
 
+  const crowdingOutEval = evaluateCrowdingOutTurn(current.crowdingOut, {
+    reserveRequirementPct: safeEncajes,
+    remuneratedLiabilitiesTrn: nextRemuneratedTrn,
+    monetaryBaseTrn: nextMonetaryBaseTrn,
+    productiveCreditQuotaPct: encajeInfo.productiveCreditQuotaPct,
+    realRateDiffPct,
+    monthlyInflation: roundedMonthlyInflation,
+    currencyCompetitionEnabled: effectiveCurrencyCompetition,
+  });
+
   const nextActivityIndex = round1(
     safeClamp(
       current.activityIndex +
         rateActivityDrag +
+        lagEffects.laggedActivityDeltaPts +
         encajeActivityDrag +
         devalActivityDrag +
         cepoImportActivityDrag +
@@ -5723,6 +5868,10 @@ export function calculateBaseTurn(
         unionTariffEval.activityDeltaPts +
         normativaComAEval.activityDeltaPts +
         governanceEval.activityDeltaPts +
+        crowdingOutEval.activityDragPts +
+        arcaAuditEval.activityDeltaPts +
+        provincialScripEval.activityDeltaPts +
+        microEval.activityDeltaPts +
         (isFullDollarizationActive && safeShockAct < 0 ? round2(safeShockAct * 0.45) : 0) +
         safeShockAct,
       62.0,
@@ -5730,6 +5879,66 @@ export function calculateBaseTurn(
       current.activityIndex
     )
   );
+
+  // Etapa 8: Activity causal breakdown ("¿Por qué cambió la Actividad?")
+  const rawActivityFactors: FactorContribution[] = [
+    {
+      label: 'Tasa real y crédito productivo',
+      value: round2(rateActivityDrag),
+      unit: 'pts',
+    },
+    ...(Math.abs(lagEffects.laggedActivityDeltaPts) >= 0.05
+      ? [
+          {
+            label: 'Rezago monetario (2-4 turnos)',
+            value: round2(lagEffects.laggedActivityDeltaPts),
+            unit: 'pts' as const,
+          },
+        ]
+      : []),
+    {
+      label: 'Encajes y Crowding-Out bancario',
+      value: round2(encajeActivityDrag + crowdingOutEval.activityDragPts),
+      unit: 'pts',
+    },
+    {
+      label: 'Estabilidad / Desinflación',
+      value: round2(stabilityRecovery + fiscalStimulusShortTerm + anchorActivityDelta),
+      unit: 'pts',
+    },
+    {
+      label: 'Cepo, Tarifas y Normativa BCRA',
+      value: round2(
+        cepoImportActivityDrag +
+          unionTariffEval.activityDeltaPts +
+          normativaComAEval.activityDeltaPts +
+          governanceEval.activityDeltaPts +
+          bimonetarismEval.activityDeltaPts +
+          arcaAuditEval.activityDeltaPts +
+          provincialScripEval.activityDeltaPts +
+          microEval.activityDeltaPts
+      ),
+      unit: 'pts',
+    },
+    {
+      label: 'Devaluación y shocks sectoriales',
+      value: round2(
+        devalActivityDrag +
+          safeShockAct +
+          bankRunActivityDrag +
+          scenarioActivityShock +
+          dutchDiseaseActivityDrag +
+          (corridorMetrics?.activityVolatilityDrag ?? 0)
+      ),
+      unit: 'pts',
+    },
+  ];
+  const activityFactors = rawActivityFactors.filter((f) => Math.abs(f.value) >= 0.05);
+  lastTurnBreakdown.activityDeltaPts = round1(nextActivityIndex - current.activityIndex);
+  lastTurnBreakdown.activityFactors =
+    activityFactors.length > 0
+      ? activityFactors
+      : [{ label: 'Actividad sin variaciones relevantes', value: 0, unit: 'pts' }];
 
   // 8b. Unbounded Dynamic Treasury Fiscal Balance (Primary & Financial) & 3-Channel Surplus Allocation
   const currentMinister = normalizeMinisterState(current.minister);
@@ -5766,12 +5975,13 @@ export function calculateBaseTurn(
     disciplineAdjustmentTrn = Math.min(disciplineAdjustmentTrn, 0.04);
   }
 
-  // Proportional Tax Collection Cycle (no artificial cap or floor):
+  // Proportional Tax Collection Cycle (no artificial cap or floor + Etapa 8 2-3 turn lagged activity revenue):
   // Strong economic activity expands tax revenues proportionally; recession erodes collection proportionally.
-  const activityRevenueEffectTrn =
-    nextActivityIndex >= 92
-      ? round2((nextActivityIndex - 92) * 0.042)
-      : -round2((92 - nextActivityIndex) * 0.058);
+  const activityRevenueEffectTrn = round2(
+    (nextActivityIndex >= 92
+      ? (nextActivityIndex - 92) * 0.042
+      : -(92 - nextActivityIndex) * 0.058) + lagEffects.laggedFiscalRevenueDeltaTrn
+  );
 
   // Debt Interest Service & Financial Burden (scales freely with active rates & accumulated fiscal stress)
   const debtServiceBaseTrn = Math.max(
@@ -6148,6 +6358,7 @@ export function calculateBaseTurn(
     unionTariffEval.ministryDelta +
     normativaComAEval.ministryDeltaPts +
     governanceEval.ministryDeltaPts +
+    provincialScripEval.ministryDeltaPts +
     ministerPresidentSynergy.monthlyMinistryDelta;
 
   // Electoral Result (Months 24 Legislative & Month 48 Presidential)
@@ -6199,7 +6410,8 @@ export function calculateBaseTurn(
     enactedBillBanksDelta +
     bimonetarismEval.banksDeltaPts +
     normativaComAEval.banksDeltaPts +
-    governanceEval.banksDeltaPts;
+    governanceEval.banksDeltaPts +
+    microEval.banksDeltaPts;
   if (safeEncajes > 40) {
     banksDelta -= Math.round(9 + (safeEncajes - 40) * 0.45);
   } else if (safeEncajes <= 30) {
@@ -6224,7 +6436,8 @@ export function calculateBaseTurn(
     seasonalCycle.exportersDeltaPts +
     traitMods.exportersBonusPts +
     smlBrazilExportersDelta +
-    normativaComAEval.exportersDeltaPts -
+    normativaComAEval.exportersDeltaPts +
+    arcaAuditEval.exportersDeltaPts -
     (circuitBreakerTriggered ? 1 : 0);
   if (nextItcrm < 85) {
     exportersDelta -= Math.round(8 + (85 - nextItcrm) * 0.45);
@@ -6341,6 +6554,7 @@ export function calculateBaseTurn(
     phase3FiscalEval.pactCredibilityDelta +
     bimonetarismEval.credibilityDeltaPts +
     governanceEval.credibilityDeltaPts +
+    provincialScripEval.credibilityDeltaPts +
     (electionOutcome ? electionOutcome.credibilityDelta : 0);
   if (unifiedFloatBonusTriggered) baseCredibilityDelta += 15;
   if (currencyRunTriggered) baseCredibilityDelta -= 10;
@@ -6395,6 +6609,7 @@ export function calculateBaseTurn(
         memoryRemReliefPp +
         memoryRemDistrustPp -
         traitMods.remReliefPp +
+        microEval.remDeltaPp +
         (corridorMetrics?.remVolatilityPp ?? 0),
       0.4,
       46.0,
@@ -6530,7 +6745,9 @@ export function calculateBaseTurn(
     }
   );
   const etapa6RiskBpsDelta =
-    normativaComAEval.countryRiskDeltaBps + governanceEval.countryRiskDeltaBps;
+    normativaComAEval.countryRiskDeltaBps +
+    governanceEval.countryRiskDeltaBps +
+    microEval.countryRiskDeltaBps;
   const nextCapitalMarkets =
     etapa6RiskBpsDelta !== 0
       ? {
@@ -6657,6 +6874,86 @@ export function calculateBaseTurn(
   );
 
   const effectiveTurnEndTna = Math.min(MAX_POLICY_RATE_TNA, safeTna + informativeBandRateHikeTna);
+
+  // Etapa 8: FX Gap causal breakdown ("¿Por qué cambió la Brecha?") & Lag Pipeline update
+  const resolvedEndFxGap = isFullDollarizationActive ? 0 : finalFxGapPostRating;
+  const fxGapDeltaPp = round1(resolvedEndFxGap - current.fxGap);
+  const rawFxGapFactors: FactorContribution[] = [
+    {
+      label: 'Tasa real inmediata y Plazo Fijo',
+      value: round1(
+        (effectiveRegime === 'free-float' ? 0 : -effectiveRealRateForCapital * 1.5) +
+          depositGapAdjustmentPp
+      ),
+      unit: 'pp',
+    },
+    {
+      label:
+        effectiveRegime === 'free-float'
+          ? 'Unificación / Flotación cambiaria'
+          : 'Crawling y atraso cambiario',
+      value: round1(
+        effectiveRegime === 'free-float'
+          ? -current.fxGap * 0.8 + (currencyRunTriggered ? 14 : 0)
+          : (current.monthlyInflation - officialDevalPct) * 1.45
+      ),
+      unit: 'pp',
+    },
+    {
+      label: 'Intervención Spot, ROFEX y Blend',
+      value: round1(
+        (safeFxInt < 0 ? safeFxInt / 260 : safeFxInt / 480) -
+          rofexSpec.gapReliefPp +
+          blendGapReliefPp +
+          pgnmOngoingGapPp
+      ),
+      unit: 'pp',
+    },
+    {
+      label: 'Asistencia fiscal y emisión rezagada',
+      value: round1(
+        (effectiveTreasuryAssistance ? 7.0 : -1.0) + laggedGapPressure
+      ),
+      unit: 'pp',
+    },
+    {
+      label: 'Capas del cepo, normativa y microestructura',
+      value: round1(
+        cepoTotalGapImpact +
+          stockCepoGapShockPp +
+          etapa6FxGapDeltaPp +
+          bimonetarismEval.fxGapDeltaPp
+      ),
+      unit: 'pp',
+    },
+    {
+      label: 'Entorno global, estacionalidad y shocks',
+      value: round1(
+        fedGapPressure +
+          commoditiesGapImpact +
+          seasonalCycle.fxGapImpactPp +
+          electoralDollarizationGapPp +
+          blackSwanGapPressurePp +
+          encajeMetrics.panicFxGapPressurePp +
+          safeShockGap
+      ),
+      unit: 'pp',
+    },
+  ];
+  const fxGapFactors = rawFxGapFactors.filter((f) => Math.abs(f.value) >= 0.1);
+  lastTurnBreakdown.fxGapDeltaPp = fxGapDeltaPp;
+  lastTurnBreakdown.fxGapFactors =
+    fxGapFactors.length > 0
+      ? fxGapFactors
+      : [{ label: 'Equilibrio cambiario', value: 0, unit: 'pp' }];
+
+  const nextMonetaryLagPipeline = appendMonetaryLagEntry(current.monetaryLagPipeline, {
+    month: nextMonth,
+    realRateDiffPct,
+    encajeDeltaPct: round1(safeEncajes - current.reserveRequirementPct),
+    activityIndex: nextActivityIndex,
+  });
+
   const nextBaseDraft = sanitizeSnapshot({
     month: nextMonth,
     dateLabel: formatMandateDate(nextMonth),
@@ -6755,8 +7052,8 @@ export function calculateBaseTurn(
     lastBankingStressNotice: current.lastBankingStressNotice ?? null,
     goldOperations: currentGoldOps,
     normativaComA: {
-      ...normalizeNormativaComA(current.normativaComA),
-      lastNotice: normativaComAEval.summary ?? current.normativaComA?.lastNotice ?? null,
+      ...effectiveNormativaComA,
+      lastNotice: normativaComAEval.summary ?? effectiveNormativaComA.lastNotice ?? null,
     },
     governance: normalizeGovernanceState(current.governance),
     baseMoneyFactorsHistory: nextBaseMoneyFactorsHistory,
@@ -6765,19 +7062,265 @@ export function calculateBaseTurn(
     pendingCrisisRoom: nextPendingCrisisRoom,
     lastCrisisRoomNotice: current.lastCrisisRoomNotice ?? null,
     crisisRoomCount: current.crisisRoomCount ?? 0,
+    provincialQuasiCurrency: provincialScripEval.nextState,
+    crowdingOut: crowdingOutEval.nextState,
+    arcaFxAudit: {
+      ...arcaAuditEval.nextState,
+      eligible: finalFxGapPostRating > 35,
+      active: arcaAuditEval.nextState.active && finalFxGapPostRating > 35,
+    },
+    microstructure: microEval.nextState,
+    institutionalCapital: evaluateInstitutionalCapitalTurn(current.institutionalCapital, {
+      credibility: finalCredibilityPostRating,
+      tnaJump,
+      encajeJump,
+      anchorBreach: anchorBreachThisTurn,
+      anchorSwitched:
+        Boolean(current.marketMemory?.lastAnchorRegime) &&
+        Boolean(nextNominalAnchor?.regime) &&
+        current.marketMemory?.lastAnchorRegime !== nextNominalAnchor?.regime,
+      ministryHealth: nextSectors.economyMinistry,
+      congressSupportPct: nextCongress.governingSupportPct,
+      inflationTargetHit:
+        nextNominalAnchor?.regime === 'inflation-targeting'
+          ? roundedMonthlyInflation <= nextNominalAnchor.inflationTargetMonthlyPct
+          : roundedMonthlyInflation <= current.monthlyInflation,
+      consistencyStreak: nextMarketMemory.consistencyStreak,
+      fxGap: isFullDollarizationActive ? 0 : finalFxGapPostRating,
+      bankRunActive,
+      currencyRunTriggered,
+    }),
     consecutiveZeroCredibilityMonths:
       finalCredibilityPostRating <= 0 ? prevZeroCredibilityStreak + 1 : 0,
     consecutiveZeroMinistryMonths: nextZeroMinistryStreak,
+    monetaryLagPipeline: nextMonetaryLagPipeline,
+    boardMinutes: current.boardMinutes,
+    playerRole: current.playerRole,
+    ministerModeState: current.ministerModeState,
+    sefycSupervision: advanceSefycCooldowns(current.sefycSupervision),
   });
+
+  // Etapa 9: Apply Economy Minister fiscal, debt auction rollover, agro/trade, and federal political deltas
+  let roleAdjustedDraft = nextBaseDraft;
+  if (isMinisterRole) {
+    const ministerEval = evaluateEconomyMinisterTurn(
+      current,
+      policy.ministerPolicy,
+      safeTna,
+      nextBaseDraft.monthlyInflation,
+      nextBaseDraft.fxGap,
+      nextBaseDraft.activityIndex,
+      aiBcraDecision
+        ? {
+            stanceLabel: aiBcraDecision.stanceLabel,
+            summary: aiBcraDecision.summary,
+            actionsTaken: aiBcraDecision.actionsTaken,
+          }
+        : undefined
+    );
+
+    const adjInflation = round1(
+      safeClamp(
+        nextBaseDraft.monthlyInflation + ministerEval.inflationDeltaPp,
+        0.1,
+        85,
+        nextBaseDraft.monthlyInflation
+      )
+    );
+    const adjFxGap = round1(
+      safeClamp(nextBaseDraft.fxGap + ministerEval.fxGapDeltaPp, 0, 260, nextBaseDraft.fxGap)
+    );
+    const adjFinancialFx = Math.round(nextBaseDraft.officialFx * (1 + adjFxGap / 100));
+    const adjActivity = round1(
+      safeClamp(
+        nextBaseDraft.activityIndex + ministerEval.activityDeltaPts,
+        60,
+        126,
+        nextBaseDraft.activityIndex
+      )
+    );
+    const adjNetReserves = Math.round(
+      safeClamp(
+        nextBaseDraft.netReservesUsdM + ministerEval.reservesDeltaUsdM,
+        -25000,
+        120000,
+        nextBaseDraft.netReservesUsdM
+      )
+    );
+    const adjGrossReserves = Math.max(
+      0,
+      Math.round(
+        (nextBaseDraft.grossReservesUsdM ?? adjNetReserves + 9500) + ministerEval.reservesDeltaUsdM
+      )
+    );
+    const adjDeficitTrn = round2(
+      safeFinite(
+        nextBaseDraft.treasuryDeficitTrn + ministerEval.treasuryDeficitDeltaTrn,
+        nextBaseDraft.treasuryDeficitTrn
+      ),
+      nextBaseDraft.treasuryDeficitTrn
+    );
+    const adjFinancialBalanceTrn = round2(
+      safeFinite(
+        (nextBaseDraft.treasuryFinancialBalanceTrn ?? adjDeficitTrn) +
+          ministerEval.treasuryDeficitDeltaTrn,
+        adjDeficitTrn
+      ),
+      adjDeficitTrn
+    );
+    const adjTreasuryCashTrn = round2(
+      Math.max(
+        0,
+        safeFinite(
+          (nextBaseDraft.treasuryAccountBalanceTrn ?? 1.0) +
+            ministerEval.treasuryCashAccountDeltaTrn +
+            (adjDeficitTrn < 0 ? Math.abs(adjDeficitTrn) * 0.25 : -Math.max(0, adjDeficitTrn) * 0.15),
+          0.8
+        )
+      )
+    );
+    const adjCongress = applyCongressSeatShift(
+      nextBaseDraft.congress,
+      ministerEval.congressSupportDeltaPct
+    );
+    const adjCapitalMarkets = nextBaseDraft.capitalMarkets
+      ? {
+          ...nextBaseDraft.capitalMarkets,
+          countryRiskBps: Math.round(
+            safeClamp(
+              nextBaseDraft.capitalMarkets.countryRiskBps + ministerEval.countryRiskDeltaBps,
+              250,
+              4500,
+              nextBaseDraft.capitalMarkets.countryRiskBps
+            )
+          ),
+        }
+      : nextBaseDraft.capitalMarkets;
+
+    const adjBreakdown = nextBaseDraft.lastTurnBreakdown
+      ? {
+          ...nextBaseDraft.lastTurnBreakdown,
+          inflationDeltaPp: round1(adjInflation - current.monthlyInflation),
+          inflationFactors:
+            Math.abs(ministerEval.inflationDeltaPp) >= 0.05
+              ? [
+                  ...nextBaseDraft.lastTurnBreakdown.inflationFactors,
+                  {
+                    label: 'Subsidios, tarifas e impuestos (Hacienda)',
+                    value: round2(ministerEval.inflationDeltaPp),
+                    unit: 'pp' as const,
+                  },
+                ]
+              : nextBaseDraft.lastTurnBreakdown.inflationFactors,
+          reservesDeltaUsdM: adjNetReserves - current.netReservesUsdM,
+          reservesFactors:
+            Math.abs(ministerEval.reservesDeltaUsdM) >= 15
+              ? [
+                  ...nextBaseDraft.lastTurnBreakdown.reservesFactors,
+                  {
+                    label: 'Retenciones agro, comercio y RIGI (Hacienda)',
+                    value: Math.round(ministerEval.reservesDeltaUsdM),
+                    unit: 'USD M' as const,
+                  },
+                ]
+              : nextBaseDraft.lastTurnBreakdown.reservesFactors,
+          fxGapDeltaPp: round1(adjFxGap - current.fxGap),
+          fxGapFactors:
+            Math.abs(ministerEval.fxGapDeltaPp) >= 0.1
+              ? [
+                  ...(nextBaseDraft.lastTurnBreakdown.fxGapFactors ?? []),
+                  {
+                    label: 'Impuestos cambiarios y resultado fiscal (Hacienda)',
+                    value: round1(ministerEval.fxGapDeltaPp),
+                    unit: 'pp' as const,
+                  },
+                ]
+              : nextBaseDraft.lastTurnBreakdown.fxGapFactors,
+          activityDeltaPts: round1(adjActivity - current.activityIndex),
+          activityFactors:
+            Math.abs(ministerEval.activityDeltaPts) >= 0.05
+              ? [
+                  ...(nextBaseDraft.lastTurnBreakdown.activityFactors ?? []),
+                  {
+                    label: 'Política fiscal, gasto y presión tributaria',
+                    value: round2(ministerEval.activityDeltaPts),
+                    unit: 'pts' as const,
+                  },
+                ]
+              : nextBaseDraft.lastTurnBreakdown.activityFactors,
+        }
+      : nextBaseDraft.lastTurnBreakdown;
+
+    const adjProvincialScrip =
+      ministerEval.blockProvincialScrip && nextBaseDraft.provincialQuasiCurrency
+        ? {
+            ...nextBaseDraft.provincialQuasiCurrency,
+            active: false,
+            stockPctBase: 0,
+            issuingProvinces: [],
+            lastNotice:
+              'Pactos Fiscales Regionales vigentes bloquean la emisión de cuasi-monedas provinciales.',
+          }
+        : nextBaseDraft.provincialQuasiCurrency;
+
+    roleAdjustedDraft = sanitizeSnapshot({
+      ...nextBaseDraft,
+      credibility: Math.round(
+        safeClamp(
+          nextBaseDraft.credibility + ministerEval.credibilityDeltaPts,
+          0,
+          100,
+          nextBaseDraft.credibility
+        )
+      ),
+      monthlyInflation: adjInflation,
+      annualInflation: computeAnnualInflation([
+        ...updatedTrailingInflations.slice(0, -1),
+        adjInflation,
+      ]),
+      fxGap: adjFxGap,
+      financialFx: adjFinancialFx,
+      activityIndex: adjActivity,
+      netReservesUsdM: adjNetReserves,
+      grossReservesUsdM: adjGrossReserves,
+      treasuryDeficitTrn: adjDeficitTrn,
+      treasuryFinancialBalanceTrn: adjFinancialBalanceTrn,
+      treasuryAccountBalanceTrn: adjTreasuryCashTrn,
+      congress: adjCongress,
+      capitalMarkets: adjCapitalMarkets,
+      provincialQuasiCurrency: adjProvincialScrip,
+      sectors: {
+        ...nextBaseDraft.sectors,
+        exporters: Math.round(
+          safeClamp(nextBaseDraft.sectors.exporters + ministerEval.sectorDeltas.exporters, 0, 100, 50)
+        ),
+        banks: Math.round(
+          safeClamp(nextBaseDraft.sectors.banks + ministerEval.sectorDeltas.banks, 0, 100, 50)
+        ),
+        economyMinistry: Math.round(
+          safeClamp(
+            nextBaseDraft.sectors.economyMinistry + ministerEval.sectorDeltas.economyMinistry,
+            0,
+            100,
+            50
+          )
+        ),
+      },
+      lastTurnBreakdown: adjBreakdown,
+      playerRole: 'economy-minister',
+      ministerModeState: ministerEval.nextMinisterModeState,
+    });
+  }
 
   const nextManagementStyle =
     context.recentHistory && context.recentHistory.length > 0
-      ? evaluateManagementStyle([...context.recentHistory, nextBaseDraft])
+      ? evaluateManagementStyle([...context.recentHistory, roleAdjustedDraft])
       : activeStyle;
   const nextBaseSnapshot = sanitizeSnapshot({
-    ...nextBaseDraft,
-    realSolvency: computeBcraRealSolvency(nextBaseDraft, survivingContracts),
+    ...roleAdjustedDraft,
+    realSolvency: computeBcraRealSolvency(roleAdjustedDraft, survivingContracts),
     managementStyle: nextManagementStyle,
+    offTheRecordIntel: generateOffTheRecordIntel(roleAdjustedDraft),
   });
 
   return {
@@ -6947,10 +7490,21 @@ export function applyMarketEvaluation(
         unit: 'pp',
       });
     }
+    const gapCommDelta = round1(finalFxGap - baseCalc.nextBaseSnapshot.fxGap);
+    const updatedFxGapFactors = [...(baseBreakdown.fxGapFactors ?? [])];
+    if (Math.abs(gapCommDelta) >= 0.1) {
+      updatedFxGapFactors.push({
+        label: 'Reacción de la City / comunicado',
+        value: gapCommDelta,
+        unit: 'pp',
+      });
+    }
     finalBreakdown = {
       ...baseBreakdown,
       inflationDeltaPp: round1(finalMonthlyInflation - baseCalc.prevMonthlyInflation),
       inflationFactors: updatedInfFactors,
+      fxGapDeltaPp: round1((baseBreakdown.fxGapDeltaPp ?? 0) + gapCommDelta),
+      fxGapFactors: updatedFxGapFactors,
     };
   }
 
@@ -7181,6 +7735,149 @@ export function evaluateMandateStatus(
     };
   }
 
+  // Etapa 9: Economy Minister role victory targets & ministerial dismissal conditions
+  const isMinisterRole = state.playerRole === 'economy-minister';
+  if (isMinisterRole) {
+    const mState = normalizeMinisterModeState(state.ministerModeState);
+    const fiscalMet = state.treasuryDeficitTrn <= 0.1;
+    const rolloverOrReservesMet =
+      mState.lastAuctionRolloverPct >= 95 && state.netReservesUsdM >= -2000;
+    const ministerTargetsObj = {
+      ...targetsObj,
+      reservesMet: fiscalMet,
+      reservesLabel: 'Meta Equilibrio Fiscal (≤ $0,1 B)',
+      extraMet: rolloverOrReservesMet,
+      extraLabel: 'Rollover Deuda ≥ 95%',
+      extraValue: `${mState.lastAuctionRolloverPct.toFixed(0)}%`,
+    };
+    const ministerAllTargetsMet =
+      inflationMet && fiscalMet && activityMet && rolloverOrReservesMet;
+
+    let ministerStyle = 'Ministro Equilibrista';
+    let ministerDesc =
+      'Gestionaste el Palacio de Hacienda balanceando recaudación, licitaciones de deuda y consensos en el Congreso.';
+    if (state.treasuryDeficitTrn <= -0.3 && mState.lastAuctionRolloverPct >= 102) {
+      ministerStyle = 'Arquitecto del Superávit Fiscal';
+      ministerDesc =
+        'Consolidaste superávit primario sostenido, blindaste el rollover del Tesoro y recuperaste el acceso al crédito.';
+    } else if (mState.passedLaws.length >= 2) {
+      ministerStyle = 'Reformista Consensuado';
+      ministerDesc =
+        'Construiste mayorías federales y parlamentarias para sancionar reformas estructurales clave en el Congreso.';
+    } else if (state.treasuryDeficitTrn > 2.0) {
+      ministerStyle = 'Hacienda Expansiva';
+      ministerDesc =
+        'Priorizaste sostener gasto y actividad económica aun a costa de un fuerte desequilibrio fiscal y presión sobre la deuda.';
+    }
+
+    if (!inGracePeriod) {
+      const countryRiskBps = state.capitalMarkets?.countryRiskBps ?? 1200;
+      // 1. Default Soberano / Falla de Rollover
+      if (
+        mState.rolloverFailureStreak >= 2 ||
+        (mState.lastAuctionRolloverPct < 65 &&
+          (state.treasuryAccountBalanceTrn ?? 0) <= 0.15 &&
+          countryRiskBps >= 2200)
+      ) {
+        return {
+          outcome: 'gameover-sovereign-default',
+          title: 'Default Soberano por Falla de Rollover',
+          subtitle: `Las licitaciones del Tesoro colapsaron (${mState.lastAuctionRolloverPct.toFixed(0)}% rollover) sin saldo suficiente en la Cuenta Corriente ni acceso al mercado, detonando una cesación de pagos soberana.`,
+          historicalStyle: ministerStyle,
+          historicalDescription: ministerDesc,
+          targets: ministerTargetsObj,
+        };
+      }
+
+      // 2. Déficit Fiscal Descontrolado
+      if (mState.uncontrolledDeficitStreak >= 3 || state.treasuryDeficitTrn >= 5.0) {
+        return {
+          outcome: 'gameover-fiscal-collapse',
+          title: 'Renuncia Forzada por Déficit Fiscal Descontrolado',
+          subtitle: `El desequilibrio fiscal escaló a -$${state.treasuryDeficitTrn.toFixed(2)} B/mes sin ancla presupuestaria ni financiamiento genuino, forzando tu salida del Palacio de Hacienda.`,
+          historicalStyle: ministerStyle,
+          historicalDescription: ministerDesc,
+          targets: ministerTargetsObj,
+        };
+      }
+
+      // 3. Estallido Social / Paro General
+      if (
+        mState.criticalSocialUnrestStreak >= 2 ||
+        (state.activityIndex < 74 && mState.realWageIndex < 70)
+      ) {
+        return {
+          outcome: 'gameover-social-unrest',
+          title: 'Crisis de Gabinete por Estallido Social y Paro General',
+          subtitle: `La caída severa de la Actividad (${state.activityIndex.toFixed(1)} pts) y del salario real (${mState.realWageIndex.toFixed(1)}) disparó la conflictividad al ${mState.socialUnrestPct}% con paro general y recambio ministerial.`,
+          historicalStyle: ministerStyle,
+          historicalDescription: ministerDesc,
+          targets: ministerTargetsObj,
+        };
+      }
+
+      // 4. Pérdida de Confianza Presidencial / Bloqueo Legislativo
+      if (
+        mState.zeroPresidentialTrustStreak >= 2 ||
+        (mState.legislativeBlockadeStreak >= 3 && mState.presidentialTrustPct < 25)
+      ) {
+        return {
+          outcome: 'gameover-dismissed',
+          title: 'Destitución por Pérdida de Confianza Presidencial y Bloqueo Legislativo',
+          subtitle: `Casa Rosada retiró su respaldo (${mState.presidentialTrustPct}% confianza) tras un bloqueo sostenido en el Congreso (${state.congress?.governingSupportPct ?? 0}% apoyo parlamentario).`,
+          historicalStyle: ministerStyle,
+          historicalDescription: ministerDesc,
+          targets: ministerTargetsObj,
+        };
+      }
+
+      if (state.monthlyInflation > 35) {
+        return {
+          outcome: 'gameover-hyperinflation',
+          title: 'Colapso Ministerial por Espiral Hiperinflacionaria',
+          subtitle: `La inflación mensual superó el ${state.monthlyInflation.toFixed(1)}% mensual desbordando el programa fiscal y nominal.`,
+          historicalStyle: ministerStyle,
+          historicalDescription: ministerDesc,
+          targets: ministerTargetsObj,
+        };
+      }
+    }
+
+    if (state.month > endMonth) {
+      if (ministerAllTargetsMet) {
+        return {
+          outcome: 'victory',
+          title: configuredDuration
+            ? `Desafío Ministerial ${configuredDuration}M Completado`
+            : 'Mandato Histórico en Hacienda Completado',
+          subtitle:
+            'Completaste la gestión como Ministro de Economía consolidando equilibrio fiscal, rollover sostenido, desinflación y actividad económica.',
+          historicalStyle: ministerStyle,
+          historicalDescription: ministerDesc,
+          targets: ministerTargetsObj,
+        };
+      }
+      return {
+        outcome: 'term-completed-partial',
+        title: 'Mandato en Hacienda Completado (Metas Parciales)',
+        subtitle:
+          'Llegaste al final del mandato evitando default, estallido social y destitución, pero quedaron metas fiscales o macroeconómicas pendientes.',
+        historicalStyle: ministerStyle,
+        historicalDescription: ministerDesc,
+        targets: ministerTargetsObj,
+      };
+    }
+
+    return {
+      outcome: 'ongoing',
+      title: 'Gestión Ministerial en Curso',
+      subtitle: 'Palacio de Hacienda en funciones.',
+      historicalStyle: ministerStyle,
+      historicalDescription: ministerDesc,
+      targets: ministerTargetsObj,
+    };
+  }
+
   // Assumption Grace Period (first 3 turns: Months 1, 2, 3 or first 3 turns of a relief):
   // Disable automatic dismissal for low credibility, low sector relations, or non-zero-gross-reserves shocks.
   if (!inGracePeriod) {
@@ -7235,6 +7932,19 @@ export function evaluateMandateStatus(
         title: 'Destitución por Ruptura con el Ministerio de Economía',
         subtitle:
           'La relación con el Ministerio de Economía permaneció en 0% durante 2 meses consecutivos, provocando la remoción formal del Directorio.',
+        historicalStyle,
+        historicalDescription,
+        targets: targetsObj,
+      };
+    }
+
+    // Etapa 7: Pérdida de Respaldo del Directorio (Capital Institucional en 0% durante corrida)
+    if (state.institutionalCapital?.boardSupportLost) {
+      return {
+        outcome: 'gameover-dismissed',
+        title: 'Pérdida de Respaldo del Directorio (Capital Institucional en 0%)',
+        subtitle:
+          'El Temple Presidencial cayó a 0% en medio de una corrida cambiaria o bancaria: el Directorio retiró su respaldo y forzó el relevo en la presidencia del BCRA.',
         historicalStyle,
         historicalDescription,
         targets: targetsObj,
@@ -7896,6 +8606,13 @@ export const SANDBOX_SHOCK_PRESETS: SandboxShockPreset[] = [
     description: 'Abre la Sala de Crisis en Tiempo Real (Apertura, Mediodía y Cierre) ante una corrida cambiaria y bancaria simultánea.',
     tone: 'critical',
   },
+  {
+    id: 'provincial-scrip',
+    label: 'Cuasi-monedas Prov.',
+    shortTag: 'Patacones / Bocade',
+    description: 'Provincias emiten bonos de cancelación propios durante recesión fiscal: definí si aceptarlas en encajes o exigir su desmonetización.',
+    tone: 'warning',
+  },
 ];
 
 export function applySandboxManualShock(
@@ -8123,6 +8840,48 @@ export function applySandboxManualShock(
         'Laboratorio: Sala de Crisis 3 Fases',
         notice,
         'critical',
+        updatedSnapshot
+      ),
+    };
+  }
+
+  if (shockId === 'provincial-scrip') {
+    const issuingProvinces = ['La Rioja (Chachos)', 'Buenos Aires (Patacón II)'];
+    const notice = `Cuasi-monedas provinciales activadas (${issuingProvinces.join(' y ')} · 4,8% Base): definí en El Atril si aceptarlas en encajes o rechazarlas.`;
+    const updatedSnapshot = sanitizeSnapshot({
+      ...current,
+      provincialQuasiCurrency: {
+        active: true,
+        issuingProvinces,
+        stockPctBase: 4.8,
+        choice: 'pending',
+        triggeredMonth: current.month,
+        lastNotice: notice,
+      },
+    });
+    const injectedShock: EconomicShock = {
+      id: `sandbox-provincial-scrip-m${current.month}`,
+      title: 'Laboratorio: Emisión de Cuasi-monedas Provinciales',
+      description:
+        'Ante el recorte de transferencias en recesión, dos provincias emiten bonos propios de cancelación de deudas, alterando la velocidad del dinero.',
+      category: 'Fiscal',
+      severity: 'negative',
+      inflationPressure: 0.4,
+      reservesImpactUsdM: 0,
+      fxGapPressure: 1.8,
+      activityImpact: -0.3,
+      treasuryNeedDeltaBn: 0.1,
+    };
+    return {
+      updatedSnapshot,
+      injectedShock,
+      updatedLagQueueTrn: lagQueue,
+      notice,
+      milestone: createEventMilestone(
+        `sandbox-provincial-scrip-m${current.month}-${Date.now()}`,
+        'Laboratorio: Cuasi-monedas Provinciales',
+        notice,
+        'political',
         updatedSnapshot
       ),
     };

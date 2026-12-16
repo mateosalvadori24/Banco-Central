@@ -42,13 +42,17 @@ import type {
   BoardComplexityMode,
   CepoLayers,
   CerIssuanceSharePct,
+  ConditionalStandingOrderConfig,
   ExportBlendScheme,
   FxBandDefenseMode,
   FxBandWidthPct,
   GameMode,
+  GranularDelegationConfig,
   LiquidityAgreement,
   MacroSnapshot,
+  MicrostructureState,
   NominalAnchorRegime,
+  OperationalHorizon,
   PolicyDecision,
   RateCorridorMode,
   RofexContract,
@@ -57,9 +61,13 @@ import type {
   SterilizationAuctionStrategy,
   UtilityTariffPace,
 } from '../simulation/types';
+import { createDefaultGranularDelegation } from '../engine/etapa7Engine';
 import type { MacroTooltipKey } from '../data/tooltips';
 import { formatFx, formatInteger, formatNumber, formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
+import { PolicyHorizonToolbar } from './PolicyHorizonToolbar';
+import { PolicyMicrostructureSection } from './PolicyMicrostructureSection';
+import { StandingOrderPanel } from './StandingOrderPanel';
 
 interface PolicyControlsPanelProps {
   current: MacroSnapshot;
@@ -94,6 +102,17 @@ interface PolicyControlsPanelProps {
   lastOmaNotice?: string | null;
   onExecuteBopreal?: (notionalUsdM: number) => void;
   lastBoprealNotice?: string | null;
+  delegation?: GranularDelegationConfig;
+  onToggleDelegation?: (key: keyof GranularDelegationConfig) => void;
+  onUpdateMicrostructure?: (patch: Partial<MicrostructureState>) => void;
+  onToggleArcaAudit?: () => void;
+  standingOrderConfig?: ConditionalStandingOrderConfig;
+  onStandingOrderChange?: (patch: Partial<ConditionalStandingOrderConfig>) => void;
+  onRunStandingOrder?: () => void;
+  onStopStandingOrder?: () => void;
+  isStandingOrderRunning?: boolean;
+  standingOrderProgress?: number;
+  standingOrderAlert?: { reason: string; severity: 'info' | 'warning' | 'critical' } | null;
 }
 
 const CEPO_LAYER_ITEMS: Array<{
@@ -154,9 +173,24 @@ export function PolicyControlsPanel({
   lastOmaNotice,
   onExecuteBopreal,
   lastBoprealNotice,
+  delegation = createDefaultGranularDelegation(),
+  onToggleDelegation,
+  onUpdateMicrostructure,
+  onToggleArcaAudit,
+  standingOrderConfig,
+  onStandingOrderChange,
+  onRunStandingOrder,
+  onStopStandingOrder,
+  isStandingOrderRunning = false,
+  standingOrderProgress = 0,
+  standingOrderAlert = null,
 }: PolicyControlsPanelProps) {
   const [lelinkAmountTrn, setLelinkAmountTrn] = useState<number>(1.0);
   const [omaAmountTrn, setOmaAmountTrn] = useState<number>(0.6);
+  const [activeHorizon, setActiveHorizon] = useState<OperationalHorizon>('all');
+  const showMonthly = activeHorizon === 'all' || activeHorizon === 'monthly';
+  const showQuarterly = activeHorizon === 'all' || activeHorizon === 'quarterly';
+  const showStructural = activeHorizon === 'all' || activeHorizon === 'structural';
 
   const rateMode: RateCorridorMode =
     policy.rateCorridorMode === 'real-rate-target' ? 'real-rate-target' : 'manual-tna';
@@ -287,6 +321,29 @@ export function PolicyControlsPanel({
       </div>
 
       <div className="p-3.5 space-y-4 flex-1">
+        <PolicyHorizonToolbar
+          current={current}
+          boardMode={boardMode}
+          activeHorizon={activeHorizon}
+          onSelectHorizon={setActiveHorizon}
+          delegation={delegation}
+          onToggleDelegation={onToggleDelegation}
+          disabled={disabled}
+        />
+
+        {standingOrderConfig && onStandingOrderChange && onRunStandingOrder && onStopStandingOrder && (
+          <StandingOrderPanel
+            config={standingOrderConfig}
+            onChange={onStandingOrderChange}
+            onRunAutoAdvance={onRunStandingOrder}
+            onStopAutoAdvance={onStopStandingOrder}
+            isAutoRunning={isStandingOrderRunning}
+            autoStepProgress={standingOrderProgress}
+            lastAlert={standingOrderAlert}
+            disabled={disabled}
+          />
+        )}
+
         {boardMode === 'executive' && (
           <div
             data-testid="executive-mode-banner"
@@ -296,7 +353,7 @@ export function PolicyControlsPanel({
               Modo Ejecutivo · Directorio Técnico Activo
             </div>
             <p className="text-slate-300">
-              Operás las palancas estratégicas principales (incl. Canasta Regional, Competencia de Monedas y Tarifas). PGNM, encajes diferenciados, LELINK, OMA, BOPREAL, mix CER/LECAPs y Comunicaciones &ldquo;A&rdquo; se calibran automáticamente.
+              Operás las palancas estratégicas principales (incl. Canasta Regional, Competencia de Monedas y Tarifas). PGNM, encajes diferenciados, LELINK, OMA, BOPREAL, mix CER/LECAPs, Microestructura y Comunicaciones &ldquo;A&rdquo; se calibran automáticamente.
             </p>
           </div>
         )}
@@ -511,7 +568,7 @@ export function PolicyControlsPanel({
         )}
 
         {/* 0. Official Nominal Anchor Regime */}
-        {activeAnchor && onSwitchNominalAnchor && (
+        {showStructural && activeAnchor && onSwitchNominalAnchor && (
           <section
             aria-label="Ancla Nominal Oficial"
             data-testid="policy-anchor-section"
@@ -806,6 +863,7 @@ export function PolicyControlsPanel({
         )}
 
         {/* 1. Interest Rate Corridor (Pases Pasivos Floor vs Pases Activos Ceiling) */}
+        {showMonthly && (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <MacroTooltip tooltipKey="rateCorridor" preferredPlacement="right">
@@ -1139,10 +1197,16 @@ export function PolicyControlsPanel({
             </div>
           </div>
         </section>
+        )}
 
         {/* 2. Differentiated Reserve Requirements & Productive Credit */}
-        {boardMode === 'full' && (
+        {showQuarterly && boardMode === 'full' && (
         <section className="pt-3 border-t border-[#1E2636] space-y-2.5">
+          {delegation.encajes && (
+            <div className="text-[10px] font-mono text-emerald-300 bg-emerald-950/30 border border-emerald-500/40 rounded px-2 py-1">
+              Encajes y PGNM delegados al Directorio Técnico (calibración automática al ejecutar el mes).
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <MacroTooltip tooltipKey="differentiatedEncajes" preferredPlacement="right">
               <span className="text-xs font-medium text-slate-200 cursor-pointer">
@@ -1412,6 +1476,7 @@ export function PolicyControlsPanel({
         )}
 
         {/* 3. Surgical Cepo Unwinding (Flujo Corriente vs Stock Acumulado + BOPREAL) */}
+        {showStructural && (
         <section className="pt-3 border-t border-[#1E2636]">
           <div className="flex items-center justify-between gap-2 mb-2">
             <MacroTooltip tooltipKey="exchangeRegime" preferredPlacement="right">
@@ -1809,9 +1874,16 @@ export function PolicyControlsPanel({
             )}
           </div>
         </section>
+        )}
 
         {/* 4. FX Market Intervention Slider */}
+        {showMonthly && (
         <section className="pt-3 border-t border-[#1E2636]">
+          {boardMode === 'full' && delegation.blendMulc && (
+            <div className="mb-2 text-[10px] font-mono text-emerald-300 bg-emerald-950/30 border border-emerald-500/40 rounded px-2 py-1">
+              Blend Exportador / Circuit Breaker delegados al Directorio Técnico al ejecutar el mes.
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2 mb-1">
             <MacroTooltip tooltipKey="fxIntervention" preferredPlacement="right">
               <label htmlFor="fx-intervention-slider" className="text-xs font-medium text-slate-200 cursor-pointer">
@@ -2128,8 +2200,10 @@ export function PolicyControlsPanel({
           </>
           )}
         </section>
+        )}
 
         {/* 5. Monetary Sterilization Slider (0-100%) & Letras Auction Strategy */}
+        {showMonthly && (
         <section className="pt-3 border-t border-[#1E2636]">
           <div className="flex items-center justify-between gap-2 mb-1">
             <MacroTooltip tooltipKey="sterilization" preferredPlacement="right">
@@ -2429,8 +2503,10 @@ export function PolicyControlsPanel({
           </>
           )}
         </section>
+        )}
 
         {/* 6. NEW: ROFEX 3-Month Dollar Futures Intervention */}
+        {showMonthly && (
         <section className="pt-3 border-t border-[#1E2636]">
           <div className="flex items-center justify-between gap-2 mb-1.5">
             <MacroTooltip tooltipKey="rofex" preferredPlacement="right">
@@ -2480,8 +2556,22 @@ export function PolicyControlsPanel({
             )}
           </div>
         </section>
+        )}
+
+        {/* 6b. Etapa 7: Microestructura Financiera y Auditorías Cambiarias ARCA */}
+        {(showMonthly || showQuarterly) && (
+          <PolicyMicrostructureSection
+            current={current}
+            boardMode={boardMode}
+            delegatedToBoard={delegation.marketMicrostructure}
+            disabled={disabled}
+            onUpdateMicrostructure={onUpdateMicrostructure}
+            onToggleArcaAudit={onToggleArcaAudit}
+          />
+        )}
 
         {/* 7. Treasury Assistance (Fiscal Money Printing) */}
+        {(showMonthly || showStructural) && (
         <section className="pt-3 border-t border-[#1E2636]">
           <div className="flex items-center justify-between gap-2 mb-1.5">
             <MacroTooltip tooltipKey="treasuryAssistance" preferredPlacement="right">
@@ -2603,8 +2693,10 @@ export function PolicyControlsPanel({
             </p>
           </div>
         </section>
+        )}
 
         {/* 8. International Financing: IMF Quarterly Program & Bank Repo */}
+        {showQuarterly && (
         <section className="pt-3 border-t border-[#1E2636]">
           <div className="flex items-center justify-between gap-2 mb-1.5">
             <MacroTooltip
@@ -2654,6 +2746,7 @@ export function PolicyControlsPanel({
             </span>
           </button>
         </section>
+        )}
       </div>
     </aside>
   );
