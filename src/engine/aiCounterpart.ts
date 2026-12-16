@@ -22,6 +22,13 @@ import {
 } from './etapa10MinisterEngine';
 import { normalizeNormativaComA } from './etapa6Engine';
 import { normalizeWageBargainingMode } from './jurisdictionEngine';
+import {
+  DEFAULT_TARIFF_SEGMENTS,
+  DEFAULT_TAX_MATRIX,
+  normalizePensionMobilityFormula,
+  normalizeTariffSegments,
+  normalizeTaxMatrix,
+} from './secretariatsEngine';
 
 function safeFinite(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -157,6 +164,9 @@ export function createDefaultEconomyMinisterPolicy(): EconomyMinisterPolicy {
   return {
     agroRetentionsPct: 25,
     differentiatedRetentions: { ...DEFAULT_DIFFERENTIATED_RETENTIONS },
+    taxMatrix: { ...DEFAULT_TAX_MATRIX },
+    vatRefundActive: false,
+    customsAuditActive: false,
     paisTaxCutLevel: 0,
     payrollChequeCutLevel: 0,
     fxTaxAndTariffsPct: 12,
@@ -164,8 +174,13 @@ export function createDefaultEconomyMinisterPolicy(): EconomyMinisterPolicy {
     publicWorksPct: 100,
     economicSubsidiesPct: 100,
     tariffSegmentationMode: 'tarifa-social-focalizada',
+    tariffSegments: { ...DEFAULT_TARIFF_SEGMENTS },
     provincialTransfersPct: 100,
     socialAndPensionsPct: 100,
+    pensionMobilityFormula: 'ipc-mensual',
+    smvmIndexPct: 100,
+    productiveCreditLineActive: false,
+    competitionAgreementsActive: false,
     auctionCutOffSpreadPp: 1.5,
     lecapSharePct: 50,
     boncerSharePct: 30,
@@ -210,6 +225,9 @@ export function normalizeEconomyMinisterPolicy(
   return {
     agroRetentionsPct: derivedAgroPct,
     differentiatedRetentions: differentiatedRetentions ?? { ...DEFAULT_DIFFERENTIATED_RETENTIONS },
+    taxMatrix: normalizeTaxMatrix(raw.taxMatrix),
+    vatRefundActive: Boolean(raw.vatRefundActive),
+    customsAuditActive: Boolean(raw.customsAuditActive),
     paisTaxCutLevel: normalizeDistortiveTaxCutLevel(raw.paisTaxCutLevel),
     payrollChequeCutLevel: normalizeDistortiveTaxCutLevel(raw.payrollChequeCutLevel),
     fxTaxAndTariffsPct: Math.round(clamp(raw.fxTaxAndTariffsPct ?? def.fxTaxAndTariffsPct, 0, 35)),
@@ -221,12 +239,17 @@ export function normalizeEconomyMinisterPolicy(
       clamp(raw.economicSubsidiesPct ?? def.economicSubsidiesPct, 0, 150)
     ),
     tariffSegmentationMode: normalizeTariffSegmentationMode(raw.tariffSegmentationMode),
+    tariffSegments: normalizeTariffSegments(raw.tariffSegments),
     provincialTransfersPct: Math.round(
       clamp(raw.provincialTransfersPct ?? def.provincialTransfersPct, 0, 150)
     ),
     socialAndPensionsPct: Math.round(
       clamp(raw.socialAndPensionsPct ?? def.socialAndPensionsPct, 60, 140)
     ),
+    pensionMobilityFormula: normalizePensionMobilityFormula(raw.pensionMobilityFormula),
+    smvmIndexPct: Math.round(clamp(raw.smvmIndexPct ?? def.smvmIndexPct ?? 100, 80, 120)),
+    productiveCreditLineActive: Boolean(raw.productiveCreditLineActive),
+    competitionAgreementsActive: Boolean(raw.competitionAgreementsActive),
     auctionCutOffSpreadPp: round1(
       clamp(raw.auctionCutOffSpreadPp ?? def.auctionCutOffSpreadPp, -4, 8)
     ),

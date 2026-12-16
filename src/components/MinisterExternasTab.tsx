@@ -146,7 +146,7 @@ export function MinisterExternasTab({
             </h3>
           </div>
           <span className="text-[11px] font-mono text-slate-400">
-            Acuerdos firmados: {trade.signedAgreements.length}/3
+            Acuerdos firmados: {trade.signedAgreements.length}/4
           </span>
         </div>
 
@@ -246,7 +246,7 @@ export function MinisterExternasTab({
         </div>
 
         {/* Acuerdos Comerciales Bilaterales */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-slate-800/80">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-800/80">
           {BILATERAL_TRADE_AGREEMENT_LIST.map((ag) => {
             const signed = trade.signedAgreements.includes(ag.id);
             return (

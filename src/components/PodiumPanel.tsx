@@ -34,6 +34,7 @@ import type {
   LegislativeAgendaEvent,
   LegislativeDefenseChoice,
   MarketMemoryState,
+  MinisterCrossImpactPreview,
   OffTheRecordIntelItem,
   PlayerRole,
   PresidentArchetypeId,
@@ -49,6 +50,7 @@ import type {
 } from '../simulation/types';
 import { formatNumber, formatUsdM } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
+import { MinisterCrossImpactPanel } from './minister/MinisterCrossImpactPanel';
 import { OffTheRecordIntelPanel } from './OffTheRecordIntelPanel';
 
 interface PodiumPanelProps {
@@ -100,6 +102,7 @@ interface PodiumPanelProps {
   provincialQuasiCurrency?: ProvincialQuasiCurrencyState;
   onResolveProvincialScrip?: (choice: Exclude<ProvincialQuasiCurrencyChoice, 'pending'>) => void;
   playerRole?: PlayerRole;
+  ministerCrossPreview?: MinisterCrossImpactPreview;
 }
 
 const STATEMENT_TEMPLATES = [
@@ -225,6 +228,7 @@ export function PodiumPanel({
   provincialQuasiCurrency,
   onResolveProvincialScrip,
   playerRole = 'bcra-president',
+  ministerCrossPreview,
 }: PodiumPanelProps) {
   const [optionalExpanded, setOptionalExpanded] = useState(false);
   const isMinister = playerRole === 'economy-minister';
@@ -1368,12 +1372,15 @@ export function PodiumPanel({
             </div>
           )}
 
-          {livePreview && (
-            <div
-              data-testid="live-turn-math-preview"
-              aria-label="Previsualización matemática al cierre del turno"
-              className="mt-3 rounded-md bg-[#0B0E14] border border-[#222B3B] overflow-hidden"
-            >
+          {isMinister && ministerCrossPreview ? (
+            <MinisterCrossImpactPanel preview={ministerCrossPreview} />
+          ) : (
+            livePreview && (
+              <div
+                data-testid="live-turn-math-preview"
+                aria-label="Previsualización matemática al cierre del turno"
+                className="mt-3 rounded-md bg-[#0B0E14] border border-[#222B3B] overflow-hidden"
+              >
               <div className="px-2.5 py-2 grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono tabular-nums text-[10.5px]">
                 <div className="min-w-0">
                   <div className="text-[9.5px] text-slate-400 truncate">Spread real ex-ante</div>
@@ -1477,6 +1484,7 @@ export function PodiumPanel({
                 </div>
               )}
             </div>
+            )
           )}
 
           <div className="mt-2.5 flex items-stretch gap-2">

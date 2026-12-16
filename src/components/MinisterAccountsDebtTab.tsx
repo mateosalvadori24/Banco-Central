@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { normalizeEconomyMinisterPolicy } from '../engine/aiCounterpart';
 import { normalizeMinisterAdvancedState } from '../engine/etapa10MinisterEngine';
+import { build24MonthSovereignMaturityProfile } from '../engine/secretariatsEngine';
 import type {
   EconomyMinisterPolicy,
   FgsMarketSupportMode,
@@ -15,6 +16,7 @@ import type {
   TreasuryFxPurchaseSource,
 } from '../simulation/types';
 import { formatUsdM } from '../utils/formatters';
+import { SovereignMaturity24MChart } from './minister/SovereignMaturity24MChart';
 
 export interface MinisterAccountsDebtTabProps {
   current: MacroSnapshot;
@@ -69,6 +71,7 @@ export function MinisterAccountsDebtTab({
   const lecapEff = Math.round((mp.lecapSharePct / 100) * remainingShare);
   const boncerEff = Math.round((mp.boncerSharePct / 100) * remainingShare);
   const dlEff = Math.max(0, remainingShare - lecapEff - boncerEff);
+  const maturity24M = build24MonthSovereignMaturityProfile(current, mp);
 
   return (
     <div data-testid="minister-accounts-debt-tab" className="space-y-4">
@@ -228,6 +231,9 @@ export function MinisterAccountsDebtTab({
             Bonos Duales {dualShare}%
           </span>
         </div>
+
+        {/* Interactive 24-month Sovereign Maturity Profile */}
+        <SovereignMaturity24MChart profile={maturity24M} />
 
         {/* Operations grid: Dual Swap, ANSES FGS, Treasury FX Purchase, Sovereign Buyback / NY Law */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80">

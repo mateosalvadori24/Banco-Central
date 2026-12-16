@@ -306,6 +306,18 @@ export const BILATERAL_TRADE_AGREEMENT_CATALOG: Record<
     description:
       'Acceso preferencial para energía, litio y economía del conocimiento con fuerte señal a Wall Street (-75 pb RP).',
   },
+  'acuerdo-asia': {
+    id: 'acuerdo-asia',
+    name: 'Acuerdo Comercial Asia-Pacífico (China / ASEAN / India)',
+    partnerLabel: 'Asia-Pacífico',
+    monthlyReservesUsdM: 190,
+    activityBonusPts: 0.42,
+    cpiImpactPp: -0.16,
+    countryRiskCutBps: -45,
+    initialUnrestFriction: 3,
+    description:
+      'Amplía cuotas de agroalimentos, carnes, litio y GNL hacia mercados asiáticos (+USD 190M/m, -0,16 pp IPC).',
+  },
   'mercosur-ampliado': {
     id: 'mercosur-ampliado',
     name: 'Complementación Industrial y Energética Mercosur',
@@ -323,6 +335,7 @@ export const BILATERAL_TRADE_AGREEMENT_CATALOG: Record<
 export const BILATERAL_TRADE_AGREEMENT_LIST: BilateralTradeAgreementSpec[] = [
   BILATERAL_TRADE_AGREEMENT_CATALOG['mercosur-ue'],
   BILATERAL_TRADE_AGREEMENT_CATALOG['acuerdo-eeuu'],
+  BILATERAL_TRADE_AGREEMENT_CATALOG['acuerdo-asia'],
   BILATERAL_TRADE_AGREEMENT_CATALOG['mercosur-ampliado'],
 ];
 

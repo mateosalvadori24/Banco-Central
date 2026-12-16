@@ -107,7 +107,7 @@ export function MinisterLegislacionTab({
       {/* Clean delegation banner */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200">
         <span className="font-medium">
-          Jurisdicción de Hacienda y Producción: Congreso, DNU, Mapa Federal (4 bloques), RIGI, Desregulación y Energía/Paritarias.
+          Jurisdicción de Hacienda y Producción: Congreso, DNU, Mapa Federal (5 bloques), RIGI, Desregulación y Energía/Paritarias.
         </span>
         <span className="text-slate-400 font-mono">
           Com. &ldquo;A&rdquo; y SEFyC delegadas al BCRA (IA)
@@ -270,15 +270,15 @@ export function MinisterLegislacionTab({
           <div className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-emerald-400" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
-              Mapa Federal y Pacto con Gobernadores (4 Bloques)
+              Mapa Federal y Pacto con Gobernadores (5 Bloques)
             </h3>
           </div>
           <span className="text-[11px] font-mono text-slate-400">
-            Pactos firmados: {adv.regionalPacts.filter((p) => p.active).length}/4 · ≥2 frenan cuasi-monedas
+            Pactos firmados: {adv.regionalPacts.filter((p) => p.active).length}/5 · ≥2 frenan cuasi-monedas
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 mb-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 mb-3">
           {REGIONAL_BLOC_LIST.map((bloc) => {
             const pact = adv.regionalPacts.find((p) => p.id === bloc.id);
             const active = Boolean(pact?.active);

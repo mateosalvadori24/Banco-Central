@@ -136,8 +136,10 @@ import {
   issueNyLawInternationalBond,
   launchEnergyInfrastructurePlan,
   launchExportIncentiveWindow,
+  launchTaxAmnestyBlanqueo,
   launchTaxMoratoria,
   proposeQuarterlyJointBcraPact,
+  settleCammesaFloatingDebt,
   signBilateralTradeAgreement,
   signRegionalFiscalPact,
   submitMinisterLawWithTrack,
@@ -145,6 +147,7 @@ import {
   toggleBudgetReconduction,
   toggleSectoralImportQuotas,
 } from './engine/etapa10MinisterEngine';
+import { computeMinisterCrossImpactPreview } from './engine/secretariatsEngine';
 import {
   authorizeNewFinancialEntity,
   issueBcraSustainabilityOpinion,
@@ -1610,6 +1613,20 @@ export default function App() {
   const handleLaunchTaxMoratoria = () =>
     applyEtapa10Outcome(launchTaxMoratoria, 'arca-moratoria', 'Moratoria Impositiva ARCA');
 
+  const handleLaunchBlanqueo = () =>
+    applyEtapa10Outcome(
+      launchTaxAmnestyBlanqueo,
+      'arca-blanqueo',
+      'Régimen de Regularización de Activos (Blanqueo ARCA)'
+    );
+
+  const handleSettleCammesaDebt = () =>
+    applyEtapa10Outcome(
+      settleCammesaFloatingDebt,
+      'cammesa-settlement',
+      'Regularización de Deuda Flotante CAMMESA'
+    );
+
   const handleDualBondSwap = () =>
     applyEtapa10Outcome(executeDualBondVoluntarySwap, 'dual-swap', 'Canje Voluntario a Bonos Duales');
 
@@ -3028,6 +3045,14 @@ export default function App() {
     fxBandCeilingDefenseUsdM: liveBaseProjection.fxBandCeilingDefenseUsdM,
     riskSemaphore: liveRiskSemaphore,
   };
+  const ministerCrossPreview =
+    session.playerRole === 'economy-minister'
+      ? computeMinisterCrossImpactPreview(
+          current,
+          liveBaseProjection.nextBaseSnapshot,
+          session.policy.ministerPolicy
+        )
+      : undefined;
 
   return (
     <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col">
@@ -3067,12 +3092,19 @@ export default function App() {
             gameMode={session.gameMode}
             boardMode={boardMode}
             disabled={isEvaluating || isStandingOrderRunning || isMandateEnded || hasBlockingModal}
+            ministerCrossPreview={ministerCrossPreview}
             onMinisterPolicyChange={handleMinisterPolicyChange}
             onHaciendaBcraNegotiation={handleHaciendaBcraNegotiation}
             onMinisterLegislativeVote={handleMinisterLegislativeVote}
             onMinisterSovereignBuyback={handleMinisterSovereignBuyback}
             onLaunchExportWindow={handleLaunchExportWindow}
             onLaunchTaxMoratoria={handleLaunchTaxMoratoria}
+            onLaunchBlanqueo={handleLaunchBlanqueo}
+            onSettleCammesaDebt={handleSettleCammesaDebt}
+            onLaunchPlanGas={handleLaunchEnergyPlan}
+            onToggleAntidumping={handleToggleAntidumping}
+            onToggleImportQuotas={handleToggleImportQuotas}
+            onSignTradeAgreement={handleSignTradeAgreement}
             onDualBondSwap={handleDualBondSwap}
             onIssueNyLawBond={handleIssueNyLawBond}
             onTreasuryFxPurchaseSource={handleTreasuryFxPurchaseSource}
@@ -3232,6 +3264,7 @@ export default function App() {
           provincialQuasiCurrency={current.provincialQuasiCurrency}
           onResolveProvincialScrip={handleResolveProvincialScrip}
           playerRole={session.playerRole}
+          ministerCrossPreview={ministerCrossPreview}
         />
       </main>
 
