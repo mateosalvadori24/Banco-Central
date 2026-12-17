@@ -42,7 +42,15 @@ import {
   normalizeWageBargainingMode,
 } from '../engine/jurisdictionEngine';
 import { SANDBOX_SHOCK_PRESETS } from '../engine/macroEngine';
+import {
+  normalizeStructuralWave2State,
+  TRUST_FUND_LIST,
+} from '../engine/structuralWave2Engine';
+import {
+  normalizeStructuralWave3State,
+} from '../engine/structuralWave3Engine';
 import type {
+  BeefPolicyMode,
   BoardComplexityMode,
   CompetitionPolicyMode,
   DeregulationPackageId,
@@ -61,8 +69,10 @@ import type {
   RigiProjectId,
   SandboxShockId,
   SmvmUpdateMode,
+  StateEnterpriseId,
   TariffSegmentationMode,
   TariffSegmentsCoverage,
+  TrustFundId,
   WageBargainingHomologationMode,
 } from '../simulation/types';
 import { formatNumber, formatSignedDelta, formatUsdM } from '../utils/formatters';
@@ -87,6 +97,9 @@ interface EconomyMinisterControlsPanelProps {
   onLaunchEnergyPlan?: () => void;
   onOpenAccountsDebtTab?: () => void;
   onOpenLegislacionTab?: () => void;
+  onDissolveTrustFund?: (fundId: TrustFundId) => void;
+  onSanitizeEnterprise?: (enterpriseId: StateEnterpriseId) => void;
+  onPrivatizeEnterprise?: (enterpriseId: StateEnterpriseId) => void;
   onInjectSandboxShock?: (shockId: SandboxShockId) => void;
   lastSandboxNotice?: string | null;
 }
@@ -129,6 +142,9 @@ export function EconomyMinisterControlsPanel({
   onLaunchEnergyPlan,
   onOpenAccountsDebtTab,
   onOpenLegislacionTab,
+  onDissolveTrustFund,
+  onSanitizeEnterprise,
+  onPrivatizeEnterprise,
   onInjectSandboxShock,
   lastSandboxNotice,
 }: EconomyMinisterControlsPanelProps) {
@@ -140,6 +156,8 @@ export function EconomyMinisterControlsPanel({
   const tariffSegs = normalizeTariffSegments(mPolicy.tariffSegments);
   const mState = normalizeMinisterModeState(current.ministerModeState);
   const adv = normalizeMinisterAdvancedState(mState.advanced);
+  const w2 = normalizeStructuralWave2State(current.structuralWave2, current);
+  const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
   const energyState = normalizeEnergyInfrastructureState(adv.energyInfrastructure);
   const projMState = normalizeMinisterModeState(
     projectedNext.ministerModeState,
@@ -766,6 +784,220 @@ export function EconomyMinisterControlsPanel({
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            {/* Auditoría de Fondos Fiduciarios y Giros ANSES a Cajas Provinciales (13 Prov.) */}
+            <div
+              data-testid="minister-trust-funds-hacienda"
+              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-semibold text-amber-300 uppercase tracking-wider">
+                  Fondos Fiduciarios y Cajas (13 Prov.)
+                </span>
+                <span className="font-mono text-emerald-300">
+                  +{formatNumber(w2.trustFundsFiscalSavingGdpPct, 2)}% PBI
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1">
+                {TRUST_FUND_LIST.map((fund) => {
+                  const done = w2.dissolvedTrustFunds.includes(fund.id);
+                  return (
+                    <button
+                      key={fund.id}
+                      type="button"
+                      disabled={disabled || done || !onDissolveTrustFund}
+                      data-testid={`btn-hacienda-trust-${fund.id}`}
+                      onClick={() => onDissolveTrustFund?.(fund.id)}
+                      className={`p-1.5 rounded border text-center transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
+                        done
+                          ? 'bg-emerald-950/45 border-emerald-500/45 text-emerald-300'
+                          : 'bg-[#121824] hover:bg-[#192233] border-amber-500/40 text-amber-200'
+                      }`}
+                    >
+                      <div className="text-[9px] font-semibold truncate">{fund.shortLabel}</div>
+                      <div className="text-[8.5px] font-mono opacity-85">
+                        {done ? 'Disuelto' : '+0,10% PBI'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="pt-1.5 border-t border-[#161E2C] space-y-1">
+                <div className="flex items-center justify-between text-[9.5px]">
+                  <span className="text-slate-300">Giros ANSES Cajas No Transf.</span>
+                  <span
+                    className={`font-mono font-semibold ${
+                      w2.senateFederalBlockadeActive
+                        ? 'text-red-400'
+                        : w2.corteSupremaReclamosCount > 0
+                          ? 'text-amber-300'
+                          : 'text-emerald-300'
+                    }`}
+                  >
+                    CSJN {w2.corteSupremaReclamosCount}/13
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    data-testid="btn-hacienda-pension-timely"
+                    onClick={() =>
+                      onMinisterPolicyChange({ provincialPensionTransfersMode: 'en-tiempo-y-forma' })
+                    }
+                    className={`py-1 px-1.5 rounded text-[9.5px] font-medium border cursor-pointer ${
+                      mPolicy.provincialPensionTransfersMode !== 'pisar-giros'
+                        ? 'bg-emerald-950/55 border-emerald-400 text-emerald-200 font-semibold'
+                        : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Girar en Tiempo
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    data-testid="btn-hacienda-pension-hold"
+                    onClick={() =>
+                      onMinisterPolicyChange({ provincialPensionTransfersMode: 'pisar-giros' })
+                    }
+                    className={`py-1 px-1.5 rounded text-[9.5px] font-medium border cursor-pointer ${
+                      mPolicy.provincialPensionTransfersMode === 'pisar-giros'
+                        ? 'bg-red-950/55 border-red-400 text-red-200 font-semibold'
+                        : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Pisar Giros
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Balance de Empresas Públicas, Saneamiento y Privatizaciones */}
+            <div
+              data-testid="minister-soe-hacienda"
+              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-semibold text-sky-300 uppercase tracking-wider">
+                  Empresas Públicas (5 Entes)
+                </span>
+                <span
+                  data-testid="val-hacienda-soe-deficit"
+                  className={`font-mono font-semibold tabular-nums ${
+                    w3.deficitEmpresasPublicas > 0.15
+                      ? 'text-red-400'
+                      : w3.deficitEmpresasPublicas > 0
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                  }`}
+                >
+                  -${formatNumber(w3.deficitEmpresasPublicas, 2)} B/m
+                </span>
+              </div>
+
+              <div className="divide-y divide-[#161E2C]">
+                {w3.enterprises.map((ent) => (
+                  <div
+                    key={ent.id}
+                    className="py-1.5 flex items-center justify-between gap-1.5 text-[9.5px]"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-200 leading-tight">
+                        {ent.shortLabel}
+                      </div>
+                      <div className="font-mono text-[8.5px] text-slate-400 tabular-nums">
+                        {ent.status === 'privatized'
+                          ? `Privatizada (+$${ent.privatizationProceedsUsdM}M)`
+                          : ent.status === 'balanced'
+                            ? 'Equilibrio $0,00 B'
+                            : ent.status === 'sanitizing'
+                              ? `Saneando ${ent.sanitizingTurnsDone}/3 (-$${formatNumber(ent.monthlyDeficitTrn, 2)}B)`
+                              : `-$${formatNumber(ent.monthlyDeficitTrn, 2)}B/m · Ley ${ent.minCongressPct}%`}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {ent.status === 'deficit' && (
+                        <button
+                          type="button"
+                          disabled={disabled || !onSanitizeEnterprise}
+                          data-testid={`btn-hacienda-sanitize-${ent.id}`}
+                          onClick={() => onSanitizeEnterprise?.(ent.id)}
+                          className="px-1.5 py-0.5 rounded border border-sky-500/45 bg-sky-950/40 hover:bg-sky-900/50 text-sky-200 text-[9px] font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                        >
+                          Sanear
+                        </button>
+                      )}
+                      {ent.status !== 'privatized' ? (
+                        <button
+                          type="button"
+                          disabled={disabled || !onPrivatizeEnterprise}
+                          data-testid={`btn-hacienda-privatize-${ent.id}`}
+                          onClick={() => onPrivatizeEnterprise?.(ent.id)}
+                          className="px-1.5 py-0.5 rounded border border-amber-500/45 bg-amber-950/35 hover:bg-amber-900/50 text-amber-200 text-[9px] font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                        >
+                          Privatizar
+                        </button>
+                      ) : (
+                        <span className="text-[9px] font-mono text-emerald-400 whitespace-nowrap">
+                          Concesión
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {w3.activeEnterpriseStrikes.length > 0 && (
+                <div className="text-[9.5px] text-amber-300 font-mono leading-snug pt-1 border-t border-[#161E2C]">
+                  Paros activos: {w3.activeEnterpriseStrikes.map((s) => `${s.unionName.split(' ')[0]} (${s.turnsRemaining}t)`).join(' · ')}
+                </div>
+              )}
+            </div>
+
+            {/* Percepciones Impositivas / Dólar Tarjeta y Cuenta Servicios (0% - 60%) */}
+            <div
+              data-testid="minister-tourism-perceptions-hacienda"
+              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-semibold text-violet-300 uppercase tracking-wider">
+                  Percepciones / Dólar Tarjeta
+                </span>
+                <span
+                  data-testid="val-minister-dollar-card-pct"
+                  className="font-mono font-semibold text-violet-200 tabular-nums"
+                >
+                  {mPolicy.dollarCardPerceptionPct ?? 30}% · ${Math.round(current.officialFx * (1 + (mPolicy.dollarCardPerceptionPct ?? 30) / 100))}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={60}
+                step={5}
+                disabled={disabled}
+                aria-label="Percepciones Impositivas Dólar Tarjeta (%)"
+                data-testid="slider-minister-dollar-card"
+                value={mPolicy.dollarCardPerceptionPct ?? 30}
+                onChange={(e) =>
+                  onMinisterPolicyChange({ dollarCardPerceptionPct: Number(e.target.value) })
+                }
+                className="w-full accent-violet-400"
+              />
+              <div className="flex items-center justify-between text-[9.5px] font-mono tabular-nums text-slate-400">
+                <span>
+                  Turismo/Serv:{' '}
+                  <strong className={w3.servicesAndTourismBalanceUsdM <= -450 ? 'text-red-400' : 'text-slate-200'}>
+                    {w3.servicesAndTourismBalanceUsdM >= 0 ? '+' : ''}
+                    {w3.servicesAndTourismBalanceUsdM}M/m
+                  </strong>
+                </span>
+                <span>
+                  ARCA +${formatNumber((mPolicy.dollarCardPerceptionPct ?? 30) * 0.0045, 2)}B · FMI {w3.imfPerceptionFrictionScore}%
+                </span>
               </div>
             </div>
           </section>
@@ -1502,6 +1734,69 @@ export function EconomyMinisterControlsPanel({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Ciclo Ganadero y Dinámica del Precio de la Carne en el IPC */}
+            <div
+              data-testid="minister-livestock-panel"
+              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-semibold text-amber-300 uppercase tracking-wider">
+                  Ciclo Ganadero y Carne (IPC)
+                </span>
+                <span
+                  data-testid="val-minister-stock-ganadero"
+                  className={`font-mono font-semibold ${
+                    w2.livestockPhase === 'rebote-escasez'
+                      ? 'text-red-400'
+                      : w2.livestockPhase === 'liquidacion'
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                  }`}
+                >
+                  Stock {formatNumber(w2.stockGanadero, 1)} ·{' '}
+                  {w2.livestockPhase === 'liquidacion'
+                    ? 'Liquidación'
+                    : w2.livestockPhase === 'rebote-escasez'
+                      ? 'Rebote IPC'
+                      : w2.livestockPhase === 'retencion'
+                        ? 'Retención'
+                        : 'Equilibrio'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'mercado-libre', label: 'Libre', hint: 'Sin interv.' },
+                    { id: 'cuotificar-cortes', label: 'Cuotificar', hint: '-IPC / -Expo' },
+                    { id: 'credito-retencion', label: 'Créd. Retenc.', hint: 'Estabiliza' },
+                  ] as Array<{ id: BeefPolicyMode; label: string; hint: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={disabled}
+                    data-testid={`btn-beef-${opt.id}`}
+                    onClick={() => onMinisterPolicyChange({ beefPolicyMode: opt.id })}
+                    className={`px-1.5 py-1.5 rounded border text-center cursor-pointer ${
+                      (mPolicy.beefPolicyMode ?? 'mercado-libre') === opt.id
+                        ? opt.id === 'cuotificar-cortes'
+                          ? 'bg-amber-950/55 border-amber-400 text-amber-200 font-semibold'
+                          : 'bg-emerald-950/55 border-emerald-400 text-emerald-200 font-semibold'
+                        : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    <div className="text-[9.5px]">{opt.label}</div>
+                    <div className="text-[8.5px] opacity-80 font-mono">{opt.hint}</div>
+                  </button>
+                ))}
+              </div>
+              {boardMode === 'full' && (
+                <div className="text-[9.5px] text-slate-400 leading-snug">
+                  {w2.livestockStatusNote}
+                </div>
+              )}
             </div>
 
             {/* Proyectos RIGI Sectoriales */}

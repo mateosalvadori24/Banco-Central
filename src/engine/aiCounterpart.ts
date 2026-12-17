@@ -231,6 +231,9 @@ export function createDefaultEconomyMinisterPolicy(): EconomyMinisterPolicy {
     pensionMobilityFormula: 'ipc-mensual',
     smvmUpdateMode: 'indexado-ipc',
     wageBargainingMode: 'pauta-acordada',
+    beefPolicyMode: 'mercado-libre',
+    provincialPensionTransfersMode: 'en-tiempo-y-forma',
+    dollarCardPerceptionPct: 30,
   };
 }
 
@@ -301,6 +304,15 @@ export function normalizeEconomyMinisterPolicy(
     pensionMobilityFormula: normalizePensionMobilityFormula(raw.pensionMobilityFormula),
     smvmUpdateMode: normalizeSmvmUpdateMode(raw.smvmUpdateMode),
     wageBargainingMode: normalizeWageBargainingMode(raw.wageBargainingMode),
+    beefPolicyMode:
+      raw.beefPolicyMode === 'cuotificar-cortes' || raw.beefPolicyMode === 'credito-retencion'
+        ? raw.beefPolicyMode
+        : 'mercado-libre',
+    provincialPensionTransfersMode:
+      raw.provincialPensionTransfersMode === 'pisar-giros'
+        ? 'pisar-giros'
+        : 'en-tiempo-y-forma',
+    dollarCardPerceptionPct: Math.round(clamp(raw.dollarCardPerceptionPct ?? def.dollarCardPerceptionPct ?? 30, 0, 60)),
   };
 }
 

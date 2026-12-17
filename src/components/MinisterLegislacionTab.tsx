@@ -8,13 +8,21 @@ import {
   normalizeMinisterAdvancedState,
   REGIONAL_BLOC_LIST,
 } from '../engine/etapa10MinisterEngine';
+import {
+  normalizeStructuralWave2State,
+  TRUST_FUND_LIST,
+} from '../engine/structuralWave2Engine';
+import { normalizeStructuralWave3State } from '../engine/structuralWave3Engine';
 import type {
   BoardComplexityMode,
   EconomyMinisterPolicy,
   LegislativeTrackMode,
   MacroSnapshot,
   MinisterLegislativeProposalId,
+  ProvincialBailoutChoice,
   RegionalBlocId,
+  StateEnterpriseId,
+  TrustFundId,
 } from '../simulation/types';
 
 export interface MinisterLegislacionTabProps {
@@ -29,6 +37,10 @@ export interface MinisterLegislacionTabProps {
   ) => void;
   onToggleBudgetReconduction?: () => void;
   onSignRegionalPact?: (blocId: RegionalBlocId) => void;
+  onDissolveTrustFund?: (fundId: TrustFundId) => void;
+  onSanitizeEnterprise?: (enterpriseId: StateEnterpriseId) => void;
+  onPrivatizeEnterprise?: (enterpriseId: StateEnterpriseId) => void;
+  onResolveProvincialBailout?: (choice: ProvincialBailoutChoice) => void;
 }
 
 export function MinisterLegislacionTab({
@@ -39,14 +51,25 @@ export function MinisterLegislacionTab({
   onSubmitLawWithTrack,
   onToggleBudgetReconduction,
   onSignRegionalPact,
+  onDissolveTrustFund,
+  onSanitizeEnterprise,
+  onPrivatizeEnterprise,
+  onResolveProvincialBailout,
 }: MinisterLegislacionTabProps) {
   const mp = normalizeEconomyMinisterPolicy(ministerPolicy);
   const mState = current.ministerModeState;
   const adv = normalizeMinisterAdvancedState(mState?.advanced);
+  const w2 = normalizeStructuralWave2State(current.structuralWave2, current);
+  const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
   const regionalBoard = computeRegionalFiscalBoard(current, mp);
   const congressSupportPct = current.congress?.governingSupportPct ?? 45;
   const passedLaws = mState?.passedLaws ?? [];
-  const latestNotice = mState?.lastLegislativeNotice ?? adv.lastAdvancedNotice;
+  const latestNotice =
+    w3.lastProvincialDebtNotice ??
+    w3.lastEnterpriseNotice ??
+    w2.lastTrustFundNotice ??
+    mState?.lastLegislativeNotice ??
+    adv.lastAdvancedNotice;
 
   return (
     <div className="space-y-4" data-testid="minister-legislacion-tab">
@@ -364,6 +387,319 @@ export function MinisterLegislacionTab({
             </button>
           </div>
         </div>
+      </section>
+
+      {/* 3. Auditoría de Fondos Fiduciarios y Cajas Previsionales Provinciales (13 Provincias) */}
+      <section
+        data-testid="minister-federal-fiduciary-section"
+        className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-amber-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
+              Auditoría de Fondos Fiduciarios y Cajas Previsionales Provinciales (13 Prov.)
+            </h3>
+          </div>
+          <span className="text-[11px] font-mono text-emerald-300">
+            Ahorro Fid.: +{w2.trustFundsFiscalSavingGdpPct.toFixed(2)}% PBI
+          </span>
+        </div>
+
+        {/* 3 Discretionary Trust Funds */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          {TRUST_FUND_LIST.map((fund) => {
+            const isDissolved = w2.dissolvedTrustFunds.includes(fund.id);
+            return (
+              <div
+                key={fund.id}
+                className={`rounded-md border p-2.5 flex flex-col justify-between gap-2 ${
+                  isDissolved
+                    ? 'border-emerald-500/40 bg-emerald-500/10'
+                    : 'border-slate-800 bg-slate-900/50'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-100">
+                    <span>{fund.shortLabel}</span>
+                    <span className="font-mono text-[10px] text-emerald-300">
+                      +{fund.savingGdpPct.toFixed(2)}% PBI
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1 leading-snug">{fund.description}</p>
+                </div>
+                <button
+                  type="button"
+                  data-testid={`btn-dissolve-trust-${fund.id}`}
+                  disabled={disabled || isDissolved || !onDissolveTrustFund}
+                  onClick={() => onDissolveTrustFund?.(fund.id)}
+                  className={`w-full py-1.5 px-2 rounded text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    isDissolved
+                      ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-300'
+                      : 'border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200'
+                  }`}
+                >
+                  {isDissolved
+                    ? 'Disuelto y Auditado'
+                    : `Disolver (-${fund.countryRiskImprovementBps}pb RP · -${fund.governorFrictionPct}% Cong.)`}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Giros Compensatorios ANSES a 13 Cajas No Transferidas */}
+        <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-slate-100">
+                Giros Compensatorios ANSES a Cajas No Transferidas (13 Provincias)
+              </div>
+              <div className="text-[10px] text-slate-400">
+                Elegí entre paz federal en el Senado o pisar giros para reforzar la caja nacional asumiendo litigiosidad en Corte Suprema.
+              </div>
+            </div>
+            <span
+              data-testid="val-corte-suprema-reclamos"
+              className={`text-[11px] font-mono font-semibold ${
+                w2.senateFederalBlockadeActive
+                  ? 'text-red-400'
+                  : w2.corteSupremaReclamosCount > 0
+                    ? 'text-amber-300'
+                    : 'text-emerald-300'
+              }`}
+            >
+              Corte Suprema: {w2.corteSupremaReclamosCount}/13 reclamos
+              {w2.senateFederalBlockadeActive ? ' · BLOQUEO SENADO' : ''}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-testid="btn-pension-transfers-timely"
+              disabled={disabled}
+              onClick={() => onUpdateMinisterPolicy({ provincialPensionTransfersMode: 'en-tiempo-y-forma' })}
+              className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                mp.provincialPensionTransfersMode !== 'pisar-giros'
+                  ? 'border-emerald-400 bg-emerald-500/15 text-emerald-100'
+                  : 'border-slate-800 bg-slate-900/50 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className="text-xs font-semibold">Girar en Tiempo y Forma</div>
+              <div className="text-[10px] opacity-80 mt-0.5">
+                Mantiene paz federal en el Senado y desactiva reclamos judiciales (presupuestado en caja base).
+              </div>
+            </button>
+            <button
+              type="button"
+              data-testid="btn-pension-transfers-hold"
+              disabled={disabled}
+              onClick={() => onUpdateMinisterPolicy({ provincialPensionTransfersMode: 'pisar-giros' })}
+              className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                mp.provincialPensionTransfersMode === 'pisar-giros'
+                  ? 'border-red-400 bg-red-500/15 text-red-100'
+                  : 'border-slate-800 bg-slate-900/50 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className="text-xs font-semibold">Pisar Giros Compensatorios</div>
+              <div className="text-[10px] opacity-80 mt-0.5">
+                Alivia caja nacional (+$0,24B/m), pero suma reclamos en Corte Suprema y dispara bloqueo en el Senado.
+              </div>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Empresas Públicas — Saneamiento Operativo y Privatización por Ley */}
+      <section
+        data-testid="minister-legislacion-soe-section"
+        className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Gavel className="w-4 h-4 text-sky-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
+              Empresas Públicas — Saneamiento y Privatización por Ley
+            </h3>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
+            <span className={w3.deficitEmpresasPublicas > 0 ? 'text-red-400 font-semibold' : 'text-emerald-300 font-semibold'}>
+              Déficit SOE: -${w3.deficitEmpresasPublicas.toFixed(2)} B/m
+            </span>
+            <span className="text-sky-300">
+              Ingresos Priv.: +USD {w3.totalPrivatizationProceedsUsdM}M
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {w3.enterprises.map((ent) => {
+            const reqCongress = ent.minCongressPct + (w2.senateFederalBlockadeActive ? 10 : 0);
+            const canPassLaw = congressSupportPct >= reqCongress;
+            return (
+              <div
+                key={ent.id}
+                data-testid={`soe-card-${ent.id}`}
+                className={`rounded-md border p-2.5 flex flex-col justify-between gap-2 ${
+                  ent.status === 'privatized'
+                    ? 'border-emerald-500/45 bg-emerald-950/20'
+                    : ent.status === 'balanced'
+                      ? 'border-sky-500/40 bg-sky-950/15'
+                      : 'border-slate-800 bg-slate-900/50'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-100">{ent.shortLabel}</span>
+                    <span
+                      className={`text-[10px] font-mono font-semibold tabular-nums ${
+                        ent.status === 'privatized' || ent.status === 'balanced'
+                          ? 'text-emerald-300'
+                          : 'text-red-400'
+                      }`}
+                    >
+                      {ent.status === 'privatized'
+                        ? 'Privatizada'
+                        : ent.status === 'balanced'
+                          ? 'Equilibrada'
+                          : `-$${ent.monthlyDeficitTrn.toFixed(2)} B/m`}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-1 leading-snug">
+                    Gremio: {ent.unionName} · Concesión: +USD {ent.privatizationProceedsUsdM}M · Ley req. {reqCongress}%
+                  </div>
+                </div>
+
+                {ent.status === 'privatized' ? (
+                  <div className="py-1 text-center rounded border border-emerald-500/40 bg-emerald-500/10 text-[10px] font-mono text-emerald-300">
+                    Concesión Privada Activa ($0 déficit)
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={disabled || ent.status !== 'deficit' || !onSanitizeEnterprise}
+                      data-testid={`btn-leg-sanitize-${ent.id}`}
+                      onClick={() => onSanitizeEnterprise?.(ent.id)}
+                      className="min-w-0 py-1.5 px-2 rounded border border-sky-500/45 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 text-[10px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                    >
+                      {ent.status === 'sanitizing'
+                        ? `Saneando ${ent.sanitizingTurnsDone}/3`
+                        : ent.status === 'balanced'
+                          ? 'Saneada'
+                          : 'Sanear'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled || !onPrivatizeEnterprise}
+                      data-testid={`btn-leg-privatize-${ent.id}`}
+                      onClick={() => onPrivatizeEnterprise?.(ent.id)}
+                      className={`min-w-0 py-1.5 px-2 rounded border text-[10px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                        canPassLaw
+                          ? 'border-amber-500/55 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200'
+                          : 'border-slate-700 bg-slate-800/70 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Privatizar (+${ent.privatizationProceedsUsdM}M)
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 7. Deuda Provincial Bajo Ley NY y Efecto Contagio Soberano */}
+      <section
+        data-testid="minister-provincial-debt-section"
+        className={`rounded-lg border p-3.5 space-y-3 ${
+          w3.pendingProvincialBailout
+            ? 'border-red-500/55 bg-red-950/20'
+            : 'border-slate-800 bg-[#0b101b]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-amber-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
+              Deuda Provincial Bajo Ley NY y Efecto Contagio Soberano
+            </h3>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
+            <span
+              data-testid="val-provincial-solvency"
+              className={
+                w3.provincialSolvencyIndex <= 45
+                  ? 'text-red-400 font-semibold'
+                  : w3.provincialSolvencyIndex <= 60
+                    ? 'text-amber-300 font-semibold'
+                    : 'text-emerald-300 font-semibold'
+              }
+            >
+              Solvencia Provincial: {w3.provincialSolvencyIndex}/100
+            </span>
+            <span className="text-slate-400">
+              Defaults: {w3.provincialDefaultsCount} · Rescates: {w3.provincialBailoutsCount}
+            </span>
+          </div>
+        </div>
+
+        {w3.pendingProvincialBailout ? (
+          <div
+            data-testid="provincial-bailout-dilemma-card"
+            className="rounded-md border border-red-500/50 bg-[#140C10] p-3 space-y-2.5"
+          >
+            <div className="text-xs font-semibold text-red-200">
+              Riesgo de Default Ley NY: {w3.pendingProvincialBailout.provinceName} (vencimiento USD {w3.pendingProvincialBailout.debtDueUsdM}M)
+            </div>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              {w3.pendingProvincialBailout.reason} Si no se rescata, el default provincial genera un contagio soberano estimado de{' '}
+              <strong className="text-red-300 font-mono">+{w3.pendingProvincialBailout.contagionRiskBps} pb</strong> en el Riesgo País Nacional.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={disabled || !onResolveProvincialBailout}
+                data-testid="btn-provincial-bailout"
+                onClick={() => onResolveProvincialBailout?.('bailout-advance')}
+                className="p-2.5 rounded-md border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-left cursor-pointer disabled:opacity-45"
+              >
+                <div className="text-xs font-semibold text-amber-100">
+                  Autorizar Endeudamiento / Adelanto Coparticipación
+                </div>
+                <div className="text-[10px] text-amber-200/85 mt-0.5 font-mono">
+                  +$0,35 B déficit fiscal · Evita contagio soberano (0 pb RP) · +3% Congreso
+                </div>
+              </button>
+              <button
+                type="button"
+                disabled={disabled || !onResolveProvincialBailout}
+                data-testid="btn-provincial-no-bailout"
+                onClick={() => onResolveProvincialBailout?.('no-bailout')}
+                className="p-2.5 rounded-md border border-red-400/60 bg-red-500/15 hover:bg-red-500/25 text-left cursor-pointer disabled:opacity-45"
+              >
+                <div className="text-xs font-semibold text-red-100">
+                  No Rescatar (Sostener Disciplina Fiscal)
+                </div>
+                <div className="text-[10px] text-red-200/85 mt-0.5 font-mono">
+                  $0 costo fiscal · Default Ley NY · Contagio +{w3.pendingProvincialBailout.contagionRiskBps} pb Riesgo País
+                </div>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-900/45 px-3 py-2 text-[11px] text-slate-300">
+            <span>
+              Jurisdicción monitoreada: <strong className="text-slate-100">{w3.atRiskProvinceName}</strong>.
+              Solvencia provincial sostenida por recaudación coparticipable y transferencias vigentes.
+            </span>
+            <span className="font-mono text-[10px] text-slate-400">
+              Umbral de alerta default Ley NY: &le; 42/100
+            </span>
+          </div>
+        )}
       </section>
     </div>
   );

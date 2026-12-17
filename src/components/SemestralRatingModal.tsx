@@ -9,7 +9,12 @@ import {
   X,
 } from 'lucide-react';
 import { CREDIT_RATING_META, CREDIT_RATING_SCALE } from '../engine/macroEngine';
-import type { CreditRatingState, SemestralRatingReport } from '../simulation/types';
+import { mapGradeToThreeAgencies } from '../engine/finalExpansionEngine';
+import type {
+  CreditRatingState,
+  GeopoliticsGlobalState,
+  SemestralRatingReport,
+} from '../simulation/types';
 import { formatNumber, formatSignedDelta, formatSignedIntDelta } from '../utils/formatters';
 import { MacroTooltip } from './MacroTooltip';
 
@@ -17,6 +22,7 @@ interface SemestralRatingModalProps {
   report: SemestralRatingReport | null;
   currentRating: CreditRatingState;
   currentMonth: number;
+  geopolitics?: GeopoliticsGlobalState;
   isNewReview?: boolean;
   onClose: () => void;
 }
@@ -25,6 +31,7 @@ export function SemestralRatingModal({
   report,
   currentRating,
   currentMonth,
+  geopolitics,
   isNewReview = false,
   onClose,
 }: SemestralRatingModalProps) {
@@ -250,6 +257,54 @@ export function SemestralRatingModal({
             })}
           </div>
         </div>
+
+        {/* 3-Agency Breakdown (Moody's, S&P, Fitch) + MSCI Status */}
+        {(() => {
+          const agencies =
+            geopolitics?.agencies ??
+            mapGradeToThreeAgencies(activeGrade, Boolean(geopolitics?.selectiveDefaultActive));
+          const msciStatus = geopolitics?.msciStatus ?? 'frontera';
+          const msciText =
+            msciStatus === 'emergente'
+              ? 'Mercado Emergente'
+              : msciStatus === 'frontera'
+                ? 'Mercado de Frontera'
+                : 'Standalone';
+          return (
+            <div
+              data-testid="rating-modal-three-agencies"
+              className="mt-3 p-2.5 rounded-md bg-[#111621] border border-[#222B3B] flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-slate-400">
+                  Moody&apos;s: <strong className="text-slate-100">{agencies.moodys}</strong>
+                </span>
+                <span className="text-slate-400">
+                  S&amp;P: <strong className="text-slate-100">{agencies.sp}</strong>
+                </span>
+                <span className="text-slate-400">
+                  Fitch: <strong className="text-slate-100">{agencies.fitch}</strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={
+                    msciStatus === 'emergente'
+                      ? 'text-emerald-300 font-semibold'
+                      : msciStatus === 'frontera'
+                        ? 'text-amber-300 font-semibold'
+                        : 'text-slate-300'
+                  }
+                >
+                  MSCI: {msciText}
+                </span>
+                {geopolitics?.selectiveDefaultActive && (
+                  <span className="text-red-400 font-semibold">· SD (Líneas cerradas)</span>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Evaluation Criteria Breakdown (when a semestral report exists) */}
         {report ? (

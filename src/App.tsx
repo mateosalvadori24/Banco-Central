@@ -88,7 +88,12 @@ import {
   resolveCityLeakChoice,
   resolveEffectivePassiveRateTna,
   resolveLegislativeAgendaEvent,
+  dissolveFiduciaryTrustFund,
+  privatizeStateEnterprise,
+  resolveProvincialDebtDilemma,
+  resolvePutsExecutionChoice,
   sanitizeSnapshot,
+  sanitizeStateEnterprise,
   simulateBaselineAutopilot,
   toggleBilateralSmlBrazil,
   toggleChinaSwapFreeUse,
@@ -120,6 +125,11 @@ import {
   evaluateStandingOrderPause,
   normalizeStandingOrderConfig,
 } from './engine/etapa8Engine';
+import {
+  resolveCabinetSummitChoice,
+  resolvePresidentialPressureChoice,
+  resolveSectoralConflictChoice,
+} from './engine/finalExpansionEngine';
 import {
   AI_BCRA_PROFILES,
   createDefaultEconomyMinisterPolicy,
@@ -227,12 +237,14 @@ import type {
   ProfitDistributionChoice,
   ProfitDistributionEvent,
   ProvincialQuasiCurrencyChoice,
+  PutsExecutionChoice,
   RealMinisterId,
   RoadshowSpeechTone,
   RofexContract,
   SandboxShockId,
   ScenarioConfig,
   ScenarioId,
+  SectoralConflictChoice,
   SectorMessages,
   SemestralRatingReport,
   SovereignBuybackSource,
@@ -1896,11 +1908,11 @@ export default function App() {
     });
   };
 
-  const handleExecuteBopreal = (notionalUsdM: number) => {
+  const handleExecuteBopreal = (notionalUsdM: number, tenorMonths: 24 | 36 = 24) => {
     setSession((prev) => {
       if (!prev) return prev;
       const latest = prev.history[prev.history.length - 1];
-      const { updatedSnapshot, executed, notice } = executeBoprealAuction(latest, notionalUsdM);
+      const { updatedSnapshot, executed, notice } = executeBoprealAuction(latest, notionalUsdM, tenorMonths);
       return {
         ...prev,
         history: executed ? [...prev.history.slice(0, -1), updatedSnapshot] : prev.history,
@@ -2240,6 +2252,111 @@ export default function App() {
         history: [...prev.history.slice(0, -1), updatedSnapshot],
         advisorTip: notice,
         milestones: milestone ? [...prev.milestones, milestone] : prev.milestones,
+      };
+    });
+  };
+
+  // --- Final Expansion Handlers: Sectoral Conflicts, Mesa Chica & Casa Rosada Pressure ---
+  const handleResolveSectoralConflict = (choice: SectoralConflictChoice) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = resolveSectoralConflictChoice(latest, choice);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleResolvePutsExecution = (choice: PutsExecutionChoice) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = resolvePutsExecutionChoice(latest, choice);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleDissolveTrustFund = (fundId: import('./simulation/types').TrustFundId) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = dissolveFiduciaryTrustFund(latest, fundId);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleSanitizeEnterprise = (enterpriseId: import('./simulation/types').StateEnterpriseId) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = sanitizeStateEnterprise(latest, enterpriseId);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handlePrivatizeEnterprise = (enterpriseId: import('./simulation/types').StateEnterpriseId) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = privatizeStateEnterprise(latest, enterpriseId);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleResolveProvincialBailout = (choice: import('./simulation/types').ProvincialBailoutChoice) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = resolveProvincialDebtDilemma(latest, choice);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleResolveCabinetSummit = (choice: 'concede' | 'refuse') => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = resolveCabinetSummitChoice(latest, choice);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleResolvePresidentialPressure = (choice: 'accept' | 'refuse') => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = resolvePresidentialPressureChoice(latest, choice);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
       };
     });
   };
@@ -3151,6 +3268,9 @@ export default function App() {
             onOpenLegislacionTab={() =>
               setRequestedChartTab({ tab: 'normativa', nonce: Date.now() })
             }
+            onDissolveTrustFund={handleDissolveTrustFund}
+            onSanitizeEnterprise={handleSanitizeEnterprise}
+            onPrivatizeEnterprise={handlePrivatizeEnterprise}
             onInjectSandboxShock={handleInjectSandboxShock}
             lastSandboxNotice={session.lastSandboxNotice}
           />
@@ -3261,6 +3381,12 @@ export default function App() {
           onNegotiateWithBcra={handleHaciendaBcraNegotiation}
           onProposeJointBcraPact={handleProposeJointBcraPact}
           onSelectStatementTemplate={(text) => handlePolicyChange({ statement: text })}
+          onResolveSectoralConflict={handleResolveSectoralConflict}
+          onResolvePutsExecution={handleResolvePutsExecution}
+          onDissolveTrustFund={handleDissolveTrustFund}
+          onSanitizeEnterprise={handleSanitizeEnterprise}
+          onPrivatizeEnterprise={handlePrivatizeEnterprise}
+          onResolveProvincialBailout={handleResolveProvincialBailout}
           isGhostBarOpen={isGhostBarOpen}
           speechTone={session.policy.ministerSpeechTone ?? 'tecnico-tranquilizador'}
           onSpeechToneChange={(tone) => handlePolicyChange({ ministerSpeechTone: tone })}
@@ -3322,6 +3448,9 @@ export default function App() {
           onCustomDeclarationChange={(val) =>
             handlePolicyChange({ ministerCustomDeclaration: val })
           }
+          currentSnapshot={current}
+          onResolveCabinetSummit={handleResolveCabinetSummit}
+          onResolvePresidentialPressure={handleResolvePresidentialPressure}
         />
       </main>
 
@@ -3550,6 +3679,7 @@ export default function App() {
           report={activeRatingModalReport}
           currentRating={activeCreditRating}
           currentMonth={current.month}
+          geopolitics={current.geopolitics}
           isNewReview={Boolean(session.pendingRatingReport)}
           onClose={() => {
             if (session.pendingRatingReport) {

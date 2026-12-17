@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   FileText,
   GitCompareArrows,
   Loader2,
@@ -26,6 +27,7 @@ import {
   YAxis,
 } from 'recharts';
 import { computeBcraRealSolvency, evaluateMandateAchievements } from '../engine/macroEngine';
+import { evaluateManagementWhitePaper } from '../engine/finalExpansionEngine';
 import type {
   AutopilotComparisonResult,
   FinalReportData,
@@ -146,14 +148,18 @@ export function MandateOutcomeModal({
   );
   const finalRealSolvency = finalState.realSolvency ?? computeBcraRealSolvency(finalState);
 
-  const competitiveSummaryText = [
-    `BCRA Simulator · ${outcomeHeadline}`,
-    `Coyuntura: ${scenarioName} (${turnsPlayed} meses sobrevividos)`,
-    `Seed: ${competitiveSeed || 'Estándar'} | Puntaje: ${totalScore.toLocaleString('es-AR')} / 1.000`,
-    `Estilo: ${displayedArchetype}`,
-    ...(unlockedTraitsSummary ? [`Rasgos: ${unlockedTraitsSummary}`] : []),
-    `IPC mínimo: ${formatNumber(minInflationPct, 1)}% (cierre ${formatNumber(finalState.monthlyInflation, 1)}%) | Reservas acumuladas: ${formatSignedIntDelta(reservesAccumulatedUsdM, 'USD ', 'M')} (netas ${formatUsdM(finalState.netReservesUsdM)}) | Solvencia Real: ${formatNumber(finalRealSolvency.solvencyRatioPct, 1)}% (${finalRealSolvency.gradeLabel})`,
-  ].join('\n');
+  const whitePaper = evaluateManagementWhitePaper({
+    initialState,
+    finalState,
+    history: mandateHistory,
+    turnLogs,
+    assessment,
+    totalScore,
+    scenarioName,
+    competitiveSeed,
+  });
+
+  const competitiveSummaryText = whitePaper.exportableText;
 
   const handleCopyCompetitiveSummary = async () => {
     try {
@@ -163,6 +169,22 @@ export function MandateOutcomeModal({
       setCopiedSummary(true);
     } catch {
       setCopiedSummary(true);
+    }
+  };
+
+  const handleDownloadWhitePaper = () => {
+    try {
+      const blob = new Blob([whitePaper.exportableText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `libro-blanco-${whitePaper.seedCode.toLowerCase()}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // Fallback ignored in headless environments without Blob download
     }
   };
 
@@ -247,11 +269,14 @@ export function MandateOutcomeModal({
         {/* El Cronista Financiero Broadsheet Front Page */}
         <NewspaperFrontPage frontPage={frontPage} totalScore={totalScore} />
 
-        {/* Gemini Central Banker Archetype + Chronicle Lead */}
-        <section className="mt-5 p-4 bg-[#111621] border border-[#253045] rounded-md">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-mono text-slate-400">
-              {isEconomyMinister ? 'Perfil de Ministro de Economía' : 'Arquetipo de Banquero Central'}
+        {/* Libro Blanco · Arquetipo Doctrinal + Chronicle Lead */}
+        <section
+          data-testid="white-paper-archetype-section"
+          className="mt-5 p-4 bg-[#111621] border border-[#253045] rounded-md"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-mono text-amber-400 uppercase tracking-wider">
+              Libro Blanco de Gestión · Arquetipo Doctrinal ({isEconomyMinister ? 'Hacienda' : 'BCRA'})
             </div>
             {isLoadingReport && (
               <div className="inline-flex items-center gap-1.5 text-[11px] font-mono text-amber-400">
@@ -261,12 +286,38 @@ export function MandateOutcomeModal({
             )}
           </div>
 
-          <div className="font-display text-xl font-semibold text-amber-400 mt-1">
-            {displayedArchetype}
+          <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <div
+                data-testid="white-paper-archetype-title"
+                className="font-display text-xl font-semibold text-amber-400"
+              >
+                {whitePaper.archetypeTitle}
+              </div>
+              <div className="text-xs text-slate-300 mt-0.5">{whitePaper.archetypeSubtitle}</div>
+            </div>
+            <div className="text-right font-mono tabular-nums text-xs">
+              <div className="text-slate-400">
+                Seed:{' '}
+                <strong className="text-amber-300" data-testid="white-paper-seed">
+                  {whitePaper.seedCode}
+                </strong>
+              </div>
+              <div className="text-slate-400">
+                Crónica:{' '}
+                <span className="text-slate-200">{displayedArchetype}</span>
+              </div>
+            </div>
           </div>
-          <p className="mt-2 text-sm text-slate-200 leading-relaxed">
-            {displayedLead}
+
+          <p className="mt-2.5 text-sm text-slate-200 leading-relaxed">
+            {whitePaper.archetypeRationale}
           </p>
+          {displayedLead && (
+            <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
+              {displayedLead}
+            </p>
+          )}
 
           {unlockedTraits.length > 0 && (
             <div
@@ -575,95 +626,47 @@ export function MandateOutcomeModal({
           </div>
         </section>
 
-        {/* Comparative Table: Cómo recibiste el BCRA vs. Cómo lo dejaste */}
-        <section className="mt-5 border border-[#222B3B] rounded-md overflow-hidden bg-[#111621]">
-          <div className="px-4 py-2.5 border-b border-[#1E2636]">
+        {/* Libro Blanco: Comparative Table Día 1 vs. Cierre de Gestión */}
+        <section
+          data-testid="white-paper-comparison-table"
+          className="mt-5 border border-[#222B3B] rounded-md overflow-hidden bg-[#111621]"
+        >
+          <div className="px-4 py-2.5 border-b border-[#1E2636] flex items-center justify-between gap-2">
             <h3 className="font-display text-sm font-semibold text-slate-100">
-              {isEconomyMinister
-                ? 'Cómo recibiste la Economía vs. Cómo la dejaste'
-                : 'Cómo recibiste el BCRA vs. Cómo lo dejaste'}
+              Libro Blanco · Balance Comparativo Día 1 vs. Cierre de Gestión
             </h3>
+            <span className="font-mono text-[11px] text-slate-400">
+              {isEconomyMinister ? 'Palacio de Hacienda' : 'Banco Central (BCRA)'}
+            </span>
           </div>
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-[#0B0E14] text-slate-400 border-b border-[#1E2636]">
-                <th className="py-2 px-4 text-left font-medium">Indicador</th>
-                <th className="py-2 px-3 text-right font-medium">Herencia inicial</th>
-                <th className="py-2 px-3 text-right font-medium">Cierre de gestión</th>
-                <th className="py-2 px-4 text-right font-medium">Variación neta</th>
+                <th className="py-2 px-4 text-left font-medium">Indicador Macro / Financiero</th>
+                <th className="py-2 px-3 text-right font-medium">Día 1</th>
+                <th className="py-2 px-3 text-right font-medium">Cierre</th>
+                <th className="py-2 px-4 text-right font-medium">Variación / Estado</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1A2230] font-mono tabular-nums">
-              <tr>
-                <td className="py-2 px-4 font-sans text-slate-200">Inflación mensual</td>
-                <td className="py-2 px-3 text-right text-slate-400">{formatNumber(initialState.monthlyInflation, 1)}%</td>
-                <td className="py-2 px-3 text-right text-slate-100">{formatNumber(finalState.monthlyInflation, 1)}%</td>
-                <td
-                  className={`py-2 px-4 text-right ${
-                    finalState.monthlyInflation <= initialState.monthlyInflation ? 'text-emerald-400' : 'text-red-400'
-                  }`}
-                >
-                  {formatSignedDelta(finalState.monthlyInflation - initialState.monthlyInflation, 1, ' pp')}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-2 px-4 font-sans text-slate-200">Reservas internacionales netas</td>
-                <td className="py-2 px-3 text-right text-slate-400">{formatUsdM(initialState.netReservesUsdM)}</td>
-                <td className="py-2 px-3 text-right text-slate-100">{formatUsdM(finalState.netReservesUsdM)}</td>
-                <td
-                  className={`py-2 px-4 text-right ${
-                    finalState.netReservesUsdM >= initialState.netReservesUsdM ? 'text-emerald-400' : 'text-red-400'
-                  }`}
-                >
-                  {formatSignedIntDelta(finalState.netReservesUsdM - initialState.netReservesUsdM, 'USD ', 'M')}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-2 px-4 font-sans text-slate-200">Brecha cambiaria</td>
-                <td className="py-2 px-3 text-right text-slate-400">{formatNumber(initialState.fxGap, 1)}%</td>
-                <td className="py-2 px-3 text-right text-slate-100">{formatNumber(finalState.fxGap, 1)}%</td>
-                <td
-                  className={`py-2 px-4 text-right ${
-                    finalState.fxGap <= initialState.fxGap ? 'text-emerald-400' : 'text-red-400'
-                  }`}
-                >
-                  {formatSignedDelta(finalState.fxGap - initialState.fxGap, 1, ' pp')}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-2 px-4 font-sans text-slate-200">Actividad económica (Base 100)</td>
-                <td className="py-2 px-3 text-right text-slate-400">{formatNumber(initialState.activityIndex, 1)}</td>
-                <td className="py-2 px-3 text-right text-slate-100">{formatNumber(finalState.activityIndex, 1)}</td>
-                <td
-                  className={`py-2 px-4 text-right ${
-                    finalState.activityIndex >= initialState.activityIndex ? 'text-emerald-400' : 'text-red-400'
-                  }`}
-                >
-                  {formatSignedDelta(finalState.activityIndex - initialState.activityIndex, 1, ' pts')}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-2 px-4 font-sans text-slate-200">Pasivos remunerados (Letras)</td>
-                <td className="py-2 px-3 text-right text-slate-400">${formatNumber(initialState.remuneratedLiabilitiesTrn, 2)} B</td>
-                <td className="py-2 px-3 text-right text-slate-100">${formatNumber(finalState.remuneratedLiabilitiesTrn, 2)} B</td>
-                <td
-                  className={`py-2 px-4 text-right ${
-                    finalState.remuneratedLiabilitiesTrn <= initialState.remuneratedLiabilitiesTrn
-                      ? 'text-emerald-400'
-                      : 'text-amber-400'
-                  }`}
-                >
-                  {formatSignedDelta(finalState.remuneratedLiabilitiesTrn - initialState.remuneratedLiabilitiesTrn, 2, ' B')}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-2 px-4 font-sans text-slate-200">ITCRM (Competitividad cambiaria)</td>
-                <td className="py-2 px-3 text-right text-slate-400">{formatNumber(initialState.itcrm, 1)}</td>
-                <td className="py-2 px-3 text-right text-slate-100">{formatNumber(finalState.itcrm, 1)}</td>
-                <td className="py-2 px-4 text-right text-slate-300">
-                  {formatSignedDelta(finalState.itcrm - initialState.itcrm, 1)}
-                </td>
-              </tr>
+              {whitePaper.comparisonRows.map((row) => (
+                <tr key={row.label}>
+                  <td className="py-2 px-4 font-sans text-slate-200">{row.label}</td>
+                  <td className="py-2 px-3 text-right text-slate-400">{row.day1Value}</td>
+                  <td className="py-2 px-3 text-right text-slate-100 font-medium">{row.finalValue}</td>
+                  <td
+                    className={`py-2 px-4 text-right ${
+                      row.tone === 'positive'
+                        ? 'text-emerald-400'
+                        : row.tone === 'negative'
+                          ? 'text-red-400'
+                          : 'text-slate-300'
+                    }`}
+                  >
+                    {row.deltaLabel}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </section>
@@ -772,36 +775,45 @@ export function MandateOutcomeModal({
         </section>
 
         {/* Actions */}
-        <div className="mt-6 pt-4 border-t border-[#1E2636] flex flex-col sm:flex-row items-center justify-end gap-3">
+        <div className="mt-6 pt-4 border-t border-[#1E2636] flex flex-wrap items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={handleCopyCompetitiveSummary}
             data-testid="copy-competitive-summary-btn"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md border border-emerald-500/45 bg-emerald-950/35 hover:bg-emerald-900/50 text-emerald-200 text-sm font-medium transition-colors cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-emerald-500/45 bg-emerald-950/35 hover:bg-emerald-900/50 text-emerald-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
             {copiedSummary ? (
-              <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
             ) : (
-              <Copy className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              <Copy className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
             )}
-            <span>{copiedSummary ? 'Resumen copiado' : 'Copiar resumen competitivo'}</span>
+            <span>{copiedSummary ? 'Libro Blanco copiado' : 'Copiar Libro Blanco'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadWhitePaper}
+            data-testid="download-white-paper-btn"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-sky-500/45 bg-sky-950/35 hover:bg-sky-900/50 text-sky-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+            <span>Exportar .txt</span>
           </button>
           {onOpenBulletin && (
             <button
               type="button"
               onClick={onOpenBulletin}
               data-testid="outcome-open-bulletin-btn"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md border border-amber-500/45 bg-amber-950/40 hover:bg-amber-900/55 text-amber-200 text-sm font-medium transition-colors cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-amber-500/45 bg-amber-950/40 hover:bg-amber-900/55 text-amber-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
             >
-              <FileText className="w-4 h-4 text-amber-400" aria-hidden="true" />
-              <span>Exportar Boletín Técnico</span>
+              <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+              <span>Boletín Técnico</span>
             </button>
           )}
           {isSandboxPreview && onClosePreview && (
             <button
               type="button"
               onClick={onClosePreview}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-semibold transition-colors cursor-pointer"
+              className="w-full sm:w-auto px-3.5 py-2 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               Volver al Laboratorio
             </button>
@@ -809,27 +821,27 @@ export function MandateOutcomeModal({
           <button
             type="button"
             onClick={onChangeScenario}
-            className="w-full sm:w-auto px-4 py-2.5 rounded-md border border-[#2B374C] bg-[#171E2C] hover:bg-[#1E283A] text-slate-200 text-sm font-medium transition-colors cursor-pointer"
+            className="w-full sm:w-auto px-3.5 py-2 rounded-md border border-[#2B374C] bg-[#171E2C] hover:bg-[#1E283A] text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            Elegir otro escenario
+            Otro escenario
           </button>
           {assessment.reelectionEligible && !isSandboxPreview && onAcceptReelection && (
             <button
               type="button"
               onClick={onAcceptReelection}
               data-testid="btn-accept-reelection"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition-colors cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Sparkles className="w-4 h-4" aria-hidden="true" />
-              <span>Asumir Segundo Mandato (Meses 49–96)</span>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Segundo Mandato (49–96)</span>
             </button>
           )}
           <button
             type="button"
             onClick={onRestartScenario}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold transition-colors cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
           >
-            <RotateCcw className="w-4 h-4" aria-hidden="true" />
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Reintentar {scenarioName}</span>
           </button>
         </div>

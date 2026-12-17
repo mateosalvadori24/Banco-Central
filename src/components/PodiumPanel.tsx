@@ -39,6 +39,7 @@ import type {
   InstitutionalCapitalState,
   LegislativeAgendaEvent,
   LegislativeDefenseChoice,
+  MacroSnapshot,
   MarketMemoryState,
   MinisterCrossImpactPreview,
   MinisterSpeechTone,
@@ -56,6 +57,7 @@ import type {
   UnionTariffState,
 } from '../simulation/types';
 import { formatNumber, formatUsdM } from '../utils/formatters';
+import { CabinetSummitCard } from './CabinetSummitCard';
 import { MacroTooltip } from './MacroTooltip';
 import { OffTheRecordIntelPanel } from './OffTheRecordIntelPanel';
 
@@ -115,6 +117,9 @@ interface PodiumPanelProps {
   onSpeechToneChange?: (tone: MinisterSpeechTone) => void;
   customDeclaration?: string;
   onCustomDeclarationChange?: (value: string) => void;
+  currentSnapshot?: MacroSnapshot;
+  onResolveCabinetSummit?: (choice: 'concede' | 'refuse') => void;
+  onResolvePresidentialPressure?: (choice: 'accept' | 'refuse') => void;
 }
 
 const STATEMENT_TEMPLATES = [
@@ -247,6 +252,9 @@ export function PodiumPanel({
   onSpeechToneChange,
   customDeclaration = '',
   onCustomDeclarationChange,
+  currentSnapshot,
+  onResolveCabinetSummit,
+  onResolvePresidentialPressure,
 }: PodiumPanelProps) {
   const [optionalExpanded, setOptionalExpanded] = useState(false);
   const [crossDetailExpanded, setCrossDetailExpanded] = useState(false);
@@ -1082,6 +1090,16 @@ export function PodiumPanel({
               </div>
             </div>
           </section>
+        )}
+
+        {/* Dinámica de Gabinete: Imagen Presidencial, Luna de Miel, Presión de Casa Rosada y Mesa Chica */}
+        {currentSnapshot && (
+          <CabinetSummitCard
+            current={currentSnapshot}
+            onResolveCabinetSummit={onResolveCabinetSummit}
+            onResolvePresidentialPressure={onResolvePresidentialPressure}
+            disabled={disabled}
+          />
         )}
 
         {/* 1a-bis. Frente Sindical (Paritarias CGT/CTA) y Tarifas Públicas */}

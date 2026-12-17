@@ -1,3 +1,4 @@
+import { advanceMandateDateLabel } from '../simulation/scenarios';
 import type {
   BoardMinutesEntry,
   BoardMinutesT3Outcome,
@@ -440,7 +441,10 @@ export function buildSixMonthEconomicCalendar(
 
     months.push({
       month: m,
-      dateLabel: offset === 0 && current.dateLabel ? current.dateLabel : formatCalendarDateLabel(m),
+      dateLabel:
+        offset === 0 && current.dateLabel
+          ? current.dateLabel
+          : advanceMandateDateLabel(current.dateLabel, offset, m),
       isCurrent: offset === 0,
       events,
     });

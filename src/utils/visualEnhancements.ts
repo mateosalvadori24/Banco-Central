@@ -3,7 +3,7 @@ import {
   createInitialCreditRating,
   createInitialMaturityWall,
 } from '../engine/macroEngine';
-import { formatMandateDate } from '../simulation/scenarios';
+import { advanceMandateDateLabel, formatMandateDate } from '../simulation/scenarios';
 import type {
   CreditRatingGrade,
   CreditRatingOutlook,
@@ -132,7 +132,7 @@ export function buildInflationFanChart(
     const dateLabel =
       horizon === 1
         ? `${projectedNext.dateLabel} (Proy.)`
-        : `${formatMandateDate(targetMonth)} (+${horizon}M)`;
+        : `${advanceMandateDateLabel(projectedNext.dateLabel, horizon - 1, targetMonth)} (+${horizon}M)`;
 
     const remWeight = (horizon - 1) * 0.24;
     const rawCentral =

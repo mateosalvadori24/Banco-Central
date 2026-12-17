@@ -14,15 +14,18 @@ import {
   normalizeSmlBrazilState,
 } from '../engine/macroEngine';
 import type {
+  BoardComplexityMode,
   GoldOperationAction,
   LiquidityAgreement,
   MacroSnapshot,
 } from '../simulation/types';
 import { formatNumber, formatUsdM } from '../utils/formatters';
+import { GeopoliticsGlobalCard } from './GeopoliticsGlobalCard';
 import { MacroTooltip } from './MacroTooltip';
 
 export interface BCRAExternasTabProps {
   current: MacroSnapshot;
+  boardMode?: BoardComplexityMode;
   activeAgreement: LiquidityAgreement | null;
   lastDiplomacyNotice: string | null;
   onToggleChinaSwapFreeUse: (action: 'activate' | 'renew' | 'expand' | 'repay') => void;
@@ -35,6 +38,7 @@ export interface BCRAExternasTabProps {
 
 export function BCRAExternasTab({
   current,
+  boardMode = 'full',
   activeAgreement,
   lastDiplomacyNotice,
   onToggleChinaSwapFreeUse,
@@ -89,6 +93,9 @@ export function BCRAExternasTab({
           {displayNotice}
         </div>
       )}
+
+      {/* Geopolítica Financiera, 3 Calificadoras, MSCI y Carry Trade */}
+      <GeopoliticsGlobalCard current={current} boardMode={boardMode} />
 
       {/* Row 1: Central Bank Bilateral Lines (China PBOC Swap, Brazil SML, International Repos) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

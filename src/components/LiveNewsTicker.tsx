@@ -23,7 +23,15 @@ export function LiveNewsTicker({
   const atmosphere = evaluateVisualAtmosphere(current, previous);
   const isRedAlert = atmosphere.mode === 'red-alert';
   const isStability = atmosphere.mode === 'stability';
-  const baseHeadlines = buildLiveTickerHeadlines(current, policy, projected, activeAgreement);
+  const structuralAlerts = [
+    ...(current.structuralMechanics?.activeAlertsSummary ?? []).slice(0, 2),
+    ...(current.structuralWave2?.activeAlertsSummary ?? []).slice(0, 2),
+    ...(current.structuralWave3?.activeAlertsSummary ?? []).slice(0, 2),
+  ].map((msg) => `ESTRUCTURAL · ${msg}`);
+  const baseHeadlines = [
+    ...buildLiveTickerHeadlines(current, policy, projected, activeAgreement),
+    ...structuralAlerts,
+  ];
   const headlines = isRedAlert
     ? baseHeadlines.map((item) => `[URGENTE] ${item}`)
     : baseHeadlines;

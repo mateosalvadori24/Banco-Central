@@ -28,6 +28,8 @@ import {
   normalizeTerm90DayBonusPct,
   normalizeTermBonusTenorDays,
   normalizeUtilityTariffPace,
+  normalizeStructuralWave2State,
+  normalizeStructuralWave3State,
   PGNM_LIMIT_OPTIONS,
   PRODUCTIVE_CREDIT_QUOTA_OPTIONS,
   resolveDifferentiatedEncajeMetrics,
@@ -100,7 +102,7 @@ interface PolicyControlsPanelProps {
   lastLelinkNotice?: string | null;
   onExecuteOma?: (direction: 'buy-bonds' | 'sell-bonds', amountTrn: number) => void;
   lastOmaNotice?: string | null;
-  onExecuteBopreal?: (notionalUsdM: number) => void;
+  onExecuteBopreal?: (notionalUsdM: number, tenorMonths?: 24 | 36) => void;
   lastBoprealNotice?: string | null;
   delegation?: GranularDelegationConfig;
   onToggleDelegation?: (key: keyof GranularDelegationConfig) => void;
@@ -187,7 +189,9 @@ export function PolicyControlsPanel({
 }: PolicyControlsPanelProps) {
   const [lelinkAmountTrn, setLelinkAmountTrn] = useState<number>(1.0);
   const [omaAmountTrn, setOmaAmountTrn] = useState<number>(0.6);
+  const [boprealTenor, setBoprealTenor] = useState<24 | 36>(24);
   const [activeHorizon, setActiveHorizon] = useState<OperationalHorizon>('all');
+  const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
   const showMonthly = activeHorizon === 'all' || activeHorizon === 'monthly';
   const showQuarterly = activeHorizon === 'all' || activeHorizon === 'quarterly';
   const showStructural = activeHorizon === 'all' || activeHorizon === 'structural';
@@ -1551,7 +1555,6 @@ export function PolicyControlsPanel({
           </div>
 
           {/* Stock Acumulado + BOPREAL */}
-          {boardMode === 'full' && (
           <div
             data-testid="cepo-stock-panel"
             className="mt-2.5 p-2.5 rounded-md border border-[#222B3B] bg-[#0E131D] space-y-2"
@@ -1559,33 +1562,35 @@ export function PolicyControlsPanel({
             <div className="flex items-center justify-between gap-2">
               <MacroTooltip tooltipKey="cepoStockDebt" preferredPlacement="right">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-slate-300 font-semibold">
-                  Stock Acumulado (Deuda / Div.)
+                  Deuda Comercial Imp. y BOPREAL
                 </span>
               </MacroTooltip>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={stockCepoRestricted}
-                aria-label="Restricción Stock Deuda Comercial y Dividendos"
-                data-testid="cepo-switch-stock"
-                disabled={disabled}
-                onClick={() => onChange({ cepoStockDebtRestriction: !stockCepoRestricted })}
-                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors cursor-pointer disabled:opacity-50 ${
-                  stockCepoRestricted
-                    ? 'bg-amber-500/90 border-amber-400'
-                    : 'bg-[#171E2C] border-[#2C384E]'
-                }`}
-              >
-                <span
-                  className={`inline-block h-3.5 w-3.5 rounded-xs transition-transform ${
-                    stockCepoRestricted ? 'translate-x-4.5 bg-slate-950' : 'translate-x-0.5 bg-slate-300'
+              {boardMode === 'full' && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={stockCepoRestricted}
+                  aria-label="Restricción Stock Deuda Comercial y Dividendos"
+                  data-testid="cepo-switch-stock"
+                  disabled={disabled}
+                  onClick={() => onChange({ cepoStockDebtRestriction: !stockCepoRestricted })}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors cursor-pointer disabled:opacity-50 ${
+                    stockCepoRestricted
+                      ? 'bg-amber-500/90 border-amber-400'
+                      : 'bg-[#171E2C] border-[#2C384E]'
                   }`}
-                />
-              </button>
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-xs transition-transform ${
+                      stockCepoRestricted ? 'translate-x-4.5 bg-slate-950' : 'translate-x-0.5 bg-slate-300'
+                    }`}
+                  />
+                </button>
+              )}
             </div>
 
             <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono tabular-nums">
-              <span className="text-slate-400">Deuda comercial atrasada</span>
+              <span className="text-slate-400">Deuda comercial importadores</span>
               <span
                 data-testid="commercial-debt-stock-value"
                 className={
@@ -1599,10 +1604,20 @@ export function PolicyControlsPanel({
                 USD {formatNumber(commercialDebtStockUsdB, 1)}B
               </span>
             </div>
-            {boprealLiabilityUsdM > 0 && (
-              <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-slate-400">
-                <span>Stock BOPREAL emitido</span>
-                <span className="text-sky-300">{formatUsdM(boprealLiabilityUsdM)}</span>
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-slate-400">
+              <span>Líneas crédito ext.: <strong className={w3.tradeCreditLinesPct < 60 ? 'text-amber-300' : 'text-slate-200'}>{w3.tradeCreditLinesPct}%</strong></span>
+              <span>Insumos: <strong className={w3.importedInputCostSurchargePct > 0 ? 'text-amber-300' : 'text-emerald-400'}>+{formatNumber(w3.importedInputCostSurchargePct, 1)}%</strong></span>
+            </div>
+            {(boprealLiabilityUsdM > 0 || w3.boprealCommittedUsdM > 0) && (
+              <div
+                data-testid="bopreal-committed-schedule-row"
+                className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-slate-400"
+              >
+                <span>BOPREAL emitido (24–36M)</span>
+                <span className="text-sky-300">
+                  {formatUsdM(Math.max(boprealLiabilityUsdM, w3.boprealCommittedUsdM))}
+                  {w3.boprealMaturitiesSchedule[0] ? ` · vto M${w3.boprealMaturitiesSchedule[0].maturityMonth}` : ''}
+                </span>
               </div>
             )}
 
@@ -1625,14 +1640,31 @@ export function PolicyControlsPanel({
                       Emitir Bono BOPREAL
                     </span>
                   </MacroTooltip>
-                  <span className="text-[9.5px] font-mono text-slate-400">Absorbe pesos</span>
+                  <div className="inline-flex items-center gap-1">
+                    {([24, 36] as const).map((tenor) => (
+                      <button
+                        key={tenor}
+                        type="button"
+                        disabled={disabled}
+                        data-testid={`btn-bopreal-tenor-${tenor}`}
+                        onClick={() => setBoprealTenor(tenor)}
+                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono border cursor-pointer transition-colors ${
+                          boprealTenor === tenor
+                            ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-semibold'
+                            : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {tenor}M
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     disabled={disabled || commercialDebtStockUsdB < 0.5}
                     data-testid="bopreal-issue-1500"
-                    onClick={() => onExecuteBopreal(1500)}
+                    onClick={() => onExecuteBopreal(1500, boprealTenor)}
                     className="py-1 px-2 rounded text-[10px] font-mono font-semibold bg-[#131A27] hover:bg-sky-500/20 border border-[#263247] hover:border-sky-500/60 text-sky-300 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                   >
                     Licitar USD 1.500M
@@ -1641,7 +1673,7 @@ export function PolicyControlsPanel({
                     type="button"
                     disabled={disabled || commercialDebtStockUsdB < 0.5}
                     data-testid="bopreal-issue-3000"
-                    onClick={() => onExecuteBopreal(3000)}
+                    onClick={() => onExecuteBopreal(3000, boprealTenor)}
                     className="py-1 px-2 rounded text-[10px] font-mono font-semibold bg-[#131A27] hover:bg-sky-500/20 border border-[#263247] hover:border-sky-500/60 text-sky-300 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                   >
                     Licitar USD 3.000M
@@ -1658,7 +1690,54 @@ export function PolicyControlsPanel({
               </div>
             )}
           </div>
-          )}
+
+          {/* Cuenta Servicios, Turismo Emisivo y Percepciones / Dólar Tarjeta (0% - 60%) */}
+          {(() => {
+            const dollarCardPct = policy.dollarCardPerceptionPct ?? w3.dollarCardPerceptionPct;
+            const effectiveCardFx = Math.round(current.officialFx * (1 + dollarCardPct / 100));
+            return (
+              <div
+                data-testid="bcra-tourism-perceptions-section"
+                className="mt-2.5 p-2.5 rounded-md border border-[#222B3B] bg-[#0E131D] space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                  <span className="font-semibold text-violet-200">
+                    Turismo y Percepciones (Tarjeta)
+                  </span>
+                  <span
+                    data-testid="val-bcra-dollar-card"
+                    className="font-mono font-semibold text-violet-300 tabular-nums whitespace-nowrap"
+                  >
+                    {dollarCardPct}% · ${effectiveCardFx}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={60}
+                  step={5}
+                  disabled={disabled}
+                  aria-label="Percepciones Cambiarias Dólar Tarjeta (%)"
+                  data-testid="slider-bcra-dollar-card"
+                  value={dollarCardPct}
+                  onChange={(e) => onChange({ dollarCardPerceptionPct: Number(e.target.value) })}
+                  className="w-full accent-violet-400"
+                />
+                <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono tabular-nums text-slate-400">
+                  <span>
+                    Serv./Turismo:{' '}
+                    <strong className={w3.servicesAndTourismBalanceUsdM <= -450 ? 'text-red-400' : 'text-slate-200'}>
+                      {w3.servicesAndTourismBalanceUsdM >= 0 ? '+' : ''}
+                      {w3.servicesAndTourismBalanceUsdM}M/m
+                    </strong>
+                  </span>
+                  <span>
+                    ITCRM {formatNumber(current.itcrm, 0)} · FMI {w3.imfPerceptionFrictionScore}%
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Unified Free Float Callout / Currency Run Warning */}
           {unsafeUnification && (
@@ -1872,6 +1951,83 @@ export function PolicyControlsPanel({
                 </div>
               </div>
             )}
+
+            {/* Bimonetarismo Transaccional Operativo (Sueldos, QR, Débito y Cheques en Argendólares) */}
+            {(() => {
+              const w2 = normalizeStructuralWave2State(current.structuralWave2, current, activeRofexContracts);
+              const txUnlocked = w2.transactionalBimonetarismUnlocked;
+              const txEnabled = Boolean(
+                policy.transactionalBimonetarismEnabled ?? w2.transactionalBimonetarismEnabled
+              );
+              const usdTxEncaje = policy.usdTransactionalEncajePct ?? w2.usdTransactionalEncajePct;
+              return (
+                <div
+                  data-testid="transactional-bimonetarism-box"
+                  className="pt-2 border-t border-[#1A2230] space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10.5px] font-semibold text-sky-200 block leading-tight">
+                        Bimonetarismo Transaccional
+                      </span>
+                      <span className="text-[9.5px] text-slate-400 block leading-snug">
+                        {txUnlocked
+                          ? `QR · Sueldos USD · Señoreaje ${w2.seigniorageCapacityPct}% · Adopción ${formatNumber(w2.transactionalBimonetarismPct, 0)}%`
+                          : `QR · Sueldos USD · IPC <2,5% x 3t + Res >0 (${w2.lowInflationPositiveReservesStreak}/3)`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={txUnlocked && txEnabled}
+                      aria-label="Activar Bimonetarismo Transaccional en Argendólares"
+                      data-testid="toggle-transactional-bimonetarism"
+                      disabled={disabled || !txUnlocked}
+                      onClick={() =>
+                        onChange({
+                          transactionalBimonetarismEnabled: !txEnabled,
+                          currencyCompetitionEnabled: !txEnabled ? true : currencyCompetitionEnabled,
+                        })
+                      }
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        txUnlocked && txEnabled
+                          ? 'bg-sky-400 border-sky-300'
+                          : 'bg-[#171E2C] border-[#2C384E]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 rounded-xs transition-transform ${
+                          txUnlocked && txEnabled
+                            ? 'translate-x-4.5 bg-slate-950'
+                            : 'translate-x-0.5 bg-slate-300'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  {boardMode === 'full' && txUnlocked && txEnabled && (
+                    <label className="block space-y-0.5 pt-1">
+                      <div className="flex justify-between text-[9.5px] font-mono tabular-nums">
+                        <span className="text-slate-400">Encaje USD Transaccional</span>
+                        <span className="text-sky-300 font-semibold">{usdTxEncaje}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={15}
+                        max={45}
+                        step={5}
+                        disabled={disabled}
+                        data-testid="slider-usd-tx-encaje"
+                        value={usdTxEncaje}
+                        onChange={(e) =>
+                          onChange({ usdTransactionalEncajePct: Number(e.target.value) })
+                        }
+                        className="w-full accent-sky-400 h-1 bg-[#1B2435] rounded cursor-pointer"
+                      />
+                    </label>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </section>
         )}
@@ -2505,58 +2661,106 @@ export function PolicyControlsPanel({
         </section>
         )}
 
-        {/* 6. NEW: ROFEX 3-Month Dollar Futures Intervention */}
-        {showMonthly && (
-        <section className="pt-3 border-t border-[#1E2636]">
-          <div className="flex items-center justify-between gap-2 mb-1.5">
-            <MacroTooltip tooltipKey="rofex" preferredPlacement="right">
-              <span className="text-xs font-medium text-slate-200">Dólar Futuro (ROFEX 3M)</span>
-            </MacroTooltip>
-            <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
-              {ROFEX_SPECS[policy.rofexIntervention].notionalUsdM > 0
-                ? `USD ${formatInteger(ROFEX_SPECS[policy.rofexIntervention].notionalUsdM)}M`
-                : 'Sin venta'}
-            </span>
-          </div>
-
-          <div
-            role="radiogroup"
-            aria-label="Intervención en Dólar Futuro ROFEX"
-            className="grid grid-cols-4 gap-1 p-1 bg-[#0B0E14] border border-[#1E2636] rounded-md"
-          >
-            {ROFEX_LEVELS.map((level) => {
-              const active = policy.rofexIntervention === level;
-              return (
-                <button
-                  key={level}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  disabled={disabled}
-                  onClick={() => onChange({ rofexIntervention: level })}
-                  className={`py-1.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-sky-500 text-slate-950 font-semibold'
-                      : 'text-slate-400 hover:text-slate-100 hover:bg-[#171E2C]'
+        {/* 6. Mercado de Futuros (ROFEX / Matba) y Posición Vendida del BCRA */}
+        {showMonthly && (() => {
+          const w2 = normalizeStructuralWave2State(current.structuralWave2, current, activeRofexContracts);
+          const effectiveRofexUsdM =
+            typeof policy.rofexCustomUsdM === 'number'
+              ? policy.rofexCustomUsdM
+              : ROFEX_SPECS[policy.rofexIntervention].notionalUsdM;
+          const rofexTenor: 3 | 6 = policy.rofexTenorMonths === 6 ? 6 : 3;
+          return (
+            <section className="pt-3 border-t border-[#1E2636]" data-testid="bcra-rofex-futures-section">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <MacroTooltip tooltipKey="rofex" preferredPlacement="right">
+                  <label htmlFor="rofex-usd-slider" className="text-xs font-medium text-slate-200 cursor-pointer">
+                    Futuros ROFEX / Matba (USD M)
+                  </label>
+                </MacroTooltip>
+                <span
+                  data-testid="val-rofex-usd"
+                  className={`text-[11px] font-mono tabular-nums font-semibold shrink-0 ${
+                    effectiveRofexUsdM >= 1500
+                      ? 'text-amber-300'
+                      : effectiveRofexUsdM > 0
+                        ? 'text-sky-300'
+                        : 'text-slate-400'
                   }`}
                 >
-                  {ROFEX_SPECS[level].label}
-                </button>
-              );
-            })}
-          </div>
-          <div className="mt-1.5 text-[11px] text-slate-400 leading-snug">
-            {totalOpenRofexUsdM > 0 && nextMaturingRofex ? (
-              <span className="font-mono text-amber-300">
-                Stock abierto: USD {formatInteger(totalOpenRofexUsdM)}M · Próx. vto Mes{' '}
-                {nextMaturingRofex.maturityMonth} (strike ${formatFx(nextMaturingRofex.strikeFx)})
-              </span>
-            ) : (
-              'Ancla la brecha hoy sin gastar reservas; si el oficial supera el strike al mes 3, genera emisión súbita.'
-            )}
-          </div>
-        </section>
-        )}
+                  {effectiveRofexUsdM > 0
+                    ? `USD ${formatInteger(effectiveRofexUsdM)}M (${rofexTenor}M)`
+                    : 'Sin venta'}
+                </span>
+              </div>
+
+              <input
+                id="rofex-usd-slider"
+                type="range"
+                min={0}
+                max={3000}
+                step={250}
+                disabled={disabled}
+                data-testid="slider-rofex-usd"
+                value={effectiveRofexUsdM}
+                onChange={(e) => {
+                  const usdM = Number(e.target.value);
+                  const tier: RofexInterventionLevel =
+                    usdM === 0 ? 'none' : usdM <= 750 ? 'low' : usdM <= 1500 ? 'medium' : 'high';
+                  onChange({ rofexCustomUsdM: usdM, rofexIntervention: tier });
+                }}
+                className="w-full accent-sky-400 h-1.5 bg-[#1B2435] rounded cursor-pointer"
+              />
+              <div className="flex justify-between text-[9.5px] font-mono text-slate-500 mt-0.5 mb-2">
+                <span>$0M</span>
+                <span>$1.000M</span>
+                <span>$2.000M</span>
+                <span>$3.000M</span>
+              </div>
+
+              {boardMode === 'full' && (
+                <div className="grid grid-cols-2 gap-1 mb-2" role="group" aria-label="Plazo contratos ROFEX">
+                  {([3, 6] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      disabled={disabled}
+                      data-testid={`btn-rofex-tenor-${m}`}
+                      aria-pressed={rofexTenor === m}
+                      onClick={() => onChange({ rofexTenorMonths: m })}
+                      className={`py-1 rounded text-[10.5px] font-mono border transition-colors cursor-pointer ${
+                        rofexTenor === m
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-semibold'
+                          : 'bg-[#0B0E14] border-[#1E2636] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Plazo {m} Meses
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="p-2 rounded bg-[#0B0E14] border border-[#1E2636] space-y-1 text-[10.5px] font-mono tabular-nums">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Posición vendida abierta</span>
+                  <span className={totalOpenRofexUsdM >= 2500 ? 'text-red-400 font-semibold' : 'text-amber-300 font-semibold'}>
+                    USD {formatInteger(totalOpenRofexUsdM)}M
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Riesgo emisión (+25% FX)</span>
+                  <span className={w2.rofexMarkToMarketEmissionRiskTrn >= 1.5 ? 'text-red-400 font-semibold' : 'text-slate-300'}>
+                    +${formatNumber(w2.rofexMarkToMarketEmissionRiskTrn, 2)} B
+                  </span>
+                </div>
+                {totalOpenRofexUsdM > 0 && nextMaturingRofex && (
+                  <div className="text-[10px] text-slate-400 pt-0.5 border-t border-[#182030]">
+                    Próx. vto Mes {nextMaturingRofex.maturityMonth} · Strike ${formatFx(nextMaturingRofex.strikeFx)}
+                  </div>
+                )}
+              </div>
+            </section>
+          );
+        })()}
 
         {/* 6b. Etapa 7: Microestructura Financiera y Auditorías Cambiarias ARCA */}
         {(showMonthly || showQuarterly) && (

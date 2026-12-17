@@ -1,4 +1,5 @@
 import type {
+  HistoricalCrisisId,
   LegacyScenarioId,
   LiquidityAgreement,
   LiquidityAgreementType,
@@ -22,6 +23,34 @@ export function formatMandateDate(monthIndex: number, startYear = 2027): string 
   const year = Math.floor(totalMonths / 12);
   const monthIdx = ((totalMonths % 12) + 12) % 12;
   return `${MONTHS_ES[monthIdx]} ${year}`;
+}
+
+/**
+ * Advances a formatted mandate date label (e.g. "Ene 2002", "May 2018", "Ene 2024")
+ * by `monthDelta` months while preserving the scenario's historical calendar year.
+ * Falls back to `formatMandateDate(fallbackMonthIndex)` if `baseDateLabel` cannot be parsed.
+ */
+export function advanceMandateDateLabel(
+  baseDateLabel: string | undefined,
+  monthDelta: number,
+  fallbackMonthIndex: number
+): string {
+  if (typeof baseDateLabel === 'string') {
+    const match = baseDateLabel.trim().match(/^([A-Za-zÁÉÍÓÚáéíóú]{3})\s+(\d{4})/);
+    if (match) {
+      const mIdx = MONTHS_ES.findIndex(
+        (m) => m.toLowerCase() === match[1].toLowerCase()
+      );
+      const year = Number(match[2]);
+      if (mIdx >= 0 && Number.isFinite(year)) {
+        const totalMonths = year * 12 + mIdx + Math.round(monthDelta);
+        const nextYear = Math.floor(totalMonths / 12);
+        const nextMonthIdx = ((totalMonths % 12) + 12) % 12;
+        return `${MONTHS_ES[nextMonthIdx]} ${nextYear}`;
+      }
+    }
+  }
+  return formatMandateDate(fallbackMonthIndex);
 }
 
 export function computeAnnualInflation(last12Monthly: number[]): number {
@@ -136,7 +165,7 @@ function makeTrailingBaseline(
     actDelta: number;
     credDelta: number;
   }>,
-  options?: { fixedOfficialFx?: number }
+  options?: { fixedOfficialFx?: number; baseDateLabel?: string }
 ): MacroSnapshot[] {
   return offsets.map((o) => {
     const stepsBack = o.stepsBack ?? Math.max(1, Math.abs(o.month) + 1);
@@ -154,7 +183,9 @@ function makeTrailingBaseline(
     return {
       ...base,
       month: o.month,
-      dateLabel: formatMandateDate(o.month),
+      dateLabel: options?.baseDateLabel
+        ? advanceMandateDateLabel(options.baseDateLabel, o.month - 1, o.month)
+        : formatMandateDate(o.month),
       monthlyInflation,
       remInflation3m,
       annualInflation: Number(Math.max(0.5, base.annualInflation + o.infDelta * 9).toFixed(1)),
@@ -1871,9 +1902,576 @@ export function isShortChallengeId(id: string | undefined | null): id is ShortCh
   );
 }
 
+// ============================================================================
+// CRISIS HISTÓRICAS ARGENTINAS (4 ESCENARIOS JUGABLES PARA AMBOS ROLES)
+// ============================================================================
+
+const hist2002Trailing = [0.1, 0.0, -0.2, 0.1, 0.2, 0.4, 1.2, 2.3, 3.1, 4.0, 6.2, 8.5];
+const hist2002Base: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1, 2002),
+  monthlyInflation: 8.5,
+  remInflation3m: 9.8,
+  annualInflation: computeAnnualInflation(hist2002Trailing),
+  officialFx: 3.1,
+  financialFx: 3.75,
+  fxGap: 21.0,
+  itcrm: 148.0,
+  netReservesUsdM: 1200,
+  usdDepositEncajesUsdM: 4200,
+  activeSwapsUsdM: 0,
+  grossReservesUsdM: 5400,
+  usdDepositFlightRiskPct: 0,
+  monetaryBaseTrn: 7.4,
+  remuneratedLiabilitiesTrn: 1.8,
+  totalMonetaryStockTrn: 9.2,
+  activityIndex: 79.5,
+  credibility: 24,
+  policyRateTna: 68,
+  policyRateTem: tnaToTem(68),
+  reserveRequirementPct: 24,
+  exchangeRegime: 'crawling-peg',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: false,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 1.75,
+    commoditiesIndex: 94,
+    lastUpdatedMonth: 1,
+    fedRateDelta: -0.5,
+    commoditiesDelta: 4,
+    summary: 'Post-default soberano y pesificación asimétrica: dólar ultra competitivo (ITCRM 148) pero sistema bancario y actividad en mínimos.',
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 1.35,
+  politicalTension: 78,
+  sectors: {
+    economyMinistry: 48,
+    banks: 26,
+    exporters: 72,
+  },
+  minister: {
+    id: 'domingo-cavallo',
+    name: 'Roberto Lavagna / Transición',
+    profile: 'pragmatic-emergency',
+    profileLabel: 'Pragmático / Emergencia',
+    partyAffiliation: 'ucr-federal',
+    specialty: 'Normalización Post-Convertibilidad y Reconstrucción Bancaria',
+    mandateSummary: 'Reconstruir la demanda de dinero, levantar el corralón y sostener el superávit gemelo tras la salida del 1 a 1.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'historical-convertibilidad-2002',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 48,
+  victoryTargets: {
+    maxMonthlyInflationPct: 2.0,
+    minNetReservesUsdM: 8500,
+    minActivityIndex: 96.0,
+    minCredibility: 55,
+    summaryText:
+      'Mes 48: Normalizar tras el default con IPC < 2,0%, Reservas ≥ USD 8.500M, Actividad > 96 pts y Credibilidad ≥ 55%.',
+  },
+};
+
+const hist2016Trailing = [2.1, 2.0, 2.2, 2.4, 2.3, 2.5, 2.6, 2.8, 3.0, 3.4, 3.8, 4.2];
+const hist2016Base: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1, 2016),
+  monthlyInflation: 4.2,
+  remInflation3m: 4.5,
+  annualInflation: computeAnnualInflation(hist2016Trailing),
+  officialFx: 14.5,
+  financialFx: 15.1,
+  fxGap: 4.1,
+  itcrm: 92.0,
+  netReservesUsdM: 2400,
+  usdDepositEncajesUsdM: 7600,
+  activeSwapsUsdM: 3200,
+  grossReservesUsdM: 13200,
+  usdDepositFlightRiskPct: 0,
+  monetaryBaseTrn: 12.8,
+  remuneratedLiabilitiesTrn: 11.4,
+  totalMonetaryStockTrn: 24.2,
+  activityIndex: 98.2,
+  credibility: 62,
+  policyRateTna: 38,
+  policyRateTem: tnaToTem(38),
+  reserveRequirementPct: 20,
+  exchangeRegime: 'free-float',
+  cepoLayers: {
+    importQuotas: false,
+    financialDollarIntervention: false,
+    retailSavingsRestriction: false,
+  },
+  globalContext: {
+    fedRatePct: 0.5,
+    commoditiesIndex: 97,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0.25,
+    commoditiesDelta: -2,
+    summary: 'Salida reciente del cepo cambiario con mercado unificado, acceso reabierto a Wall Street pero elevado déficit fiscal y sinceramiento tarifario.',
+  },
+  unifiedFloatBonusGranted: true,
+  treasuryDeficitTrn: 1.95,
+  politicalTension: 44,
+  sectors: {
+    economyMinistry: 64,
+    banks: 66,
+    exporters: 70,
+  },
+  minister: {
+    id: 'alfonso-prat-gay',
+    name: 'Alfonso Prat-Gay',
+    profile: 'pragmatic-emergency',
+    profileLabel: 'Pragmático / Emergencia',
+    partyAffiliation: 'pro',
+    specialty: 'Salida del Cepo, Gradualismo Fiscal y Metas de Inflación',
+    mandateSummary: 'Coordinar el régimen de Metas de Inflación con la reducción gradual del déficit primario y normalización tarifaria.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'historical-cepo-2016',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 48,
+  victoryTargets: {
+    maxMonthlyInflationPct: 1.5,
+    minNetReservesUsdM: 10000,
+    minActivityIndex: 100.0,
+    minCredibility: 65,
+    summaryText:
+      'Mes 48: Sostener flotación sin cepo, IPC < 1,5%, Reservas ≥ USD 10.000M y Actividad > 100 pts.',
+  },
+};
+
+const hist2018Trailing = [1.8, 1.9, 2.0, 2.1, 2.3, 2.4, 2.5, 2.7, 3.1, 3.6, 4.4, 5.1];
+const hist2018Base: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(5, 2018),
+  monthlyInflation: 5.1,
+  remInflation3m: 6.4,
+  annualInflation: computeAnnualInflation(hist2018Trailing),
+  officialFx: 28.5,
+  financialFx: 31.4,
+  fxGap: 10.2,
+  itcrm: 86.0,
+  netReservesUsdM: 6200,
+  usdDepositEncajesUsdM: 8400,
+  activeSwapsUsdM: 3500,
+  grossReservesUsdM: 18100,
+  usdDepositFlightRiskPct: 0,
+  monetaryBaseTrn: 14.2,
+  remuneratedLiabilitiesTrn: 21.6,
+  totalMonetaryStockTrn: 35.8,
+  activityIndex: 96.4,
+  credibility: 44,
+  policyRateTna: 60,
+  policyRateTem: tnaToTem(60),
+  reserveRequirementPct: 26,
+  exchangeRegime: 'free-float',
+  cepoLayers: {
+    importQuotas: false,
+    financialDollarIntervention: false,
+    retailSavingsRestriction: false,
+  },
+  globalContext: {
+    fedRatePct: 2.25,
+    commoditiesIndex: 89,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0.5,
+    commoditiesDelta: -9,
+    summary: 'Sudden stop global por suba de tasas de la Fed, sequía severa y desarme acelerado de Carry Trade (LEBAC) en pleno acuerdo Stand-By con el FMI.',
+  },
+  unifiedFloatBonusGranted: true,
+  treasuryDeficitTrn: 1.45,
+  politicalTension: 58,
+  sectors: {
+    economyMinistry: 54,
+    banks: 48,
+    exporters: 52,
+  },
+  minister: {
+    id: 'hernan-lacunza',
+    name: 'Nicolás Dujovne / Acuerdo FMI',
+    profile: 'orthodox-fiscal',
+    profileLabel: 'Ortodoxo Fiscalista',
+    partyAffiliation: 'pro',
+    specialty: 'Ajuste Fiscal Acelerado y Programa Stand-By FMI',
+    mandateSummary: 'Frenar la corrida cambiaria de capitales golondrina y cerrar la brecha fiscal bajo monitoreo trimestral del FMI.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'historical-fmi-2018',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 48,
+  victoryTargets: {
+    maxMonthlyInflationPct: 1.8,
+    minNetReservesUsdM: 7500,
+    minActivityIndex: 95.5,
+    minCredibility: 58,
+    summaryText:
+      'Mes 48: Contener la salida de capitales, IPC < 1,8%, Reservas ≥ USD 7.500M y Actividad > 95,5 pts.',
+  },
+};
+
+const hist2024Trailing = [6.0, 6.3, 7.8, 8.4, 7.4, 8.3, 12.4, 12.7, 8.3, 12.8, 20.6, 12.8];
+const hist2024Base: MacroSnapshot = {
+  month: 1,
+  dateLabel: formatMandateDate(1, 2024),
+  monthlyInflation: 12.8,
+  remInflation3m: 14.2,
+  annualInflation: computeAnnualInflation(hist2024Trailing),
+  officialFx: 825.0,
+  financialFx: 1278.8,
+  fxGap: 55.0,
+  itcrm: 108.0,
+  netReservesUsdM: -4500,
+  usdDepositEncajesUsdM: 8200,
+  activeSwapsUsdM: 3200,
+  grossReservesUsdM: 6900,
+  usdDepositFlightRiskPct: 35.0,
+  monetaryBaseTrn: 11.2,
+  remuneratedLiabilitiesTrn: 26.8,
+  totalMonetaryStockTrn: 38.0,
+  activityIndex: 91.2,
+  credibility: 36,
+  policyRateTna: 100,
+  policyRateTem: tnaToTem(100),
+  reserveRequirementPct: 30,
+  exchangeRegime: 'strict-controls',
+  cepoLayers: {
+    importQuotas: true,
+    financialDollarIntervention: true,
+    retailSavingsRestriction: true,
+  },
+  globalContext: {
+    fedRatePct: 5.25,
+    commoditiesIndex: 95,
+    lastUpdatedMonth: 1,
+    fedRateDelta: 0,
+    commoditiesDelta: -3,
+    summary: 'Shock fiscal de Déficit Cero, pasivos remunerados en 239% de la Base Monetaria, deuda comercial importadora y reservas netas en -USD 4.500M.',
+  },
+  unifiedFloatBonusGranted: false,
+  treasuryDeficitTrn: 2.15,
+  politicalTension: 62,
+  sectors: {
+    economyMinistry: 66,
+    banks: 46,
+    exporters: 56,
+  },
+  minister: {
+    id: 'luis-caputo',
+    name: 'Luis Caputo',
+    profile: 'orthodox-fiscal',
+    profileLabel: 'Ortodoxo Fiscalista',
+    partyAffiliation: 'lla',
+    specialty: 'Déficit Cero, Saneamiento del Balance y Desarme de Pasivos',
+    mandateSummary: 'Ejecutar ancla fiscal inmediata, migrar pasivos remunerados del BCRA al Tesoro y normalizar el balance de reservas.',
+    lowAlignmentStreak: 0,
+    monthsInOffice: 1,
+    reshuffleCount: 0,
+  },
+  lastCabinetEvent: null,
+  lastElectionOutcome: null,
+  scenarioId: 'historical-deficit-cero-2024',
+  mandateStartMonth: 1,
+  mandateLengthMonths: 48,
+  victoryTargets: {
+    maxMonthlyInflationPct: 1.5,
+    minNetReservesUsdM: 5000,
+    minActivityIndex: 96.0,
+    minCredibility: 65,
+    summaryText:
+      'Mes 48: Desarmar pasivos remunerados, IPC < 1,5%, Reservas ≥ USD 5.000M, Actividad > 96 pts y Credibilidad ≥ 65%.',
+  },
+};
+
+export const HISTORICAL_CRISIS_CATALOG: Record<HistoricalCrisisId, ScenarioConfig> = {
+  'historical-convertibilidad-2002': {
+    id: 'historical-convertibilidad-2002',
+    name: 'Salida de la Convertibilidad (2002)',
+    difficultyLabel: 'Crisis Histórica · 2002',
+    mandateLengthMonths: 48,
+    shortChallengeSummary: '2002 · Default Soberano, ITCRM 148, Actividad 79,5 pts',
+    summary:
+      'Enero 2002: tras el colapso del 1 a 1, el default soberano y la pesificación asimétrica, heredás actividad en piso histórico (79,5 pts), bancos fracturados y dólar ultra competitivo.',
+    keyChallenge:
+      'Reconstruir la confianza en el peso, contener el salto inflacionario post-devaluación y reactivar la economía real desde el piso de la depresión.',
+    victorySummary:
+      'Mes 48: IPC < 2,0%, Reservas Netas ≥ USD 8.500M, Actividad > 96 pts y salida del Default Selectivo.',
+    initialState: hist2002Base,
+    initialPolicy: {
+      policyRateTna: 68,
+      reserveRequirementPct: 24,
+      exchangeRegime: 'crawling-peg',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: false,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 2.0,
+      fxInterventionUsdM: 150,
+      sterilizationPct: 55,
+      sterilizationStrategy: 'fix-rate',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-hist-2002',
+      title: 'Pesificación asimétrica, corralón bancario y cierre total del crédito externo',
+      description:
+        'Las calificadoras ubican la deuda en Default Selectivo (SD) y los bancos sufren retiros masivos mientras el tipo de cambio real ofrece un enorme superávit comercial potencial.',
+      category: 'Financiero',
+      severity: 'critical',
+      inflationPressure: 0.9,
+      reservesImpactUsdM: -250,
+      fxGapPressure: 4.0,
+      activityImpact: -0.8,
+      treasuryNeedDeltaBn: 0.3,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'Exige sostener superávit primario y reconstruir la recaudación sin desbordar la emisión.',
+      banks: 'En emergencia patrimonial tras la pesificación: piden liquidez ordenada y reglas claras.',
+      exporters: 'Fuerte rentabilidad con ITCRM 148; reclaman estabilidad tributaria para liquidar divisas.',
+    },
+    initialAdvisorTip:
+      'Crisis 2002: aprovechá el tipo de cambio real competitivo (ITCRM 148) para acumular reservas y salir del Default Selectivo sin atrasar el peso.',
+    trailingMonthlyInflations: hist2002Trailing,
+    preMandateHistory: makeTrailingBaseline(
+      hist2002Base,
+      [
+        { month: -2, infDelta: -7.5, remDelta: -8.0, tnaDelta: -42, resDelta: 2400, gapDelta: -18, itcrmDelta: -75, actDelta: 6.5, credDelta: 18 },
+        { month: -1, infDelta: -5.2, remDelta: -5.5, tnaDelta: -28, resDelta: 1400, gapDelta: -12, itcrmDelta: -50, actDelta: 4.0, credDelta: 10 },
+        { month: 0, infDelta: -2.4, remDelta: -2.6, tnaDelta: -12, resDelta: 600, gapDelta: -5, itcrmDelta: -20, actDelta: 1.5, credDelta: 4 },
+      ],
+      { baseDateLabel: hist2002Base.dateLabel }
+    ),
+    victoryTargets: hist2002Base.victoryTargets,
+  },
+
+  'historical-cepo-2016': {
+    id: 'historical-cepo-2016',
+    name: 'Salida del Cepo y Metas de Inflación (2016)',
+    difficultyLabel: 'Crisis Histórica · 2016',
+    mandateLengthMonths: 48,
+    shortChallengeSummary: '2016 · Dólar Unificado, Déficit Fiscal Alto y Metas de IPC',
+    summary:
+      'Enero 2016: mercado cambiario recién unificado sin cepo y regreso al financiamiento internacional, pero con elevado déficit fiscal, rezago tarifario y tasas altas para anclar expectativas.',
+    keyChallenge:
+      'Coordinar la política monetaria de Metas de Inflación con una consolidación fiscal creíble antes de que el endeudamiento y el atraso cambiario (ITCRM) generen vulnerabilidad.',
+    victorySummary:
+      'Mes 48: Sostener mercado unificado, IPC < 1,5%, Reservas ≥ USD 10.000M y Actividad > 100 pts.',
+    initialState: hist2016Base,
+    initialPolicy: {
+      policyRateTna: 38,
+      reserveRequirementPct: 20,
+      exchangeRegime: 'free-float',
+      cepoLayers: {
+        importQuotas: false,
+        financialDollarIntervention: false,
+        retailSavingsRestriction: false,
+      },
+      crawlingPegRatePct: 1.5,
+      fxInterventionUsdM: 100,
+      sterilizationPct: 75,
+      sterilizationStrategy: 'absorb-quantity',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-hist-2016',
+      title: 'Sinceramiento tarifario y traspaso a precios tras la unificación cambiaria',
+      description:
+        'La recomposición de tarifas de energía y transporte suma presión al IPC de corto plazo mientras el Tesoro aún financia un déficit elevado.',
+      category: 'Fiscal',
+      severity: 'negative',
+      inflationPressure: 0.5,
+      reservesImpactUsdM: 150,
+      fxGapPressure: 1.2,
+      activityImpact: -0.3,
+      treasuryNeedDeltaBn: 0.25,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'Impulsa gradualismo fiscal apoyado en crédito externo mientras coordina metas con el BCRA.',
+      banks: 'Fuerte demanda de LEBACs en pesos por tasas reales atractivas en un mercado sin cepo.',
+      exporters: 'Liquidan con normalidad tras la baja inicial de retenciones y la unificación cambiaria.',
+    },
+    initialAdvisorTip:
+      'Escenario 2016: vigilá el stock de Carry Trade y el ITCRM (<85 drena divisas por turismo). Sin ancla fiscal firme, las tasas altas engordan los pasivos remunerados.',
+    trailingMonthlyInflations: hist2016Trailing,
+    preMandateHistory: makeTrailingBaseline(
+      hist2016Base,
+      [
+        { month: -2, infDelta: -1.4, remDelta: -1.4, tnaDelta: -10, resDelta: -900, gapDelta: 38, itcrmDelta: -16, actDelta: 1.6, credDelta: -18 },
+        { month: -1, infDelta: -0.9, remDelta: -0.9, tnaDelta: -6, resDelta: -500, gapDelta: 22, itcrmDelta: -10, actDelta: 1.0, credDelta: -10 },
+        { month: 0, infDelta: -0.4, remDelta: -0.4, tnaDelta: -3, resDelta: -200, gapDelta: 8, itcrmDelta: -4, actDelta: 0.4, credDelta: -4 },
+      ],
+      { baseDateLabel: hist2016Base.dateLabel }
+    ),
+    victoryTargets: hist2016Base.victoryTargets,
+  },
+
+  'historical-fmi-2018': {
+    id: 'historical-fmi-2018',
+    name: 'Crisis Cambiaria y Acuerdo FMI (2018)',
+    difficultyLabel: 'Crisis Histórica · 2018',
+    mandateLengthMonths: 48,
+    shortChallengeSummary: '2018 · Sudden Stop, Fuga de Carry Trade (USD 4,2B) y FMI',
+    summary:
+      'Mayo 2018: la suba de tasas de la Fed y una sequía severa detonan un sudden stop. Capitales golondrina (USD 4.200M) salen en masa mientras se negocia un acuerdo Stand-By con el FMI.',
+    keyChallenge:
+      'Frenar el desarme desordenado de Carry Trade, evitar la espiral inflacionaria y cumplir las metas trimestrales de reservas y equilibrio fiscal del FMI.',
+    victorySummary:
+      'Mes 48: Contener corrida externa, IPC < 1,8%, Reservas ≥ USD 7.500M y Actividad > 95,5 pts.',
+    initialState: hist2018Base,
+    initialPolicy: {
+      policyRateTna: 60,
+      reserveRequirementPct: 26,
+      exchangeRegime: 'free-float',
+      cepoLayers: {
+        importQuotas: false,
+        financialDollarIntervention: false,
+        retailSavingsRestriction: false,
+      },
+      crawlingPegRatePct: 3.0,
+      fxInterventionUsdM: -350,
+      sterilizationPct: 70,
+      sterilizationStrategy: 'absorb-quantity',
+      rofexIntervention: 'low',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-hist-2018',
+      title: 'Sudden stop emergente: desarme masivo de LEBACs y suba de rendimientos en EE.UU.',
+      description:
+        'Fondos del exterior desarman posiciones de Carry Trade de corto plazo tras la suba de la Fed, forzando ventas de reservas y subas de tasas de emergencia.',
+      category: 'Externo',
+      severity: 'critical',
+      inflationPressure: 0.7,
+      reservesImpactUsdM: -650,
+      fxGapPressure: 4.5,
+      activityImpact: -0.7,
+      treasuryNeedDeltaBn: 0.35,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'Acelera el recorte fiscal para cerrar el acuerdo Stand-By con el directorio del FMI.',
+      banks: 'Exigen tasas muy altas y encajes previsibles para migrar el stock de LEBACs a LELIQs.',
+      exporters: 'Golpeados por la sequía de campaña, liquidan por debajo del promedio histórico.',
+    },
+    initialAdvisorTip:
+      'Crisis 2018: tenés USD 4.200M de Carry Trade altamente volátil. Asegurá un ancla monetaria/fiscal contundente y cuidá las metas del FMI.',
+    trailingMonthlyInflations: hist2018Trailing,
+    preMandateHistory: makeTrailingBaseline(
+      hist2018Base,
+      [
+        { month: -2, infDelta: -2.4, remDelta: -2.8, tnaDelta: -28, resDelta: 4200, gapDelta: -7, itcrmDelta: -10, actDelta: 3.2, credDelta: 18 },
+        { month: -1, infDelta: -1.6, remDelta: -1.9, tnaDelta: -18, resDelta: 2500, gapDelta: -5, itcrmDelta: -6, actDelta: 2.0, credDelta: 11 },
+        { month: 0, infDelta: -0.7, remDelta: -0.9, tnaDelta: -8, resDelta: 1100, gapDelta: -2, itcrmDelta: -3, actDelta: 0.9, credDelta: 5 },
+      ],
+      { baseDateLabel: hist2018Base.dateLabel }
+    ),
+    victoryTargets: hist2018Base.victoryTargets,
+  },
+
+  'historical-deficit-cero-2024': {
+    id: 'historical-deficit-cero-2024',
+    name: 'Plan Déficit Cero y Desarme de Pasivos (2024)',
+    difficultyLabel: 'Crisis Histórica · 2024',
+    mandateLengthMonths: 48,
+    shortChallengeSummary: '2024 · Reservas -USD 4,5B, IPC 12,8%, Pasivos 239% Base',
+    summary:
+      'Enero 2024: reservas netas profundamente negativas (-USD 4.500M), inflación de dos dígitos (12,8%), cepo en 3 capas y pasivos remunerados que duplican la Base Monetaria.',
+    keyChallenge:
+      'Sostener el ancla fiscal de Déficit Cero, sanear el balance del BCRA con BOPREAL/migración al Tesoro, canalizar Argendólares del blanqueo y salir del cepo sin corrida.',
+    victorySummary:
+      'Mes 48: IPC < 1,5%, Reservas ≥ USD 5.000M, Actividad > 96 pts y Credibilidad ≥ 65%.',
+    initialState: hist2024Base,
+    initialPolicy: {
+      policyRateTna: 100,
+      reserveRequirementPct: 30,
+      exchangeRegime: 'strict-controls',
+      cepoLayers: {
+        importQuotas: true,
+        financialDollarIntervention: true,
+        retailSavingsRestriction: true,
+      },
+      crawlingPegRatePct: 2.0,
+      fxInterventionUsdM: 200,
+      sterilizationPct: 65,
+      sterilizationStrategy: 'fix-rate',
+      rofexIntervention: 'none',
+      treasuryAssistance: false,
+    },
+    initialShock: {
+      id: 'init-hist-2024',
+      title: 'Sinceramiento cambiario inicial, deuda importadora récord y ajuste fiscal de choque',
+      description:
+        'El reacomodamiento de precios relativos dispara el IPC de entrada mientras el Tesoro aplica recorte estricto de subsidios y obra pública para eliminar el déficit financiero.',
+      category: 'Fiscal',
+      severity: 'critical',
+      inflationPressure: 0.8,
+      reservesImpactUsdM: -300,
+      fxGapPressure: 3.5,
+      activityImpact: -1.1,
+      treasuryNeedDeltaBn: -0.35,
+    },
+    initialSectorMessages: {
+      economyMinistry: 'Comprometido con el Déficit Cero innegociable y el saneamiento patrimonial conjunto con el BCRA.',
+      banks: 'Buscan migrar liquidez de Pases BCRA a LECAPs del Tesoro y crédito privado en USD.',
+      exporters: 'Fuerte oferta inicial tras la corrección cambiaria, pero reclaman horizonte de quita de retenciones y cepo.',
+    },
+    initialAdvisorTip:
+      'Escenario 2024: combiná ancla fiscal, desarme ordenado de pasivos y Blanqueo/Competencia de Monedas para sumar Argendólares y recomponer reservas sin emisión.',
+    trailingMonthlyInflations: hist2024Trailing,
+    preMandateHistory: makeTrailingBaseline(
+      hist2024Base,
+      [
+        { month: -2, infDelta: -3.2, remDelta: -3.5, tnaDelta: 15, resDelta: 1400, gapDelta: 65, itcrmDelta: -32, actDelta: 4.2, credDelta: -8 },
+        { month: -1, infDelta: 4.5, remDelta: 3.8, tnaDelta: 8, resDelta: 800, gapDelta: 35, itcrmDelta: -18, actDelta: 2.5, credDelta: -4 },
+        { month: 0, infDelta: 1.8, remDelta: 1.5, tnaDelta: 3, resDelta: 350, gapDelta: 14, itcrmDelta: -6, actDelta: 1.1, credDelta: -2 },
+      ],
+      { baseDateLabel: hist2024Base.dateLabel }
+    ),
+    victoryTargets: hist2024Base.victoryTargets,
+  },
+};
+
+export const HISTORICAL_CRISIS_LIST: ScenarioConfig[] = [
+  HISTORICAL_CRISIS_CATALOG['historical-convertibilidad-2002'],
+  HISTORICAL_CRISIS_CATALOG['historical-cepo-2016'],
+  HISTORICAL_CRISIS_CATALOG['historical-fmi-2018'],
+  HISTORICAL_CRISIS_CATALOG['historical-deficit-cero-2024'],
+];
+
+export function isHistoricalCrisisScenarioId(
+  id: string | undefined | null
+): id is HistoricalCrisisId {
+  return (
+    id === 'historical-convertibilidad-2002' ||
+    id === 'historical-cepo-2016' ||
+    id === 'historical-fmi-2018' ||
+    id === 'historical-deficit-cero-2024'
+  );
+}
+
 export function getScenarioConfigById(id: ScenarioId): ScenarioConfig {
   if (isShortChallengeId(id)) {
     return SHORT_CHALLENGE_CATALOG[id];
+  }
+  if (isHistoricalCrisisScenarioId(id)) {
+    return HISTORICAL_CRISIS_CATALOG[id];
   }
   if (id in SCENARIOS) {
     return SCENARIOS[id as LegacyScenarioId];

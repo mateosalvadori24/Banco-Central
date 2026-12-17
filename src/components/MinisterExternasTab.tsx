@@ -23,6 +23,7 @@ import {
   BILATERAL_TRADE_AGREEMENT_LIST,
   normalizeTradePolicyState,
 } from '../engine/jurisdictionEngine';
+import { normalizeStructuralWave3State } from '../engine/structuralWave3Engine';
 import type {
   BilateralTradeAgreementId,
   BoardComplexityMode,
@@ -35,6 +36,7 @@ import type {
   RoadshowSpeechTone,
 } from '../simulation/types';
 import { formatUsdM } from '../utils/formatters';
+import { GeopoliticsGlobalCard } from './GeopoliticsGlobalCard';
 
 export interface MinisterExternasTabProps {
   current: MacroSnapshot;
@@ -102,6 +104,9 @@ export function MinisterExternasTab({
   const trade = normalizeTradePolicyState(adv.tradePolicy);
   const multilateral = normalizeMultilateralCreditsState(current.multilateralCredits);
   const roadshow = normalizeInvestorRoadshowState(current.investorRoadshow);
+  const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
+  const dollarCardPct = mp.dollarCardPerceptionPct ?? w3.dollarCardPerceptionPct;
+  const effectiveDollarCardFx = Math.round(current.officialFx * (1 + dollarCardPct / 100));
 
   const countryRiskBps = current.capitalMarkets?.countryRiskBps ?? 1200;
   const isImfActive = activeAgreement?.type === 'imf-facility';
@@ -138,6 +143,87 @@ export function MinisterExternasTab({
           {displayNotice}
         </div>
       )}
+
+      {/* Geopolítica Financiera, 3 Calificadoras, MSCI y Carry Trade */}
+      <GeopoliticsGlobalCard current={current} boardMode={boardMode} />
+
+      {/* Cuenta Servicios, Turismo Emisivo y Percepciones Cambiarias (Dólar Tarjeta 0%-60%) */}
+      <section
+        data-testid="minister-externas-tourism-section"
+        className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Plane className="w-4 h-4 text-violet-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
+              Cuenta Servicios, Turismo Emisivo y Percepciones Cambiarias (Dólar Tarjeta)
+            </h3>
+          </div>
+          <span
+            data-testid="val-externas-tourism-balance"
+            className={`text-xs font-mono font-semibold tabular-nums ${
+              w3.servicesAndTourismBalanceUsdM <= -500
+                ? 'text-red-400'
+                : w3.servicesAndTourismBalanceUsdM <= -280
+                  ? 'text-amber-300'
+                  : 'text-emerald-300'
+            }`}
+          >
+            Saldo Servicios: {w3.servicesAndTourismBalanceUsdM >= 0 ? '+' : ''}USD {w3.servicesAndTourismBalanceUsdM}M/mes
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
+          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 space-y-1.5 md:col-span-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-slate-200">
+                Percepciones Impositivas / Dólar Tarjeta (0% a 60%)
+              </span>
+              <span className="font-mono font-semibold text-violet-300 tabular-nums">
+                {dollarCardPct}% · ${effectiveDollarCardFx} ARS
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={60}
+              step={5}
+              disabled={disabled}
+              aria-label="Alícuota Percepciones Dólar Tarjeta (%)"
+              data-testid="slider-externas-dollar-card"
+              value={dollarCardPct}
+              onChange={(e) =>
+                onUpdateMinisterPolicy({ dollarCardPerceptionPct: Number(e.target.value) })
+              }
+              className="w-full accent-violet-400"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400 font-mono tabular-nums">
+              <span>0% Sin recargo (unificado)</span>
+              <span>30% Percepción moderada</span>
+              <span>60% Freno fuerte al turismo (+fricción FMI)</span>
+            </div>
+          </div>
+
+          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 flex flex-col justify-between gap-1 font-mono tabular-nums text-[10.5px]">
+            <div className="flex justify-between">
+              <span className="text-slate-400 font-sans">ITCRM actual</span>
+              <span className={current.itcrm < 90 ? 'text-red-400 font-semibold' : 'text-emerald-300'}>
+                {current.itcrm.toFixed(1)} pts {current.itcrm < 90 ? '(<90 atraso)' : ''}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400 font-sans">Recaudación ARCA</span>
+              <span className="text-emerald-300">+${(dollarCardPct * 0.0045).toFixed(2)} B/m</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400 font-sans">Fricción FMI / Notas</span>
+              <span className={dollarCardPct >= 35 ? 'text-amber-300 font-semibold' : 'text-slate-300'}>
+                {dollarCardPct >= 35 ? `Alta (${w3.imfPerceptionFrictionScore}%)` : 'Acotada'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* 1. Comercio Exterior Real, Aranceles, Fiscalización Aduanera y Acuerdos Bilaterales */}
       <section

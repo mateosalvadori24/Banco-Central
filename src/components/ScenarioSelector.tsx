@@ -21,6 +21,7 @@ import {
   applyEconomyMinisterToSnapshot,
   applyPresidentArchetypeToSnapshot,
   BCRA_FOCUS_ORDER,
+  createHistoricalCrisisScenario,
   createInitialCreditRating,
   createShortChallengeScenario,
   DEFAULT_PRESIDENT_ARCHETYPE,
@@ -43,6 +44,7 @@ import {
 import {
   BCRA_SHORT_CHALLENGE_LIST,
   getScenarioConfigById,
+  HISTORICAL_CRISIS_LIST,
   MINISTER_SHORT_CHALLENGE_LIST,
   SCENARIOS,
   TOTAL_MANDATE_MONTHS,
@@ -54,6 +56,7 @@ import type {
   BcraIdentityId,
   FiscalProgramId,
   GameMode,
+  HistoricalCrisisId,
   LegacyScenarioId,
   MandateHistoryRecord,
   NominalAnchorRegime,
@@ -207,9 +210,12 @@ export function ScenarioSelector({
   const [activeTab, setActiveTab] = useState<'scenarios' | 'history'>('scenarios');
   const [confirmClear, setConfirmClear] = useState(false);
 
-  const [formatMode, setFormatMode] = useState<'campaign-48m' | 'short-12m'>('campaign-48m');
+  const [formatMode, setFormatMode] = useState<'campaign-48m' | 'short-12m' | 'historical-crises'>('campaign-48m');
   const [selectedShortChallengeId, setSelectedShortChallengeId] = useState<ShortChallengeId>(
     'short-bcra-leliq-disarm'
+  );
+  const [selectedHistoricalId, setSelectedHistoricalId] = useState<HistoricalCrisisId>(
+    'historical-deficit-cero-2024'
   );
   const [selectedDifficulty, setSelectedDifficulty] =
     useState<ScenarioDifficultyId>('equilibrio-fragil');
@@ -427,9 +433,12 @@ export function ScenarioSelector({
   const topScore = mandateHistory.length > 0 ? mandateHistory[0].totalScore : null;
 
   const isShortFormat = formatMode === 'short-12m';
+  const isHistoricalFormat = formatMode === 'historical-crises';
   const activeScenario = isShortFormat
     ? getScenarioConfigById(selectedShortChallengeId)
-    : previewScenario;
+    : isHistoricalFormat
+      ? getScenarioConfigById(selectedHistoricalId)
+      : previewScenario;
   const baseInitial = activeScenario.initialState;
   const archetypeApplied = applyPresidentArchetypeToSnapshot(baseInitial, selectedArchetype);
   const s = selectedMinisterId
@@ -507,14 +516,18 @@ export function ScenarioSelector({
         </nav>
 
         <div className="hidden md:block text-xs text-slate-400 font-mono tabular-nums whitespace-nowrap shrink-0">
-          {isShortFormat ? 'Desafío Táctico · 12 Turnos' : 'Mandato Constitucional · 48 Meses'}
+          {isShortFormat
+            ? 'Desafío Táctico · 12 Turnos'
+            : isHistoricalFormat
+              ? 'Archivo Histórico · 4 Crisis Argentinas'
+              : 'Mandato Constitucional · 48 Meses'}
         </div>
       </header>
 
       <main className="flex-1 max-w-[1320px] w-full mx-auto px-6 py-3 flex flex-col">
         {activeTab === 'scenarios' ? (
           <>
-            {/* Compact Hero Framing + Role Switcher (BCRA vs Hacienda) + Format Switcher (48m vs 12m) */}
+            {/* Compact Hero Framing + Role Switcher (BCRA vs Hacienda) + Format Switcher */}
             <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3 pb-2.5 border-b border-[#1E2636]">
               <div className="max-w-2xl">
                 <div className="flex items-center gap-2 text-[11px] font-mono text-amber-400 mb-0.5">
@@ -526,7 +539,11 @@ export function ScenarioSelector({
                   <span aria-hidden="true">·</span>
                   <MacroTooltip tooltipKey={isShortFormat ? 'shortChallenges' : 'proceduralGenerator'} preferredPlacement="bottom">
                     <span className="text-slate-300">
-                      {isShortFormat ? 'Desafíos Cortos de 12 Turnos' : 'Generador Procedural de Herencia'}
+                      {isShortFormat
+                        ? 'Desafíos Cortos de 12 Turnos'
+                        : isHistoricalFormat
+                          ? 'Escenarios Históricos (2002 · 2016 · 2018 · 2024)'
+                          : 'Generador Procedural de Herencia'}
                     </span>
                   </MacroTooltip>
                 </div>
@@ -582,10 +599,10 @@ export function ScenarioSelector({
                     <button
                       type="button"
                       data-testid="mode-format-48m"
-                      aria-pressed={!isShortFormat}
+                      aria-pressed={formatMode === 'campaign-48m'}
                       onClick={() => setFormatMode('campaign-48m')}
                       className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        !isShortFormat
+                        formatMode === 'campaign-48m'
                           ? 'bg-amber-500 text-slate-950 font-semibold'
                           : 'text-slate-300 hover:text-slate-100'
                       }`}
@@ -606,7 +623,20 @@ export function ScenarioSelector({
                           : 'text-slate-300 hover:text-slate-100'
                       }`}
                     >
-                      Desafíos Rápidos (12 Turnos)
+                      Desafíos (12 Turnos)
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="mode-format-historical"
+                      aria-pressed={isHistoricalFormat}
+                      onClick={() => setFormatMode('historical-crises')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        isHistoricalFormat
+                          ? 'bg-amber-500 text-slate-950 font-semibold'
+                          : 'text-slate-300 hover:text-slate-100'
+                      }`}
+                    >
+                      Crisis Históricas (4)
                     </button>
                   </div>
                 </div>
@@ -722,6 +752,57 @@ export function ScenarioSelector({
                                 Meta: {challenge.shortChallengeSummary}
                               </div>
                             )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ) : isHistoricalFormat ? (
+                  <section aria-label="Escenarios Históricos Argentinos">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <h2 className="font-display text-sm font-semibold text-slate-100">
+                        01. Crisis Históricas Argentinas
+                      </h2>
+                      <span className="text-[11px] font-mono text-amber-400">
+                        BCRA / Hacienda
+                      </span>
+                    </div>
+
+                    <div className="space-y-2" data-testid="historical-crisis-selector">
+                      {HISTORICAL_CRISIS_LIST.map((crisis, idx) => {
+                        const active = selectedHistoricalId === crisis.id;
+                        return (
+                          <button
+                            key={crisis.id}
+                            type="button"
+                            data-testid={`historical-crisis-card-${crisis.id}`}
+                            aria-pressed={active}
+                            onClick={() => setSelectedHistoricalId(crisis.id as HistoricalCrisisId)}
+                            className={`w-full text-left p-3 rounded-md border transition-colors cursor-pointer ${
+                              active
+                                ? selectedRole === 'economy-minister'
+                                  ? 'bg-emerald-950/25 border-emerald-500/75'
+                                  : 'bg-amber-950/25 border-amber-500/75'
+                                : 'bg-[#0D111A] border-[#1E2636] hover:border-[#324059]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-display text-xs font-semibold text-slate-100">
+                                {idx + 1}. {crisis.name}
+                              </span>
+                              <span className="font-mono text-[10.5px] font-semibold text-amber-400 shrink-0 tabular-nums">
+                                {crisis.initialState.dateLabel}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-400 leading-snug">
+                              {crisis.summary}
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-mono tabular-nums text-slate-300">
+                              <span>IPC {formatNumber(crisis.initialState.monthlyInflation, 1)}%</span>
+                              <span>Res {formatUsdM(crisis.initialState.netReservesUsdM)}</span>
+                              <span>Brecha {formatNumber(crisis.initialState.fxGap, 1)}%</span>
+                              <span>{crisis.difficultyLabel}</span>
+                            </div>
                           </button>
                         );
                       })}
@@ -1113,12 +1194,18 @@ export function ScenarioSelector({
                       <span className="inline-flex items-center gap-1.5 text-amber-400 font-semibold">
                         <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>
-                          {isShortFormat ? 'Expediente Desafío Táctico' : 'Informe Confidencial de Transición'}
+                          {isShortFormat
+                            ? 'Expediente Desafío Táctico'
+                            : isHistoricalFormat
+                              ? 'Expediente Histórico Argentino'
+                              : 'Informe Confidencial de Transición'}
                         </span>
                       </span>
                       <span aria-hidden="true">·</span>
                       <span data-testid="dossier-code" className="text-slate-200 tabular-nums">
-                        {isShortFormat ? activeScenario.difficultyLabel : (meta?.dossierCode ?? 'EXP-2027')}
+                        {isShortFormat || isHistoricalFormat
+                          ? activeScenario.difficultyLabel
+                          : (meta?.dossierCode ?? 'EXP-2027')}
                       </span>
                       {normalizedSeed && (
                         <>
@@ -1131,7 +1218,7 @@ export function ScenarioSelector({
                           </span>
                         </>
                       )}
-                      {!isShortFormat && meta && (
+                      {!isShortFormat && !isHistoricalFormat && meta && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className={`font-semibold ${diffAccent.tierText}`}>
@@ -1143,9 +1230,11 @@ export function ScenarioSelector({
                       <span data-testid="diagnosis-start-month" className="text-slate-200 tabular-nums">
                         {isShortFormat
                           ? `12 Turnos (Mes ${s.month} → ${s.month + 11} · ${s.dateLabel})`
-                          : meta?.isEmergencyRelief
-                            ? `Relevo de Emergencia · Mes ${s.month}/48 (${s.dateLabel})`
-                            : `Inicio Mes 1/48 (${s.dateLabel})`}
+                          : isHistoricalFormat
+                            ? `Crisis Histórica · ${activeScenario.mandateLengthMonths ?? 48} Meses (${s.dateLabel})`
+                            : meta?.isEmergencyRelief
+                              ? `Relevo de Emergencia · Mes ${s.month}/48 (${s.dateLabel})`
+                              : `Inicio Mes 1/48 (${s.dateLabel})`}
                       </span>
                     </div>
 
@@ -1154,11 +1243,11 @@ export function ScenarioSelector({
                         data-testid="diagnosis-title"
                         className="font-display text-lg font-semibold tracking-tight text-slate-50 leading-snug"
                       >
-                        {isShortFormat
+                        {isShortFormat || isHistoricalFormat
                           ? activeScenario.name
                           : `Diagnóstico de Herencia: ${meta?.difficultyName ?? activeScenario.name}`}
                       </h2>
-                      {!isShortFormat && meta && (
+                      {!isShortFormat && !isHistoricalFormat && meta && (
                         <span className="text-xs text-slate-400">
                           Foco:{' '}
                           <strong className="text-slate-200" data-testid="diagnosis-focus">
@@ -1169,7 +1258,7 @@ export function ScenarioSelector({
                     </div>
                   </div>
 
-                  {!isShortFormat && (
+                  {!isShortFormat && !isHistoricalFormat && (
                     <button
                       type="button"
                       data-testid="reroll-scenario-btn"
@@ -1517,7 +1606,9 @@ export function ScenarioSelector({
                     <div className="text-[11px] font-mono text-emerald-400 font-semibold mb-0.5">
                       {isShortFormat
                         ? `Objetivos del Desafío (12 Turnos · Cierre Mes ${s.month + 11})`
-                        : `Objetivos de Victoria Adaptados (Cierre Mes 48 · ${TOTAL_MANDATE_MONTHS - s.month + 1}m)`}
+                        : isHistoricalFormat
+                          ? `Objetivos Históricos (${activeScenario.mandateLengthMonths ?? 48} Meses · ${s.dateLabel})`
+                          : `Objetivos de Victoria Adaptados (Cierre Mes 48 · ${TOTAL_MANDATE_MONTHS - s.month + 1}m)`}
                     </div>
                     {vt ? (
                       <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs font-mono tabular-nums text-slate-200">
@@ -1866,7 +1957,7 @@ export function ScenarioSelector({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
-                    {!isShortFormat && (
+                    {!isShortFormat && !isHistoricalFormat && (
                       <button
                         type="button"
                         onClick={handleReroll}
@@ -1878,7 +1969,13 @@ export function ScenarioSelector({
                     )}
                     <button
                       type="button"
-                      data-testid={isShortFormat ? 'start-short-challenge-btn' : 'start-generated-mandate-btn'}
+                      data-testid={
+                        isShortFormat
+                          ? 'start-short-challenge-btn'
+                          : isHistoricalFormat
+                            ? 'start-historical-crisis-btn'
+                            : 'start-generated-mandate-btn'
+                      }
                       onClick={() => {
                         const launchMeta = {
                           fiscalProgram:
@@ -1896,6 +1993,22 @@ export function ScenarioSelector({
                               selectedMinisterId ?? undefined
                             ),
                             'standard',
+                            selectedAnchor,
+                            selectedArchetype,
+                            normalizedSeed || null,
+                            selectedMinisterId,
+                            selectedRole,
+                            selectedAiBcraProfile,
+                            launchMeta
+                          );
+                        } else if (isHistoricalFormat) {
+                          onSelectScenario(
+                            createHistoricalCrisisScenario(
+                              selectedHistoricalId,
+                              selectedArchetype,
+                              selectedMinisterId ?? undefined
+                            ),
+                            selectedMode,
                             selectedAnchor,
                             selectedArchetype,
                             normalizedSeed || null,
@@ -1930,14 +2043,18 @@ export function ScenarioSelector({
                         {selectedRole === 'economy-minister'
                           ? isShortFormat
                             ? 'Iniciar Desafío en Hacienda (12 Turnos)'
-                            : selectedMode === 'sandbox'
-                              ? 'Iniciar Sandbox en Hacienda'
-                              : 'Asumir Ministerio de Economía'
+                            : isHistoricalFormat
+                              ? 'Asumir Hacienda en Crisis Histórica'
+                              : selectedMode === 'sandbox'
+                                ? 'Iniciar Sandbox en Hacienda'
+                                : 'Asumir Ministerio de Economía'
                           : isShortFormat
                             ? 'Iniciar Desafío (12 Turnos)'
-                            : selectedMode === 'sandbox'
-                              ? 'Iniciar Laboratorio Sandbox'
-                              : 'Asumir Presidencia del BCRA'}
+                            : isHistoricalFormat
+                              ? 'Asumir BCRA en Crisis Histórica'
+                              : selectedMode === 'sandbox'
+                                ? 'Iniciar Laboratorio Sandbox'
+                                : 'Asumir Presidencia del BCRA'}
                       </span>
                       <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </button>

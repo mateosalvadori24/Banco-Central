@@ -68,7 +68,17 @@ export type ShortChallengeId =
   | 'short-minister-debt-wall'
   | 'short-minister-federal-rigi';
 
-export type ScenarioId = LegacyScenarioId | ScenarioDifficultyId | ShortChallengeId;
+export type HistoricalCrisisId =
+  | 'historical-convertibilidad-2002'
+  | 'historical-cepo-2016'
+  | 'historical-fmi-2018'
+  | 'historical-deficit-cero-2024';
+
+export type ScenarioId =
+  | LegacyScenarioId
+  | ScenarioDifficultyId
+  | ShortChallengeId
+  | HistoricalCrisisId;
 
 export type ExchangeRegime = 'free-float' | 'crawling-peg' | 'strict-controls';
 
@@ -1054,12 +1064,22 @@ export interface PolicyDecision {
   sterilizationStrategy: SterilizationAuctionStrategy;
   /** 3-month USD Futures (ROFEX) selling intensity */
   rofexIntervention: RofexInterventionLevel;
+  /** Custom ROFEX / Matba USD futures intervention volume in USD Millions (0..3000) */
+  rofexCustomUsdM?: number;
+  /** ROFEX / Matba futures tenor in months (3M or 6M) */
+  rofexTenorMonths?: 3 | 6;
   /** Whether to grant Treasury monetary assistance (fiscal money printing) */
   treasuryAssistance: boolean;
   /** Etapa 5: Transactional USD currency competition (remonetización en dólares) */
   currencyCompetitionEnabled?: boolean;
   /** Etapa 5: Allow domestic USD credit to non-exporter sectors */
   usdCreditNonExportersEnabled?: boolean;
+  /** Bimonetarismo Transaccional Operativo (cuentas sueldo, QR, débito y cheques en Argendólares; se habilita con IPC < 2,5% x 3 turnos y reservas netas > 0) */
+  transactionalBimonetarismEnabled?: boolean;
+  /** Encaje diferenciado en USD sobre cuentas transaccionales en Argendólares (15..45%, base 25%) */
+  usdTransactionalEncajePct?: number;
+  /** Percepciones impositivas / Dólar Tarjeta (0..60%) para regular turismo emisivo y cuenta servicios */
+  dollarCardPerceptionPct?: number;
   /** Etapa 5: Share of Letras/LECAPs issuance indexed to CPI (CER %) vs Fixed Nominal Rate */
   cerIssuanceSharePct?: CerIssuanceSharePct;
   /** Etapa 5: Coordinated public utility tariff update pace with Economy Ministry */
@@ -1642,6 +1662,496 @@ export interface MacroSnapshot {
   fiscalProgram?: FiscalProgramId;
   /** Identidad institucional elegida en el BCRA */
   bcraIdentityName?: string;
+  /** Expansión Final: Geopolítica (Moody's/S&P/Fitch, MSCI, Washington-Beijing, Carry Trade) */
+  geopolitics?: GeopoliticsGlobalState;
+  /** Expansión Final: Microeconomía de la calle (Canuto/Argendólares, Costo Argentino ITCRM, Conflictividad Sectorial) */
+  microStreet?: MicroStreetState;
+  /** Expansión Final: Dinámica de Gabinete, Imagen Presidencial y Cumbre Mesa Chica */
+  cabinetDynamics?: CabinetDynamicsState;
+  /** Mecánicas Estructurales Argentinas (Silobolsas, BM/PBI & Cheques, Inflación Reprimida, Puts, Laboral/ANSES, Dólar Reposición) */
+  structuralMechanics?: StructuralMechanicsState;
+  /** Stock retenido en silobolsas (Millones de Tn) — espejo directo de structuralMechanics.silobolsasStock */
+  silobolsasStock?: number;
+  /** Colchón acumulado de inflación reprimida (%) — espejo directo de structuralMechanics.inflacionReprimida */
+  inflacionReprimida?: number;
+  /** Segunda ola de 5 mecánicas estructurales: Ciclo Ganadero, ROFEX vendido, Insumos Importados, Fondos Fiduciarios/Cajas Provinciales y Bimonetarismo Transaccional */
+  structuralWave2?: StructuralWave2State;
+  /** Stock Ganadero (Base 100) — espejo directo de structuralWave2.stockGanadero */
+  stockGanadero?: number;
+  /** Stock de Insumos Importados (%) — espejo directo de structuralWave2.stockInsumosImportadosPct */
+  stockInsumosImportados?: number;
+  /** Tercera ola de 5 mecánicas estructurales: Empresas Públicas, Crédito Privado/UVA, Turismo/Percepciones, Deuda Provincial Ley NY y Deuda Comercial/BOPREAL */
+  structuralWave3?: StructuralWave3State;
+  /** Déficit operativo mensual consolidado de empresas públicas (B ARS/mes, positivo = pérdida fiscal, ej. 0.25 = -$0,25 B/mes) */
+  deficitEmpresasPublicas?: number;
+  /** Crédito al Sector Privado (% PBI) — espejo sincronizado de crowding-in y préstamos UVA */
+  creditoPrivadoPBI?: number;
+  /** Stock de deuda comercial importadora acumulada (USD B) — espejo directo de commercialDebtStockUsdB */
+  deudaComercialImportadores?: number;
+}
+
+// --- Expansión Final: Geopolítica, Microeconomía Sectorial, Gabinete y Libro Blanco ---
+
+export type MsciClassification = 'standalone' | 'frontera' | 'emergente';
+
+export interface ThreeAgencyRatings {
+  moodys: string;
+  sp: string;
+  fitch: string;
+}
+
+export interface GeopoliticsGlobalState {
+  agencies: ThreeAgencyRatings;
+  msciStatus: MsciClassification;
+  selectiveDefaultActive: boolean;
+  tradeLinesClosed: boolean;
+  msciLastInflowUsdM: number;
+  lastMsciChangeLabel: string | null;
+  lastReviewMonth: number;
+  /** Washington vs. Beijing diplomatic tension (0..100) triggered by PBOC Swap or Chinese capital deals */
+  washingtonBeijingTensionPct: number;
+  imfTargetHardeningActive: boolean;
+  imfExtraReserveTargetUsdM: number;
+  imfReviewDelayTurns: number;
+  /** Short-term Carry Trade ("Capitales Golondrina") stock in local assets (USD M) */
+  carryTradeStockUsdM: number;
+  carryTradeMonthlyFlowUsdM: number;
+  carryTradeUnwindRiskPct: number;
+  carryTradeUnwindActive: boolean;
+  lastGeopoliticsNotice: string | null;
+}
+
+export type SectoralConflictType =
+  | 'none'
+  | 'camioneros-transporte'
+  | 'la-bancaria'
+  | 'mesa-de-enlace-lockout';
+
+export type SectoralConflictChoice = 'negotiate-concession' | 'hold-firm';
+
+export interface ActiveSectoralConflict {
+  type: Exclude<SectoralConflictType, 'none'>;
+  title: string;
+  unionOrChamber: string;
+  triggerReason: string;
+  turnsRemaining: number;
+  exportsImpactUsdM: number;
+  supplyInflationPp: number;
+  activityImpactPts: number;
+  fxGapImpactPp: number;
+  silobolsaRetainedUsdM: number;
+  resolvedChoice: SectoralConflictChoice | null;
+}
+
+export interface MicroStreetState {
+  /** Private USD outside the banking system ("Dólares del colchón / Canuto") in USD Billions */
+  mattressDollarsUsdB: number;
+  /** Private local USD deposits ("Argendólares") in USD Billions */
+  argendollarsDepositsUsdB: number;
+  /** Latest month USD channeled from mattress into local banks (USD Billions) */
+  lastMonthChanneledUsdB: number;
+  /** Annualized growth rate of domestic private USD credit (%) */
+  privateFxCreditGrowthPct: number;
+  /** True when ITCRM < 85 triggers Argentine Cost in Dollars alert */
+  costInDollarsAlert: boolean;
+  /** Monthly FX reserve outflow from outbound tourism & card spending abroad (USD M, positive = drain) */
+  outboundTourismDrainUsdM: number;
+  /** Competitiveness penalty on industrial SMEs & regional economies (activity pts) */
+  pymeCompetitivenessPenaltyPts: number;
+  /** Active specific sectoral conflict (Camioneros, La Bancaria, Mesa de Enlace) */
+  activeConflict: ActiveSectoralConflict | null;
+  lastMicroNotice: string | null;
+}
+
+export type CabinetMinistryId = 'capital-humano' | 'interior' | 'defensa-infraestructura';
+
+export interface CabinetSummitDilemma {
+  id: string;
+  month: number;
+  ministryId: CabinetMinistryId;
+  ministryName: string;
+  headline: string;
+  demandSummary: string;
+  concedeEffectSummary: string;
+  refuseEffectSummary: string;
+  fiscalCostTrn: number;
+  governabilityBonusPct: number;
+  approvalBonusPct: number;
+  status: 'pending' | 'conceded' | 'refused';
+}
+
+export interface PresidentialPressureDemand {
+  id: string;
+  month: number;
+  title: string;
+  description: string;
+  acceptSummary: string;
+  refuseSummary: string;
+  status: 'pending' | 'accepted' | 'refused';
+}
+
+export interface CabinetDynamicsState {
+  /** Presidential public approval rating (5..88%) */
+  presidentialApprovalPct: number;
+  /** Months left in the initial 6-month political honeymoon */
+  honeymoonMonthsLeft: number;
+  /** True when honeymoon ended and approval < 35% near elections */
+  presidentialPressureActive: boolean;
+  /** Active demand from Casa Rosada to soften adjustment */
+  presidentialDemand: PresidentialPressureDemand | null;
+  /** Quarterly Mesa Chica Cabinet Summit dilemma */
+  activeSummit: CabinetSummitDilemma | null;
+  lastSummitMonth: number;
+  /** Cumulative concessions made in Cabinet/Presidency */
+  concessionsCount: number;
+  lastCabinetNotice: string | null;
+}
+
+// --- Mecánicas Estructurales y Sistémicas de la Economía Argentina ---
+
+export type PutsExecutionChoice = 'honor-puts' | 'deny-puts';
+
+export interface PendingPutsExecutionDilemma {
+  triggeredMonth: number;
+  triggeredAmountTrn: number;
+  triggerReason: string;
+  estimatedEmissionTrn: number;
+  estimatedCountryRiskSpikeBps: number;
+  estimatedBondParityDropPts: number;
+}
+
+export interface StructuralMechanicsState {
+  // 1. Stock en Silobolsas y Arbitraje del Agro
+  /** Stock acumulado en silobolsas (Millones de Tn, rango 0..45) */
+  silobolsasStock: number;
+  /** Variación mensual del stock en silobolsas (+ retención / - liquidación, Mt) */
+  silobolsasDeltaMt: number;
+  /** Diferencial mensual: TEM en pesos menos expectativa de devaluación (crawling + brecha) en pp */
+  agroArbitrageSpreadPct: number;
+  /** Impacto directo sobre liquidación de divisas en el MULC del último turno (USD M) */
+  silobolsasFxImpactUsdM: number;
+  /** Alerta de retención activa cuando la tasa pierde frente a la expectativa cambiaria */
+  agroHoardingAlert: boolean;
+
+  // 2. Apretón Monetario y Cadena de Pagos
+  /** PBI nominal anualizado de referencia para computar Base Monetaria / PBI (Billones ARS) */
+  nominalGdpAnnualTrn: number;
+  /** Relación Base Monetaria / PBI (%) */
+  baseMoneyToGdpPct: number;
+  /** Índice de Cheques Rechazados (% del volumen compensado, normal ~1,1%) */
+  bouncedChecksIndexPct: number;
+  /** Alerta de estrangulamiento de cadena de pagos PyME (BM/PBI por debajo del umbral operativo) */
+  paymentChainAlert: boolean;
+  /** Freno mensual sobre actividad comercial PyME (pts) */
+  paymentChainActivityDragPts: number;
+
+  // 3. Colchón de Inflación Reprimida
+  /** Inflación reprimida acumulada por atraso tarifario, combustibles y tipo de cambio (%) */
+  inflacionReprimida: number;
+  /** Variación neta del colchón en el último turno (pp) */
+  repressedDeltaPct: number;
+  /** Inflación reprimida liberada al IPC mensual en el último turno (pp) */
+  repressedReleasedThisTurnPp: number;
+  /** Motivo de la liberación o acumulación reciente */
+  repressedStatusNote: string;
+  /** Alerta cuando el colchón supera 8% o se está liberando al IPC */
+  repressedAlert: boolean;
+
+  // 4. Descalce Bancario y Seguros de Liquidez (Puts)
+  /** Stock vigente de Puts del BCRA sobre bonos soberanos en cartera bancaria (Billones ARS) */
+  putsStockTrn: number;
+  /** Exposición de la cartera bancaria a títulos del Tesoro (% de activos) */
+  bankSovereignExposurePct: number;
+  /** Paridad promedio mark-to-market de bonos del Tesoro en cartera bancaria (Base 100) */
+  treasuryBondParityPct: number;
+  /** Probabilidad / riesgo de ejecución de Puts (0..100%) */
+  putsRiskPct: number;
+  /** Alerta activa de descalce / riesgo de ejecución de Puts */
+  putsAlert: boolean;
+  /** Cooldown para evitar disparos repetidos consecutivos de Puts */
+  putsCooldownTurns: number;
+  /** Dilema interactivo pendiente si los bancos solicitan ejecutar Puts */
+  pendingPutsExecution: PendingPutsExecutionDilemma | null;
+  /** Último aviso operativo sobre Puts / descalce bancario */
+  lastPutsNotice: string | null;
+
+  // 5. Mercado Laboral Dual y Caja Previsional (ANSES)
+  /** Índice de Empleo Privado Registrado (Base 100) */
+  formalPrivateEmploymentIdx: number;
+  /** Participación de Empleo Informal / Monotributo (% de la fuerza laboral) */
+  informalEmploymentSharePct: number;
+  /** Variación mensual de informalidad (pp) */
+  informalityDeltaPp: number;
+  /** Impacto mensual sobre aportes a ANSES y resultado fiscal primario (Billones ARS; <0 erosión) */
+  ansesBalanceImpactTrn: number;
+  /** Alerta de desplazamiento laboral hacia la informalidad y deterioro de ANSES */
+  laborInformalityAlert: boolean;
+
+  // 6. Efecto "Dólar de Reposición" (Brecha > 25%)
+  /** Activo cuando la brecha cambiaria supera el 25% */
+  replacementDollarActive: boolean;
+  /** Porcentaje estimado de listas mayoristas/importadas referenciadas a MEP/CCL (%) */
+  replacementDollarSharePct: number;
+  /** Sobrecarga directa sobre el IPC mensual por fijación a dólar financiero (pp) */
+  replacementDollarInflationPp: number;
+
+  /** Resumen de alertas estructurales activas del turno */
+  activeAlertsSummary: string[];
+}
+
+// --- Segunda Ola: 5 Mecánicas Estructurales Jurisdiccionales ---
+
+export type BeefPolicyMode = 'mercado-libre' | 'cuotificar-cortes' | 'credito-retencion';
+
+export type LivestockCyclePhase = 'equilibrio' | 'liquidacion' | 'retencion' | 'rebote-escasez';
+
+export type TrustFundId = 'vial' | 'transporte-interior' | 'desarrollo-regional';
+
+export type ProvincialPensionTransfersMode = 'en-tiempo-y-forma' | 'pisar-giros';
+
+export interface StructuralWave2State {
+  // 1. Ciclo Ganadero y Precio de la Carne en el IPC
+  /** Stock ganadero nacional (Base 100, rango 65..125) */
+  stockGanadero: number;
+  /** Fase actual del ciclo ganadero */
+  livestockPhase: LivestockCyclePhase;
+  /** Turnos consecutivos de liquidación de vientres */
+  livestockLiquidationStreak: number;
+  /** Cola de 6 turnos de rebote futuro del precio de la carne por liquidación previa (pp IPC) */
+  meatReboundQueuePp: number[];
+  /** Impacto directo de la carne sobre el IPC del último turno (pp; <0 alivio por liquidación, >0 rebote) */
+  meatPriceDeltaIpcPp: number;
+  /** Política ganadera activa del Ministro de Economía */
+  activeBeefPolicyMode: BeefPolicyMode;
+  /** Alerta de liquidación severa o rebote cárnico inminente */
+  livestockAlert: boolean;
+  /** Nota descriptiva del ciclo ganadero */
+  livestockStatusNote: string;
+
+  // 2. Mercado de Futuros (ROFEX / Matba) y Posición Vendida del BCRA
+  /** Posición vendida abierta total del BCRA en futuros ROFEX / Matba (USD M) */
+  rofexSoldPositionUsdM: number;
+  /** Strike promedio ponderado de los contratos vendidos ($/USD) */
+  rofexAvgStrikeFx: number;
+  /** Plazo máximo abierto en cartera ROFEX (0, 3 o 6 meses) */
+  rofexMaxTenorMonths: number;
+  /** Riesgo mark-to-market de emisión endógena ante un salto cambiario de +25% (Billones ARS) */
+  rofexMarkToMarketEmissionRiskTrn: number;
+  /** Emisión endógena efectiva pagada al vencimiento de contratos en el último turno (Billones ARS) */
+  rofexLastSettlementEmissionTrn: number;
+  /** Anclaje de brecha/expectativas logrado hoy por futuros sin gastar reservas (pp) */
+  rofexExpectationAnchorPp: number;
+  /** Alerta por sobre-exposición vendida o emisión endógena ROFEX */
+  rofexAlert: boolean;
+
+  // 3. Stock de Insumos Importados y Cuellos de Botella Industriales
+  /** Inventario de insumos importados en fábricas (%, rango 0..100) */
+  stockInsumosImportadosPct: number;
+  /** Turnos consecutivos con trabas / plazos largos MULC consumiendo inventario */
+  importSqueezeTurns: number;
+  /** Suspensiones industriales activas (a partir del 3er turno de cuello de botella) */
+  industrialSuspensionsActive: boolean;
+  /** Freno sobre Actividad / PBI por cuello de botella industrial (pts) */
+  industrialBottleneckActivityDragPts: number;
+  /** Alivio activo por pagos con dólares propios (BOPREAL / blanqueo / competencia) */
+  ownUsdImportsReliefActive: boolean;
+  /** Alerta de stock crítico o suspensiones fabriles */
+  industrialInputsAlert: boolean;
+
+  // 4. Auditoría de Fondos Fiduciarios y Cajas Previsionales Provinciales (13 provincias)
+  /** Fondos fiduciarios discrecionales auditados y disueltos por el Ministro */
+  dissolvedTrustFunds: TrustFundId[];
+  /** Ahorro fiscal estructural limpio acumulado por disolución (% PBI, hasta +0,30% PBI) */
+  trustFundsFiscalSavingGdpPct: number;
+  /** Aviso reciente de auditoría de fondos fiduciarios */
+  lastTrustFundNotice: string | null;
+  /** Modalidad activa de giros compensatorios ANSES a las 13 cajas provinciales no transferidas */
+  provincialPensionTransfersMode: ProvincialPensionTransfersMode;
+  /** Reclamos judiciales acumulados ante la Corte Suprema por giros pisados (0..13) */
+  corteSupremaReclamosCount: number;
+  /** Bloqueo legislativo activo de bloques provinciales en el Senado */
+  senateFederalBlockadeActive: boolean;
+  /** Alerta de conflicto federal / judicialización en Corte Suprema */
+  federalPensionAlert: boolean;
+
+  // 5. Bimonetarismo Operativo y Competencia de Monedas
+  /** Racha consecutiva de turnos con IPC < 2,5% y Reservas Netas > 0 (requiere 3 para habilitar) */
+  lowInflationPositiveReservesStreak: number;
+  /** Habilitado para activar Bimonetarismo Transaccional (cuentas sueldo, QR, débito y cheques en Argendólares) */
+  transactionalBimonetarismUnlocked: boolean;
+  /** Estado activo del Bimonetarismo Transaccional */
+  transactionalBimonetarismEnabled: boolean;
+  /** Encaje diferenciado en USD para cuentas transaccionales en Argendólares (%) */
+  usdTransactionalEncajePct: number;
+  /** Tasa de bimonetarismo transaccional de la economía (0..65%) */
+  transactionalBimonetarismPct: number;
+  /** Capacidad residual de señoreaje / financiamiento vía emisión de pesos (100% -> 40%) */
+  seigniorageCapacityPct: number;
+  /** Penalización directa sobre reservas por déficit fiscal con señoreaje reducido (USD M) */
+  bimonetarismFiscalReservesHitUsdM: number;
+  /** Sobrecarga directa sobre Riesgo País por déficit fiscal con señoreaje reducido (pb) */
+  bimonetarismFiscalCountryRiskBps: number;
+  /** Alerta cuando hay déficit fiscal bajo bimonetarismo avanzado */
+  bimonetarismAlert: boolean;
+
+  /** Alertas activas consolidadas de las 5 mecánicas */
+  activeAlertsSummary: string[];
+}
+
+// --- Tercera Ola de 5 Mecánicas Estructurales Jurisdiccionales ---
+
+export type StateEnterpriseId = 'aerolineas' | 'aysa' | 'trenes' | 'enarsa' | 'correo';
+
+export type StateEnterpriseStatus = 'deficit' | 'sanitizing' | 'balanced' | 'privatized';
+
+export interface StateEnterpriseRecord {
+  id: StateEnterpriseId;
+  name: string;
+  shortLabel: string;
+  status: StateEnterpriseStatus;
+  /** Déficit mensual actual (B ARS/mes, 0 cuando equilibrada o privatizada) */
+  monthlyDeficitTrn: number;
+  /** Déficit mensual inicial de referencia (B ARS/mes) */
+  initialDeficitTrn: number;
+  /** Turnos de saneamiento transcurridos (0..3) */
+  sanitizingTurnsDone: number;
+  /** Ingreso extraordinario en dólares al privatizar/concesionar (USD M) */
+  privatizationProceedsUsdM: number;
+  /** Gremio específico que activa huelga al privatizar */
+  unionName: string;
+  /** Umbral mínimo de apoyo parlamentario (%) requerido para Ley de Privatización */
+  minCongressPct: number;
+}
+
+export interface ActiveEnterpriseStrike {
+  enterpriseId: StateEnterpriseId;
+  unionName: string;
+  turnsRemaining: number;
+  activityDragPts: number;
+}
+
+export type ProvincialBailoutChoice = 'bailout-advance' | 'no-bailout';
+
+export interface PendingProvincialBailoutDilemma {
+  provinceName: string;
+  debtDueUsdM: number;
+  contagionRiskBps: number;
+  bailoutFiscalCostTrn: number;
+  triggeredMonth: number;
+  reason: string;
+}
+
+export interface BoprealMaturityTranche {
+  id: string;
+  issuedMonth: number;
+  maturityMonth: number;
+  tenorMonths: 24 | 36;
+  amountUsdM: number;
+}
+
+export interface StructuralWave3State {
+  // 1. Balance de Empresas Públicas, Saneamiento y Privatizaciones
+  enterprises: StateEnterpriseRecord[];
+  /** Déficit consolidado mensual de empresas públicas (B ARS/mes, ej. 0.25 => -$0,25 B/mes) */
+  deficitEmpresasPublicas: number;
+  /** Ingresos acumulados en dólares por privatizaciones / concesiones aprobadas por Ley (USD M) */
+  totalPrivatizationProceedsUsdM: number;
+  /** Huelgas sectoriales específicas activas por privatizaciones */
+  activeEnterpriseStrikes: ActiveEnterpriseStrike[];
+  lastEnterpriseNotice: string | null;
+  enterprisesAlert: boolean;
+
+  // 2. Mercado de Crédito Privado (Crowding In) y Préstamos Hipotecarios UVA
+  /** Crédito al Sector Privado (% PBI) */
+  creditoPrivadoPBI: number;
+  /** Participación de crédito productivo PyME dentro del crédito privado (%) */
+  smeCreditSharePct: number;
+  /** Stock acumulado de préstamos hipotecarios UVA (% PBI) */
+  uvaMortgageStockGdpPct: number;
+  /** Índice sectorial de construcción impulsado por crédito hipotecario (Base 100) */
+  constructionIndex: number;
+  /** Morosidad hipotecaria UVA (%) */
+  uvaDelinquencyPct: number;
+  /** Presión política en el Congreso para congelar cuotas UVA por ley (0..100%) */
+  uvaCongressFreezePressurePct: number;
+  /** Si el crowding-in crediticio está activo este turno */
+  crowdingInActive: boolean;
+  /** Alerta de descalce UVA / congelamiento legislativo */
+  uvaMismatchAlert: boolean;
+
+  // 3. Cuenta Servicios, Turismo Emisivo y Percepciones Cambiarias
+  /** Saldo mensual de Cuenta Servicios y Turismo Emisivo (USD M/mes, negativo = drenaje) */
+  servicesAndTourismBalanceUsdM: number;
+  /** Alícuota activa de Percepciones Impositivas / Dólar Tarjeta (0..60%) */
+  dollarCardPerceptionPct: number;
+  /** Tipo de cambio efectivo Dólar Tarjeta (ARS/USD) */
+  implicitDollarCardFx: number;
+  /** Recaudación fiscal mensual generada por percepciones para ARCA (B ARS/mes) */
+  perceptionFiscalRevenueTrn: number;
+  /** Fricción con el FMI y calificadoras por desdoblamiento implícito (0..100) */
+  imfPerceptionFrictionScore: number;
+  tourismDrainAlert: boolean;
+
+  // 4. Deuda Provincial Bajo Ley NY y Efecto Contagio Soberano
+  /** Índice de Solvencia Provincial agregada (0..100) */
+  provincialSolvencyIndex: number;
+  /** Provincia bajo mayor estrés financiero de deuda externa Ley NY */
+  atRiskProvinceName: string;
+  /** Dilema activo de salvataje cuando una provincia entra en riesgo de default Ley NY */
+  pendingProvincialBailout: PendingProvincialBailoutDilemma | null;
+  /** Contagio soberano acumulado por defaults provinciales no rescatados (pb) */
+  lastProvincialContagionBps: number;
+  /** Cantidad de defaults provinciales acumulados */
+  provincialDefaultsCount: number;
+  /** Cantidad de salvatajes / adelantos otorgados */
+  provincialBailoutsCount: number;
+  lastProvincialDebtNotice: string | null;
+  provincialDebtAlert: boolean;
+
+  // 5. Stock de Deuda Comercial Importadora y Emisión de BOPREAL (24-36M)
+  /** Stock de deuda comercial importadora acumulada (USD B) */
+  deudaComercialImportadores: number;
+  /** Disponibilidad de líneas de crédito comercial externo para importadores (20..100%) */
+  tradeCreditLinesPct: number;
+  /** Sobrecosto en insumos importados por deuda atrasada (%) */
+  importedInputCostSurchargePct: number;
+  /** Cronograma de vencimientos BOPREAL emitidos a 24-36 meses */
+  boprealMaturitiesSchedule: BoprealMaturityTranche[];
+  /** Total de vencimientos BOPREAL comprometidos en horizonte 24-36M (USD M) */
+  boprealCommittedUsdM: number;
+  /** Último pago en USD realizado por vencimiento de un tramo BOPREAL (USD M) */
+  boprealLastMaturityPaidUsdM: number;
+  commercialDebtAlert: boolean;
+
+  /** Alertas consolidadas de las 5 mecánicas de Ola 3 */
+  activeAlertsSummary: string[];
+}
+
+export type DoctrinalArchetypeId =
+  | 'estabilizador-ortodoxo'
+  | 'desarrollista-pragmatico'
+  | 'arquitecto-reformista'
+  | 'bombero-de-crisis'
+  | 'guardian-de-reservas'
+  | 'heterodoxo-expansivo';
+
+export interface WhitePaperComparisonRow {
+  label: string;
+  day1Value: string;
+  finalValue: string;
+  deltaLabel: string;
+  tone: 'positive' | 'negative' | 'neutral';
+}
+
+export interface ManagementWhitePaper {
+  archetypeId: DoctrinalArchetypeId;
+  archetypeTitle: string;
+  archetypeSubtitle: string;
+  archetypeRationale: string;
+  comparisonRows: WhitePaperComparisonRow[];
+  globalScore: number;
+  seedCode: string;
+  exportableText: string;
 }
 
 export interface SefycSupervisionState {
@@ -1996,6 +2506,12 @@ export interface EconomyMinisterPolicy {
   smvmUpdateMode?: SmvmUpdateMode;
   /** Secretaría de Producción/Trabajo: Homologación de Paritarias Sectoriales */
   wageBargainingMode?: WageBargainingHomologationMode;
+  /** Comercio / Agro: Política ganadera y cortes populares */
+  beefPolicyMode?: BeefPolicyMode;
+  /** Hacienda / Federalismo: Giros compensatorios ANSES a 13 cajas provinciales no transferidas */
+  provincialPensionTransfersMode?: ProvincialPensionTransfersMode;
+  /** Hacienda / Externas: Percepciones impositivas sobre turismo y consumos en moneda extranjera / Dólar Tarjeta (0..60%) */
+  dollarCardPerceptionPct?: number;
 }
 
 export interface EconomyMinisterModeState {

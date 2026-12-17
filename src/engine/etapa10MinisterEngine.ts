@@ -1475,7 +1475,24 @@ export function submitMinisterLawWithTrack(
   }
 
   // track === 'ley'
-  if (supportPct >= meta.minCongressSupportPct) {
+  const senateBlockadePenalty = current.structuralWave2?.senateFederalBlockadeActive ? 10 : 0;
+  const requiredSupportPct = meta.minCongressSupportPct + senateBlockadePenalty;
+  if (senateBlockadePenalty > 0 && supportPct < requiredSupportPct) {
+    const reclamos = current.structuralWave2?.corteSupremaReclamosCount ?? 2;
+    const notice = `Bloqueo federal en el Senado: los gobernadores frenaron "${meta.shortLabel}" por giros pisados a Cajas Provinciales (${reclamos} reclamos en Corte Suprema; requiere ${requiredSupportPct}% de apoyo o regularizar giros ANSES).`;
+    return {
+      executed: false,
+      notice,
+      updatedSnapshot: withUpdatedAdvanced(
+        current,
+        proposalId === 'presupuesto-equilibrado' ? { budgetRejectedByCongress: true } : {},
+        notice,
+        {},
+        { lastLegislativeNotice: notice }
+      ),
+    };
+  }
+  if (supportPct >= requiredSupportPct) {
     const nextBills: PendingLegislativeBill[] = [
       ...adv.pendingBills,
       {

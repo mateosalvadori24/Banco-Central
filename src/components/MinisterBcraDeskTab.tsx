@@ -9,12 +9,14 @@ import {
 } from 'lucide-react';
 import { AI_BCRA_PROFILES, normalizeMinisterModeState } from '../engine/aiCounterpart';
 import { normalizeMinisterAdvancedState } from '../engine/etapa10MinisterEngine';
+import { normalizeStructuralWave2State } from '../engine/structuralWave2Engine';
+import { normalizeStructuralWave3State } from '../engine/structuralWave3Engine';
 import type {
   HaciendaBcraNegotiationAction,
   MacroSnapshot,
   TreasuryFxPurchaseSource,
 } from '../simulation/types';
-import { formatUsdM } from '../utils/formatters';
+import { formatInteger, formatNumber, formatUsdM } from '../utils/formatters';
 
 export interface MinisterBcraDeskTabProps {
   current: MacroSnapshot;
@@ -100,6 +102,82 @@ export function MinisterBcraDeskTab({
             </div>
           </div>
         </div>
+
+        {/* Read-only visibility: Posición Vendida ROFEX / Matba & Deuda Comercial / BOPREAL del BCRA */}
+        {(() => {
+          const w2 = normalizeStructuralWave2State(current.structuralWave2, current);
+          const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
+          const nextMaturity = w3.boprealMaturitiesSchedule[0];
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <div
+                data-testid="minister-rofex-visibility"
+                className={`rounded-md border p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+                  w2.rofexAlert
+                    ? 'border-amber-500/45 bg-amber-950/20'
+                    : 'border-slate-800 bg-slate-900/50'
+                }`}
+              >
+                <div className="space-y-0.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-sans font-semibold">
+                    Futuros ROFEX / Matba (Solo lectura)
+                  </div>
+                  <div className="text-slate-200">
+                    Vendido:{' '}
+                    <strong className={w2.rofexSoldPositionUsdM >= 2000 ? 'text-amber-300' : 'text-sky-300'}>
+                      USD {formatInteger(w2.rofexSoldPositionUsdM)}M
+                    </strong>{' '}
+                    · Strike ${formatNumber(w2.rofexAvgStrikeFx, 0)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] text-slate-400 font-sans">Riesgo emisión (+25% FX)</div>
+                  <div className={w2.rofexMarkToMarketEmissionRiskTrn >= 1.5 ? 'text-red-400 font-semibold' : 'text-slate-200 font-semibold'}>
+                    +${formatNumber(w2.rofexMarkToMarketEmissionRiskTrn, 2)} B
+                    {w2.rofexLastSettlementEmissionTrn > 0 && (
+                      <span className="text-red-300 ml-1">
+                        (vto +${formatNumber(w2.rofexLastSettlementEmissionTrn, 2)} B)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                data-testid="minister-bopreal-visibility"
+                className={`rounded-md border p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+                  w3.commercialDebtAlert
+                    ? 'border-amber-500/45 bg-amber-950/20'
+                    : 'border-slate-800 bg-slate-900/50'
+                }`}
+              >
+                <div className="space-y-0.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-sans font-semibold">
+                    Deuda Comercial Imp. y BOPREAL (Solo lectura)
+                  </div>
+                  <div className="text-slate-200">
+                    Stock:{' '}
+                    <strong className={w3.deudaComercialImportadores >= 12 ? 'text-red-400' : w3.deudaComercialImportadores >= 7 ? 'text-amber-300' : 'text-emerald-300'}>
+                      USD {formatNumber(w3.deudaComercialImportadores, 1)}B
+                    </strong>{' '}
+                    · Líneas {w3.tradeCreditLinesPct}%
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] text-slate-400 font-sans">BOPREAL (24–36M)</div>
+                  <div className="text-sky-300 font-semibold">
+                    {formatUsdM(w3.boprealCommittedUsdM)}
+                    {nextMaturity && (
+                      <span className="text-slate-400 ml-1 font-normal">
+                        (M{nextMaturity.maturityMonth})
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Actions log */}
         <div className="rounded-md border border-slate-800 bg-slate-950/60 p-2.5">

@@ -69,10 +69,12 @@ import type {
   NormativaComAState,
   PlayerRole,
   PolicyDecision,
+  PutsExecutionChoice,
   RegionalBlocId,
   RigiProjectId,
   RoadshowSpeechTone,
   RofexContract,
+  SectoralConflictChoice,
   SovereignBuybackSource,
   StateEntityAgreementId,
   TreasuryFxPurchaseSource,
@@ -96,12 +98,14 @@ import { BoardMinutesCard } from './BoardMinutesCard';
 import { CapitalMarketsPanel } from './CapitalMarketsPanel';
 import { FiscalCoordinationPanel } from './FiscalCoordinationPanel';
 import { MacroTooltip } from './MacroTooltip';
+import { MicroStreetConflictCard } from './MicroStreetConflictCard';
 import { MinisterAccountsDebtTab } from './MinisterAccountsDebtTab';
 import { MinisterBcraDeskTab } from './MinisterBcraDeskTab';
 import { MinisterExternasTab } from './MinisterExternasTab';
 import { MinisterLegislacionTab } from './MinisterLegislacionTab';
 import { QuantitativeAnalysisPanel } from './QuantitativeAnalysisPanel';
 import { RofexImpliedCurveCard } from './RofexImpliedCurveCard';
+import { StructuralMechanicsPanel } from './StructuralMechanicsPanel';
 import {
   buildInflationFanChart,
   buildMaturityHeatmap12M,
@@ -202,6 +206,12 @@ interface MacroChartsPanelProps {
   onNegotiateWithBcra?: (action: HaciendaBcraNegotiationAction) => void;
   onProposeJointBcraPact?: () => void;
   onSelectStatementTemplate?: (text: string) => void;
+  onResolveSectoralConflict?: (choice: SectoralConflictChoice) => void;
+  onResolvePutsExecution?: (choice: PutsExecutionChoice) => void;
+  onDissolveTrustFund?: (fundId: import('../simulation/types').TrustFundId) => void;
+  onSanitizeEnterprise?: (enterpriseId: import('../simulation/types').StateEnterpriseId) => void;
+  onPrivatizeEnterprise?: (enterpriseId: import('../simulation/types').StateEnterpriseId) => void;
+  onResolveProvincialBailout?: (choice: import('../simulation/types').ProvincialBailoutChoice) => void;
   isGhostBarOpen?: boolean;
   speechTone?: MinisterSpeechTone;
   onSpeechToneChange?: (tone: MinisterSpeechTone) => void;
@@ -480,6 +490,12 @@ export function MacroChartsPanel({
   onNegotiateWithBcra,
   onProposeJointBcraPact,
   onSelectStatementTemplate,
+  onResolveSectoralConflict,
+  onResolvePutsExecution,
+  onDissolveTrustFund,
+  onSanitizeEnterprise,
+  onPrivatizeEnterprise,
+  onResolveProvincialBailout,
   isGhostBarOpen = false,
   speechTone = 'tecnico-tranquilizador',
   onSpeechToneChange,
@@ -1183,6 +1199,7 @@ export function MacroChartsPanel({
           ) : (
             <BCRAExternasTab
               current={latestSnapshot}
+              boardMode={boardMode}
               activeAgreement={activeAgreement}
               lastDiplomacyNotice={lastDiplomacyNotice}
               onToggleChinaSwapFreeUse={(action) => onToggleChinaSwapFreeUse?.(action)}
@@ -1204,6 +1221,10 @@ export function MacroChartsPanel({
               onSubmitLawWithTrack={onSubmitLawWithTrack}
               onToggleBudgetReconduction={onToggleBudgetReconduction}
               onSignRegionalPact={onSignRegionalPact}
+              onDissolveTrustFund={onDissolveTrustFund}
+              onSanitizeEnterprise={onSanitizeEnterprise}
+              onPrivatizeEnterprise={onPrivatizeEnterprise}
+              onResolveProvincialBailout={onResolveProvincialBailout}
             />
           ) : (
             <BCRANormativaTab
@@ -2809,6 +2830,23 @@ export function MacroChartsPanel({
           </div>
         </div>
       </section>
+
+      {/* Microeconomía de la Calle: Argendólares/Colchón, Costo Argentino y Conflictividad Sectorial */}
+      <MicroStreetConflictCard
+        current={latestSnapshot}
+        boardMode={boardMode}
+        onResolveSectoralConflict={onResolveSectoralConflict}
+        disabled={disabled}
+      />
+
+      {/* Radar Estructural Argentino: Mecánicas Sistémicas */}
+      <StructuralMechanicsPanel
+        current={latestSnapshot}
+        activeRofexContracts={activeRofexContracts}
+        boardMode={boardMode}
+        onResolvePutsExecution={onResolvePutsExecution}
+        disabled={disabled}
+      />
 
       {/* Compact Historical Ledger Table including REM & ITCRM */}
       <div className="border-t border-[#1E2636] flex-1 flex flex-col">
