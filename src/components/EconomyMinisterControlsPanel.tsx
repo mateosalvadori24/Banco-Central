@@ -9,11 +9,7 @@ import {
   Factory,
   Flame,
   FlaskConical,
-  Gavel,
-  Handshake,
   Scale,
-  ScrollText,
-  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -23,16 +19,13 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  MINISTER_LEGISLATIVE_PROPOSAL_LIST,
   normalizeEconomyMinisterPolicy,
   normalizeMinisterModeState,
 } from '../engine/aiCounterpart';
 import {
   DEREGULATION_LIST,
-  REGIONAL_BLOC_LIST,
   RIGI_PROJECT_LIST,
   computeAuctionLiveMetrics,
-  computeRegionalFiscalBoard,
   computeTaxMatrixEffects,
   computeWeightedRetentionsPct,
   normalizeDifferentiatedRetentions,
@@ -57,17 +50,14 @@ import type {
   DisaggregatedTaxMatrix,
   DistortiveTaxCutLevel,
   EconomyMinisterPolicy,
-  FgsMarketSupportMode,
   GameMode,
   GananciasSalariosMode,
   IvaRebateMode,
   LegislativeTrackMode,
   MacroSnapshot,
-  MinisterLegislativeProposalId,
   PensionMobilityFormula,
   PolicyDecision,
   ProductiveCreditLineMode,
-  RegionalBlocId,
   RigiProjectId,
   SandboxShockId,
   SmvmUpdateMode,
@@ -87,21 +77,16 @@ interface EconomyMinisterControlsPanelProps {
   boardMode: BoardComplexityMode;
   disabled: boolean;
   onMinisterPolicyChange: (patch: Partial<EconomyMinisterPolicy>) => void;
-  onMinisterLegislativeVote: (
-    proposalId: MinisterLegislativeProposalId,
-    track?: LegislativeTrackMode
-  ) => void;
   // Etapa 10 & Secretarías operational callbacks
   onLaunchExportWindow?: () => void;
   onLaunchTaxMoratoria?: () => void;
   onLaunchBlanqueo?: () => void;
   onApproveRigiProject?: (projectId: RigiProjectId) => void;
   onEnactDeregulation?: (packageId: DeregulationPackageId, track: LegislativeTrackMode) => void;
-  onSignRegionalPact?: (blocId: RegionalBlocId) => void;
-  onToggleBudgetReconduction?: () => void;
   onSettleCammesaDebt?: (method: 'cash' | 'bond') => void;
   onLaunchEnergyPlan?: () => void;
   onOpenAccountsDebtTab?: () => void;
+  onOpenLegislacionTab?: () => void;
   onInjectSandboxShock?: (shockId: SandboxShockId) => void;
   lastSandboxNotice?: string | null;
 }
@@ -124,7 +109,7 @@ const SUB_TABS: Array<{ id: MinisterSubTab; label: string; shortHint: string }> 
   { id: 'energia', label: 'Energía', shortHint: 'Tarifas, CAMMESA y Plan Gas' },
   { id: 'comercio', label: 'Comercio', shortHint: 'Retenciones, RIGI y Desregulación' },
   { id: 'trabajo', label: 'Trabajo', shortHint: 'Paritarias, SMVM y ANSES' },
-  { id: 'federal', label: 'Provincias', shortHint: '5 Bloques y Congreso' },
+  { id: 'federal', label: 'Provincias', shortHint: 'Transferencias y Enlace Federal' },
 ];
 
 export function EconomyMinisterControlsPanel({
@@ -135,17 +120,15 @@ export function EconomyMinisterControlsPanel({
   boardMode,
   disabled,
   onMinisterPolicyChange,
-  onMinisterLegislativeVote,
   onLaunchExportWindow,
   onLaunchTaxMoratoria,
   onLaunchBlanqueo,
   onApproveRigiProject,
   onEnactDeregulation,
-  onSignRegionalPact,
-  onToggleBudgetReconduction,
   onSettleCammesaDebt,
   onLaunchEnergyPlan,
   onOpenAccountsDebtTab,
+  onOpenLegislacionTab,
   onInjectSandboxShock,
   lastSandboxNotice,
 }: EconomyMinisterControlsPanelProps) {
@@ -175,7 +158,6 @@ export function EconomyMinisterControlsPanel({
   const treasuryCashTrn = current.treasuryAccountBalanceTrn ?? 0;
   const treasuryFxUsdM = current.treasuryFxBufferUsdM ?? 0;
   const legTrack: LegislativeTrackMode = mPolicy.legislativeTrack ?? 'ley';
-  const fgsMode: FgsMarketSupportMode = mPolicy.fgsMarketSupportMode ?? 'none';
   const tariffSeg: TariffSegmentationMode =
     mPolicy.tariffSegmentationMode ?? 'tarifa-social-focalizada';
   const payrollCutLevel: DistortiveTaxCutLevel = mPolicy.payrollChequeCutLevel ?? 0;
@@ -187,7 +169,6 @@ export function EconomyMinisterControlsPanel({
 
   const taxFx = computeTaxMatrixEffects(current, mPolicy, adv.informalityPct ?? 38.5);
   const auctionMetrics = computeAuctionLiveMetrics(current, mPolicy, projectedNext);
-  const regionalBoard = computeRegionalFiscalBoard(current, mPolicy);
 
   const activeRigiUsdM = adv.rigiProjects.reduce((acc, p) => {
     if (p.status !== 'active') return acc;
@@ -950,41 +931,6 @@ export function EconomyMinisterControlsPanel({
                   </label>
                 </div>
               )}
-            </div>
-
-            {/* Coordinación ANSES (FGS) */}
-            <div
-              data-testid="fgs-mode-selector"
-              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-1.5"
-            >
-              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                Coordinación ANSES (FGS) y Aseguradoras
-              </div>
-              <div className="grid grid-cols-3 gap-1">
-                {(
-                  [
-                    { id: 'none', label: 'Sin Uso', hint: 'Neutral' },
-                    { id: 'primary-auction', label: 'Licitación', hint: '+9pp Rollover' },
-                    { id: 'bond-intervention', label: 'AL30/GD30', hint: '-45pb RP' },
-                  ] as Array<{ id: FgsMarketSupportMode; label: string; hint: string }>
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={disabled}
-                    data-testid={`btn-fgs-${opt.id}`}
-                    onClick={() => onMinisterPolicyChange({ fgsMarketSupportMode: opt.id })}
-                    className={`px-1.5 py-1.5 rounded border text-center transition-colors cursor-pointer ${
-                      fgsMode === opt.id
-                        ? 'bg-amber-950/55 border-amber-400 text-amber-200 font-semibold'
-                        : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    <div className="text-[10px]">{opt.label}</div>
-                    <div className="text-[9px] opacity-80 font-mono">{opt.hint}</div>
-                  </button>
-                ))}
-              </div>
             </div>
 
             {/* Acceso Directo a Cuentas y Deuda */}
@@ -1839,18 +1785,17 @@ export function EconomyMinisterControlsPanel({
         )}
 
         {/* ================================================================
-            SECRETARÍA 6: FRENTE FEDERAL (PROVINCIAS) Y MUNDO
+            SECRETARÍA 6: PROVINCIAS (Transferencias Discrecionales + Acceso a Leyes y Federalismo)
         ================================================================ */}
         {activeSubTab === 'federal' && (
           <section data-testid="minister-politics-panel" className="space-y-3">
-            {/* Coparticipación, ATN & Traspaso de Obras */}
             <div className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-2">
               <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                Relación Fiscal Nación–Provincias
+                Coparticipación y Transferencias a Provincias
               </div>
               <label className="block space-y-0.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-300">Transferencias a Provincias</span>
+                  <span className="text-slate-300">Transferencias Discrecionales</span>
                   <span className="font-mono tabular-nums font-semibold text-sky-300">
                     {mPolicy.provincialTransfersPct}%
                   </span>
@@ -1869,260 +1814,42 @@ export function EconomyMinisterControlsPanel({
                   className="w-full accent-sky-500 h-1.5 bg-[#1B2435] rounded cursor-pointer"
                 />
               </label>
+            </div>
 
-              <label className="block space-y-0.5">
-                <div className="flex items-center justify-between text-[10.5px]">
-                  <span className="text-slate-300">ATN a Gobernadores</span>
-                  <span className="font-mono tabular-nums font-semibold text-amber-300">
-                    ${mPolicy.atnAllocationBnArs} MM
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={600}
-                  step={20}
-                  disabled={disabled}
-                  data-testid="slider-atn-allocation"
-                  value={mPolicy.atnAllocationBnArs}
-                  onChange={(e) =>
-                    onMinisterPolicyChange({ atnAllocationBnArs: Number(e.target.value) })
-                  }
-                  className="w-full accent-amber-500 h-1 bg-[#1B2435] rounded cursor-pointer"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  disabled={disabled}
-                  data-testid="btn-toggle-governor-works"
-                  aria-pressed={mPolicy.governorWorksCompact}
-                  onClick={() =>
-                    onMinisterPolicyChange({
-                      governorWorksCompact: !mPolicy.governorWorksCompact,
-                    })
-                  }
-                  className={`px-2 py-1.5 rounded border text-[10px] font-medium text-left cursor-pointer ${
-                    mPolicy.governorWorksCompact
-                      ? 'bg-amber-950/50 border-amber-400/60 text-amber-200'
-                      : 'bg-[#121824] border-[#253045] text-slate-300'
-                  }`}
-                >
-                  <div>Convenio Obras</div>
-                  <div className="font-mono text-[9px] opacity-80">
-                    {mPolicy.governorWorksCompact ? 'ACTIVO (Votos+)' : 'INACTIVO'}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={disabled}
-                  data-testid="btn-toggle-works-transfer"
-                  aria-pressed={Boolean(mPolicy.provincialWorksTransfer)}
-                  onClick={() =>
-                    onMinisterPolicyChange({
-                      provincialWorksTransfer: !mPolicy.provincialWorksTransfer,
-                    })
-                  }
-                  className={`px-2 py-1.5 rounded border text-[10px] font-medium text-left cursor-pointer ${
-                    mPolicy.provincialWorksTransfer
-                      ? 'bg-sky-950/50 border-sky-400/60 text-sky-200'
-                      : 'bg-[#121824] border-[#253045] text-slate-300'
-                  }`}
-                >
-                  <div>Traspaso Obras</div>
-                  <div className="font-mono text-[9px] opacity-80">
-                    {mPolicy.provincialWorksTransfer ? 'A Provincias (+$)' : 'Nación retiene'}
-                  </div>
-                </button>
+            <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums text-[10px]">
+              <div className="p-2 rounded bg-[#0A0E16] border border-[#1B2333]">
+                <div className="text-[9px] text-slate-500">Apoyo Congreso</div>
+                <div className="font-semibold text-sky-300">{congressSupport}%</div>
+              </div>
+              <div className="p-2 rounded bg-[#0A0E16] border border-[#1B2333]">
+                <div className="text-[9px] text-slate-500">Pactos Regionales</div>
+                <div className="font-semibold text-emerald-300">{activeRegionalCount}/5 bloques</div>
+              </div>
+              <div className="p-2 rounded bg-[#0A0E16] border border-[#1B2333]">
+                <div className="text-[9px] text-slate-500">Leyes Vigentes</div>
+                <div className="font-semibold text-amber-300">{mState.passedLaws.length}/3</div>
+              </div>
+              <div className="p-2 rounded bg-[#0A0E16] border border-[#1B2333]">
+                <div className="text-[9px] text-slate-500">ATN Mensuales</div>
+                <div className="font-semibold text-slate-200">${mPolicy.atnAllocationBnArs} MM</div>
               </div>
             </div>
 
-            {/* 5 Regiones + Balance Fiscal Provincial + Pactos */}
-            <div className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px]">
-                <span className="font-semibold text-slate-200 inline-flex items-center gap-1.5">
-                  <Handshake className="w-3.5 h-3.5 text-amber-400" />
-                  <span>5 Bloques Regionales y Cuasi-monedas</span>
-                </span>
-                <span className="font-mono text-[9.5px] text-emerald-300">
-                  {activeRegionalCount}/5 · {activeRegionalCount >= 2 ? '0 Cuasi-mon.' : 'Votos+'}
-                </span>
+            <div className="p-2.5 rounded bg-[#0A0E16] border border-emerald-500/35 space-y-2">
+              <div className="text-[10.5px] text-slate-300 leading-snug">
+                Enviá Leyes o DNU (Presupuesto, Reforma Fiscal, RIGI) y negociá con los 5 Bloques Regionales, ATN y Obras desde la pestaña institucional central.
               </div>
-              <div className="space-y-1">
-                {REGIONAL_BLOC_LIST.map((bloc) => {
-                  const boardItem = regionalBoard.find((r) => r.id === bloc.id);
-                  const active = Boolean(boardItem?.pactSigned);
-                  const balPct = boardItem?.fiscalBalancePctRev ?? 0;
-                  return (
-                    <button
-                      key={bloc.id}
-                      type="button"
-                      disabled={disabled || !onSignRegionalPact || active}
-                      data-testid={`btn-regional-pact-${bloc.id}`}
-                      onClick={() => onSignRegionalPact?.(bloc.id)}
-                      className={`w-full px-2 py-1.5 rounded border text-left transition-colors ${
-                        active
-                          ? 'bg-emerald-950/35 border-emerald-500/45 text-emerald-200 cursor-default'
-                          : 'bg-[#121824] hover:bg-[#192233] border-[#253045] text-slate-200 cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[10px]">
-                        <div className="min-w-0">
-                          <div className="font-semibold truncate">{bloc.name}</div>
-                          <div className="text-[9px] text-slate-400 truncate">
-                            Bal. Prov:{' '}
-                            <span
-                              className={balPct >= 0 ? 'text-emerald-300' : 'text-rose-300'}
-                            >
-                              {balPct >= 0 ? '+' : ''}
-                              {formatNumber(balPct, 1)}%
-                            </span>{' '}
-                            · Riesgo {boardItem?.quasiCurrencyRisk ?? 'bajo'}
-                          </div>
-                        </div>
-                        <span className="font-mono text-[9px] font-semibold text-amber-300 whitespace-nowrap shrink-0">
-                          {active ? 'FIRMADO' : `+${bloc.congressVotesBonusPct}% votos`}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Vía Legislativa (DNU vs Ley) + 3 Leyes */}
-            <div className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Gavel className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
-                  <span className="text-xs font-semibold text-slate-100">
-                    Congreso: Vía DNU vs. Ley
-                  </span>
-                </div>
-                <span className="font-mono text-[10px] text-slate-300">Votos {congressSupport}%</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  disabled={disabled}
-                  data-testid="btn-track-dnu"
-                  onClick={() => onMinisterPolicyChange({ legislativeTrack: 'dnu' })}
-                  className={`px-2 py-1.5 rounded border text-left text-[10px] cursor-pointer ${
-                    legTrack === 'dnu'
-                      ? 'bg-amber-950/55 border-amber-400 text-amber-200 font-semibold'
-                      : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  <div>DNU / Fac. Delegadas</div>
-                  <div className="text-[8.5px] opacity-80">Inmediato · Riesgo &lt;45%</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  data-testid="btn-track-ley"
-                  onClick={() => onMinisterPolicyChange({ legislativeTrack: 'ley' })}
-                  className={`px-2 py-1.5 rounded border text-left text-[10px] cursor-pointer ${
-                    legTrack === 'ley'
-                      ? 'bg-sky-950/55 border-sky-400 text-sky-200 font-semibold'
-                      : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-100'
-                  }`}
-                >
-                  <div>Proyecto de Ley</div>
-                  <div className="text-[8.5px] opacity-80">2-3t · -80pb Seg. Jur.</div>
-                </button>
-              </div>
-
-              <div className="space-y-1">
-                {MINISTER_LEGISLATIVE_PROPOSAL_LIST.map((law) => {
-                  const isPassed = mState.passedLaws.includes(law.id);
-                  const isDnu = adv.dnuActiveLaws.includes(law.id);
-                  const pendingBill = adv.pendingBills.find((b) => b.proposalId === law.id);
-                  return (
-                    <button
-                      key={law.id}
-                      type="button"
-                      disabled={disabled || isPassed || Boolean(pendingBill)}
-                      data-testid={`btn-pass-law-${law.id}`}
-                      onClick={() => onMinisterLegislativeVote(law.id, legTrack)}
-                      className={`w-full p-2 rounded border text-left transition-colors ${
-                        isPassed
-                          ? isDnu
-                            ? 'bg-amber-950/35 border-amber-500/45 text-amber-200 cursor-default'
-                            : 'bg-emerald-950/35 border-emerald-500/45 text-emerald-200 cursor-default'
-                          : pendingBill
-                            ? 'bg-sky-950/35 border-sky-500/45 text-sky-200 cursor-default'
-                            : 'bg-[#121B2B] hover:bg-[#19253B] border-[#25324A] text-slate-100 cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                        <span className="font-semibold inline-flex items-center gap-1.5">
-                          {isPassed ? (
-                            <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                          ) : pendingBill ? (
-                            <Clock className="w-3 h-3 text-sky-400 shrink-0" />
-                          ) : (
-                            <ScrollText className="w-3 h-3 text-sky-400 shrink-0" />
-                          )}
-                          <span>{law.shortLabel}</span>
-                        </span>
-                        <span className="font-mono text-[9px] whitespace-nowrap">
-                          {isPassed
-                            ? isDnu
-                              ? 'DNU'
-                              : 'LEY'
-                            : pendingBill
-                              ? `${pendingBill.turnsRemaining}t`
-                              : legTrack === 'dnu'
-                                ? 'DNU'
-                                : `≥${law.minCongressSupportPct}%`}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
               <button
                 type="button"
-                disabled={
-                  disabled ||
-                  !onToggleBudgetReconduction ||
-                  mState.passedLaws.includes('presupuesto-equilibrado') ||
-                  (!adv.budgetRejectedByCongress && !adv.budgetReconductionActive)
-                }
-                data-testid="btn-budget-reconduction"
-                onClick={onToggleBudgetReconduction}
-                className={`w-full px-2.5 py-1.5 rounded border text-left text-[10px] transition-colors ${
-                  adv.budgetReconductionActive
-                    ? 'bg-amber-950/50 border-amber-400 text-amber-200 cursor-pointer'
-                    : adv.budgetRejectedByCongress
-                      ? 'bg-[#151D2E] hover:bg-[#1C273D] border-amber-500/45 text-slate-200 cursor-pointer'
-                      : 'bg-[#101520] border-[#1E2636] text-slate-500 opacity-75 cursor-not-allowed'
-                }`}
+                data-testid="btn-open-legislacion-tab"
+                disabled={!onOpenLegislacionTab}
+                onClick={() => onOpenLegislacionTab?.()}
+                className="w-full py-2 px-3 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-xs font-semibold text-emerald-100 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45"
               >
-                <div className="flex items-center justify-between font-semibold">
-                  <span>Reconducción Presupuestaria</span>
-                  <span className="font-mono text-[9px]">
-                    {adv.budgetReconductionActive
-                      ? 'ACTIVA (-$0,28B)'
-                      : adv.budgetRejectedByCongress
-                        ? 'HABILITADA'
-                        : 'Si rechazan Presup.'}
-                  </span>
-                </div>
+                <span>Abrir Leyes y Federalismo</span>
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </button>
             </div>
-
-            {adv.sectorStakeholders?.cgtPct !== undefined &&
-              adv.sectorStakeholders.cgtPct < 30 && (
-                <div className="p-2 rounded bg-amber-950/35 border border-amber-500/40 text-[10px] text-amber-200 flex items-center gap-1.5">
-                  <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>CGT/CTA en alerta ({adv.sectorStakeholders.cgtPct}/100): revisá Trabajo.</span>
-                </div>
-              )}
           </section>
         )}
 
@@ -2159,7 +1886,7 @@ export function EconomyMinisterControlsPanel({
           <div className="p-2 rounded bg-[#0A0E16] border border-[#1B2333] flex items-center gap-1.5 text-[10px] text-slate-400">
             <SlidersHorizontal className="w-3 h-3 text-amber-400 shrink-0" />
             <span>
-              Modo Ejecutivo: activá Técnico Full para ajustar los 8 impuestos ARCA, retenciones
+              Modo Ejecutivo: activá Técnico Full para ajustar los 6 impuestos internos ARCA, retenciones
               por complejo y tarifas N1/N2/N3/Ind.
             </span>
           </div>

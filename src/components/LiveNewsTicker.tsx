@@ -34,7 +34,7 @@ export function LiveNewsTicker({
       aria-label="Ticker de noticias financieras en vivo"
       data-testid="live-news-ticker"
       data-atmosphere={atmosphere.mode}
-      className={`sticky bottom-0 z-30 h-9 border-t flex items-center overflow-hidden select-none transition-colors duration-300 no-print ${
+      className={`h-9 border-t flex items-center overflow-hidden select-none transition-colors duration-300 no-print ${
         isRedAlert
           ? 'bg-[#15090D] border-red-600/75'
           : isStability

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -191,6 +191,7 @@ interface MacroChartsPanelProps {
   onLaunchEnergyPlan?: () => void;
   onToggleAntidumping?: () => void;
   onToggleImportQuotas?: () => void;
+  onToggleCustomsAudit?: () => void;
   onSignTradeAgreement?: (agreementId: BilateralTradeAgreementId) => void;
   onExecuteDualBondSwap?: () => void;
   onExecuteCurveExtensionSwap?: () => void;
@@ -206,6 +207,7 @@ interface MacroChartsPanelProps {
   onSpeechToneChange?: (tone: MinisterSpeechTone) => void;
   customDeclaration?: string;
   onCustomDeclarationChange?: (val: string) => void;
+  requestedTab?: { tab: ChartTab; nonce: number } | null;
   disabled?: boolean;
 }
 
@@ -467,6 +469,7 @@ export function MacroChartsPanel({
   onLaunchEnergyPlan,
   onToggleAntidumping,
   onToggleImportQuotas,
+  onToggleCustomsAudit,
   onSignTradeAgreement,
   onExecuteDualBondSwap,
   onExecuteCurveExtensionSwap,
@@ -482,8 +485,10 @@ export function MacroChartsPanel({
   onSpeechToneChange,
   customDeclaration = '',
   onCustomDeclarationChange,
+  requestedTab = null,
   disabled = false,
 }: MacroChartsPanelProps) {
+  const panelRootRef = useRef<HTMLElement | null>(null);
   const [activeTab, setActiveTab] = useState<ChartTab>('inflation-rate');
   const [lastDashboardTab, setLastDashboardTab] = useState<ChartTab>('inflation-rate');
   const [selectedMilestoneId, setSelectedMilestoneId] = useState<string | null>(null);
@@ -503,6 +508,19 @@ export function MacroChartsPanel({
     ? 'dashboard'
     : (activeTab as PrimaryNavId);
 
+  useEffect(() => {
+    if (!requestedTab) return;
+    if (isMinister && requestedTab.tab === 'podium') return;
+    setActiveTab(requestedTab.tab);
+    panelRootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [requestedTab, isMinister]);
+
+  useEffect(() => {
+    if (isMinister && activeTab === 'podium') {
+      setActiveTab(lastDashboardTab);
+    }
+  }, [isMinister, activeTab, lastDashboardTab]);
+
   const primaryNavTabs: Array<{ id: PrimaryNavId; label: string; title: string; testId: string }> =
     isMinister
       ? [
@@ -521,13 +539,13 @@ export function MacroChartsPanel({
           {
             id: 'normativa',
             label: 'Leyes y Federalismo',
-            title: 'DNU/Congreso, Mapa Federal (4 bloques), RIGI, Desregulación, Plan Gas y Paritarias',
+            title: 'Vía Legislativa (Ley/DNU), Presupuesto, Reforma Fiscal, RIGI y Tablero Federal por Regiones (5 Bloques)',
             testId: 'chart-tab-normativa',
           },
           {
             id: 'external-relations',
             label: 'Externas (Diplomacia y Comercio)',
-            title: 'Aranceles, Antidumping, Acuerdos Comerciales, BID/BM/CAF, Wall Street y FMI',
+            title: 'Aranceles, Impuesto PAÍS, Aduana, Antidumping, Cupos, Acuerdos Bilaterales, BID/BM/CAF, Roadshows y FMI',
             testId: 'chart-tab-external-relations',
           },
           {
@@ -535,12 +553,6 @@ export function MacroChartsPanel({
             label: 'Mesa con el BCRA',
             title: 'Coordinación con el BCRA (IA): tasas, compra de divisas, Letras y vencimientos',
             testId: 'chart-tab-fiscal-treasury',
-          },
-          {
-            id: 'podium',
-            label: 'El Atril',
-            title: 'Discurso oficial, prensa y reclamos de Gobernadores, Gremios y Consumidores',
-            testId: 'chart-tab-podium',
           },
         ]
       : [
@@ -786,6 +798,7 @@ export function MacroChartsPanel({
 
   return (
     <section
+      ref={panelRootRef}
       aria-label="Gráficos y Serie Macroeconómica"
       className="bg-[#111621] border border-[#222B3B] rounded-lg flex flex-col min-w-0"
     >
@@ -1035,11 +1048,11 @@ export function MacroChartsPanel({
                   : 'Balance BCRA: Reservas Brutas/Netas, Base Monetaria, Pasivos Remunerados y Muro de Vencimientos'
                 : activeTab === 'normativa'
                   ? isMinister
-                    ? 'Leyes en el Congreso, Pactos Federales (ATN/AMBA), RIGI, Desregulación, Plan Gas y Paritarias'
+                    ? 'Vía Legislativa (Ley/DNU), Presupuesto, Reforma Fiscal, Ley RIGI, Reconducción y Tablero Federal por Regiones (5 Bloques)'
                     : 'Poder Normativo BCRA: Comunicaciones "A", Microestructura, SEFyC, Dictámenes de Sostenibilidad y Carta Orgánica'
                   : activeTab === 'external-relations'
                     ? isMinister
-                      ? 'Comercio Exterior Real, Aranceles, Antidumping, Acuerdos Comerciales, BID/BM/CAF y Bonos Ley NY'
+                      ? 'Comercio Exterior, Aranceles, Impuesto PAÍS, Aduana, Antidumping, Cupos, Acuerdos Bilaterales, BID/BM/CAF, Roadshows y FMI'
                       : 'Relaciones Externas (Banca Central): Swap PBOC China, SML Brasil, Repos Internacionales, Oro en el BIS y FMI'
                     : activeTab === 'fiscal-treasury'
                       ? isMinister
@@ -1153,17 +1166,17 @@ export function MacroChartsPanel({
             <MinisterExternasTab
               current={latestSnapshot}
               ministerPolicy={effectiveMinisterPolicy}
+              boardMode={boardMode}
               cepoLayers={cepoLayers ?? latestSnapshot.cepoLayers}
               activeAgreement={activeAgreement}
               lastDiplomacyNotice={lastDiplomacyNotice}
               onUpdateMinisterPolicy={(patch) => onUpdateMinisterPolicy?.(patch)}
+              onToggleCustomsAudit={onToggleCustomsAudit}
               onToggleAntidumping={onToggleAntidumping}
               onToggleImportQuotas={onToggleImportQuotas}
               onSignTradeAgreement={onSignTradeAgreement}
               onDisburseMultilateral={(instId) => onDisburseMultilateral?.(instId)}
               onExecuteInvestorRoadshow={(tone) => onExecuteInvestorRoadshow?.(tone)}
-              onMinisterSovereignBuyback={onMinisterSovereignBuyback}
-              onIssueNyLawBond={onIssueNyLawBond}
               onRequestProactiveImfAdvance={() => onRequestProactiveImfAdvance?.()}
               disabled={disabled}
             />
@@ -1191,10 +1204,6 @@ export function MacroChartsPanel({
               onSubmitLawWithTrack={onSubmitLawWithTrack}
               onToggleBudgetReconduction={onToggleBudgetReconduction}
               onSignRegionalPact={onSignRegionalPact}
-              onApproveRigiProject={onApproveRigiProject}
-              onEnactDeregulation={onEnactDeregulation}
-              onLaunchEnergyPlan={onLaunchEnergyPlan}
-              onSettleCammesaDebt={onSettleCammesaDebt}
             />
           ) : (
             <BCRANormativaTab
@@ -1213,7 +1222,7 @@ export function MacroChartsPanel({
               onOpenStressTest={onOpenStressTest}
             />
           )
-        ) : activeTab === 'podium' ? (
+        ) : activeTab === 'podium' && !isMinister ? (
           <div data-testid="central-podium-dossier" className="space-y-4">
             <div
               className={`px-3.5 py-2.5 rounded-md border text-xs ${

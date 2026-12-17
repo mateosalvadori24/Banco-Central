@@ -77,7 +77,7 @@ const ROADSHOW_TONES: { id: RoadshowSpeechTone; label: string; hint: string }[] 
 export function MinisterExternasTab({
   current,
   ministerPolicy,
-  boardMode = 'technical',
+  boardMode = 'full',
   cepoLayers,
   activeAgreement,
   lastDiplomacyNotice,

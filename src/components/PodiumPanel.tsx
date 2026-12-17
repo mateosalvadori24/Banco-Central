@@ -301,6 +301,252 @@ export function PodiumPanel({
       </div>
 
       <div className="p-3.5 space-y-3.5 flex-1 flex flex-col">
+        {/* Minister Mode: Unified El Atril (Comunicado Oficial / Conferencia de Prensa + Tono + Declaración) at TOP alongside Off the Record */}
+        {isMinister && (
+          <section
+            data-testid="minister-top-podium-card"
+            aria-label="Comunicado Oficial y Conferencia de Prensa (El Atril)"
+            className="p-2.5 rounded-md bg-[#0B1018] border border-emerald-500/35 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <MacroTooltip tooltipKey="boardStatement" preferredPlacement="left">
+                <label
+                  htmlFor="board-statement"
+                  className="text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span>Comunicado / Conferencia</span>
+                </label>
+              </MacroTooltip>
+              <span
+                data-testid="comm-status-badge"
+                data-comm-level={communicationRequirement.level}
+                className={`inline-flex items-center px-2 py-0.5 rounded-xs border text-[10px] font-mono font-semibold whitespace-nowrap ${badgeStyle}`}
+              >
+                {communicationRequirement.badgeLabel}
+              </span>
+            </div>
+
+            {/* Quick Press Conference Toggle Button + Quick Statement Selector */}
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={disabled || isEvaluating}
+                  onClick={() => {
+                    if (communicationRequirement.level === 'optional') {
+                      if (isComposerVisible) {
+                        onStatementChange('');
+                        setOptionalExpanded(false);
+                      } else {
+                        setOptionalExpanded(true);
+                      }
+                    }
+                  }}
+                  data-testid="expand-optional-statement"
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+                    isComposerVisible
+                      ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                      : 'bg-[#121926] hover:bg-[#192336] border-[#2C3950] hover:border-emerald-500/50 text-slate-200'
+                  }`}
+                >
+                  {isComposerVisible ? (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {communicationRequirement.level === 'optional'
+                          ? 'Ocultar Conferencia de Prensa'
+                          : 'Conferencia de Prensa Abierta'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Abrir Conferencia de Prensa (El Atril)</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[9.5px] font-mono uppercase tracking-wider text-slate-400">
+                  Selector rápido de comunicado:
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {activeStatementTemplates.map((tpl) => {
+                    const isSelected = statement.trim() === tpl.text.trim();
+                    return (
+                      <button
+                        key={tpl.label}
+                        type="button"
+                        disabled={disabled || isEvaluating}
+                        onClick={() => {
+                          onStatementChange(tpl.text);
+                          setOptionalExpanded(true);
+                        }}
+                        className={`px-2 py-1 rounded border text-[10px] transition-colors cursor-pointer text-left ${
+                          isSelected
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-semibold'
+                            : 'bg-[#131A26] hover:bg-[#1B2538] border-[#263246] hover:border-emerald-500/50 text-slate-300'
+                        }`}
+                      >
+                        {tpl.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Speech Tone + Custom Declaration */}
+            {onSpeechToneChange && (
+              <div
+                data-testid="minister-speech-controls"
+                className="p-2 rounded bg-[#080C13] border border-[#1E283A] space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                  <span className="text-emerald-300 font-semibold uppercase tracking-wide">
+                    Tono del Mensaje
+                  </span>
+                  <span className="text-slate-400">Bonistas · CGT · Congreso</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {MINISTER_SPEECH_TONE_LIST.map((toneSpec) => {
+                    const active = speechTone === toneSpec.id;
+                    return (
+                      <button
+                        key={toneSpec.id}
+                        type="button"
+                        disabled={disabled || isEvaluating}
+                        data-testid={`minister-tone-${toneSpec.id}`}
+                        aria-pressed={active}
+                        onClick={() => onSpeechToneChange(toneSpec.id)}
+                        title={toneSpec.reactionBias}
+                        className={`px-1.5 py-1 rounded border text-[10px] font-medium transition-colors cursor-pointer truncate ${
+                          active
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100 font-semibold'
+                            : 'bg-[#121824] border-[#253045] text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {toneSpec.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="text-[9.5px] text-slate-400 leading-snug">
+                  {MINISTER_SPEECH_TONE_LIST.find((t) => t.id === speechTone)?.reactionBias}
+                </div>
+                {onCustomDeclarationChange && (
+                  <input
+                    type="text"
+                    value={customDeclaration}
+                    maxLength={180}
+                    disabled={disabled || isEvaluating}
+                    data-testid="minister-custom-declaration-input"
+                    onChange={(e) => onCustomDeclarationChange(e.target.value.slice(0, 180))}
+                    placeholder="Declaración personalizada opcional (ancla, salarios, provincias...)"
+                    className="w-full rounded bg-[#0A0E16] border border-[#263246] focus:border-emerald-400 focus:outline-none px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500"
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Expanded Composer inside Top Atril Card */}
+            {isComposerVisible && (
+              <div className="space-y-2 pt-1 border-t border-[#1C2638]">
+                {communicationRequirement.level !== 'optional' && (
+                  <div
+                    data-testid="comm-reason-box"
+                    className={`px-2.5 py-1.5 rounded border text-[11px] leading-snug ${
+                      communicationRequirement.level === 'required'
+                        ? 'bg-red-950/35 border-red-800/60 text-red-200'
+                        : 'bg-amber-950/35 border-amber-700/50 text-amber-200'
+                    }`}
+                  >
+                    <div>
+                      <span className="font-semibold">Motivo: </span>
+                      {communicationRequirement.primaryReason}
+                    </div>
+                    {communicationRequirement.level === 'recommended' && (
+                      <div className="text-[10px] text-amber-300/85 mt-0.5">
+                        Avanzar en silencio penaliza -4 pts de credibilidad por incertidumbre en la City.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {communicationRequirement.level === 'required' && pressQuestion && (
+                  <div
+                    data-testid="press-room-question"
+                    data-metric-key={pressQuestion.metricKey}
+                    className="p-2.5 rounded-md bg-[#160F17] border border-red-500/45 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                      <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold uppercase tracking-wider">
+                        <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>Sala de Prensa</span>
+                      </span>
+                      <span className="text-amber-300 font-medium truncate">
+                        {pressQuestion.topicLabel}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      <span className="font-semibold text-slate-100">{pressQuestion.journalist}</span>
+                      <span className="text-slate-500"> · {pressQuestion.outlet}</span>
+                    </div>
+                    <p className="text-xs text-slate-100 italic leading-snug">
+                      “{pressQuestion.question}”
+                    </p>
+                  </div>
+                )}
+
+                <textarea
+                  id="board-statement"
+                  rows={3}
+                  maxLength={300}
+                  disabled={disabled || isEvaluating}
+                  value={statement}
+                  onChange={(e) => onStatementChange(e.target.value.slice(0, 300))}
+                  placeholder={
+                    communicationRequirement.level === 'required'
+                      ? 'Responde directamente a la Sala de Prensa (mín. 20 caracteres) detallando tu plan.'
+                      : 'Redacta el comunicado oficial de Hacienda o elegí un selector rápido arriba.'
+                  }
+                  className="w-full rounded-md bg-[#080B10] border border-[#283347] focus:border-emerald-400 focus:outline-none px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 leading-relaxed resize-none"
+                />
+
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+                  {isBlockedByRequiredStatement ? (
+                    <span className="text-red-400">
+                      Faltan {communicationRequirement.minChars - trimmedLen} caracteres (mín.{' '}
+                      {communicationRequirement.minChars})
+                    </span>
+                  ) : (
+                    <span className="text-slate-500">
+                      {trimmedLen > 0
+                        ? 'Se evaluará coherencia discursiva con Gemini'
+                        : 'Sin discurso (turno rápido)'}
+                    </span>
+                  )}
+                  <span className={charsLeft < 30 ? 'text-amber-400' : 'text-slate-400'}>
+                    {statement.length} / 300
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {errorMessage && (
+              <div
+                role="alert"
+                className="p-2 rounded-md bg-red-950/50 border border-red-800/70 text-xs text-red-200 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Etapa 7: Temple Presidencial, Cuasi-monedas Provinciales y Red Off the Record */}
         <OffTheRecordIntelPanel
           institutionalCapital={institutionalCapital}
@@ -1285,226 +1531,175 @@ export function PodiumPanel({
           </section>
         )}
 
-        {/* 5. Dynamic Official Statement Composer */}
+        {/* 5. Dynamic Official Statement Composer (BCRA President Mode keeps bottom position; Minister Mode moved to top) */}
         <section className="pt-2.5 border-t border-[#1E2636] flex-1 flex flex-col justify-end">
-          {/* Header + Dynamic Status Badge */}
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <MacroTooltip tooltipKey="boardStatement" preferredPlacement="left">
-              <label htmlFor="board-statement" className="text-xs font-medium text-slate-200 cursor-pointer">
-                {isMinister ? 'El Atril · Palacio de Hacienda' : 'Comunicado Oficial'}
-              </label>
-            </MacroTooltip>
-            <span
-              data-testid="comm-status-badge"
-              data-comm-level={communicationRequirement.level}
-              className={`inline-flex items-center px-2 py-0.5 rounded-xs border text-[10px] font-mono font-semibold whitespace-nowrap ${badgeStyle}`}
-            >
-              {communicationRequirement.badgeLabel}
-            </span>
-          </div>
-
-          {/* Enlarged Minister Speech Tone & Custom Declaration */}
-          {isMinister && onSpeechToneChange && (
-            <div
-              data-testid="minister-speech-controls"
-              className="mb-2.5 p-2 rounded-md bg-[#0B1018] border border-emerald-500/30 space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                <span className="text-emerald-300 font-semibold uppercase tracking-wide">
-                  Tono del Mensaje
-                </span>
-                <span className="text-slate-400">Bonistas · CGT · Congreso</span>
-              </div>
-              <div className="grid grid-cols-3 gap-1">
-                {MINISTER_SPEECH_TONE_LIST.map((toneSpec) => {
-                  const active = speechTone === toneSpec.id;
-                  return (
-                    <button
-                      key={toneSpec.id}
-                      type="button"
-                      disabled={disabled || isEvaluating}
-                      data-testid={`minister-tone-${toneSpec.id}`}
-                      aria-pressed={active}
-                      onClick={() => onSpeechToneChange(toneSpec.id)}
-                      title={toneSpec.reactionBias}
-                      className={`px-1.5 py-1 rounded border text-[10px] font-medium transition-colors cursor-pointer truncate ${
-                        active
-                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100 font-semibold'
-                          : 'bg-[#121824] border-[#253045] text-slate-300 hover:border-slate-500'
-                      }`}
-                    >
-                      {toneSpec.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="text-[10px] text-slate-400 leading-snug">
-                {MINISTER_SPEECH_TONE_LIST.find((t) => t.id === speechTone)?.reactionBias}
-              </div>
-              {onCustomDeclarationChange && (
-                <div>
-                  <input
-                    type="text"
-                    value={customDeclaration}
-                    maxLength={180}
-                    disabled={disabled || isEvaluating}
-                    data-testid="minister-custom-declaration-input"
-                    onChange={(e) => onCustomDeclarationChange(e.target.value.slice(0, 180))}
-                    placeholder="Declaración personalizada opcional (ancla, salarios, provincias...)"
-                    className="w-full rounded bg-[#080B10] border border-[#263246] focus:border-emerald-400 focus:outline-none px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {!isComposerVisible ? (
-            /* Collapsed Optional Mode */
-            <div className="space-y-2">
-              <p className="text-[11px] text-slate-400 leading-snug">
-                {communicationRequirement.primaryReason} Puedes ejecutar el mes directamente sin penalización.
-              </p>
-              <button
-                type="button"
-                disabled={disabled || isEvaluating}
-                onClick={() => setOptionalExpanded(true)}
-                data-testid="expand-optional-statement"
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-dashed border-[#2C3950] hover:border-emerald-500/50 bg-[#0E131D] hover:bg-[#141B29] text-[11px] font-medium text-slate-300 hover:text-emerald-300 transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Redactar comunicado opcional (para anclar expectativas)</span>
-              </button>
-            </div>
-          ) : (
-            /* Expanded Composer (Recommended, Required, or Manually Opened Optional) */
-            <div>
-              {/* Reason Callout for Recommended / Required */}
-              {communicationRequirement.level !== 'optional' ? (
-                <div
-                  data-testid="comm-reason-box"
-                  className={`mb-2 px-2.5 py-1.5 rounded border text-[11px] leading-snug ${
-                    communicationRequirement.level === 'required'
-                      ? 'bg-red-950/35 border-red-800/60 text-red-200'
-                      : 'bg-amber-950/35 border-amber-700/50 text-amber-200'
-                  }`}
+          {!isMinister && (
+            <>
+              {/* Header + Dynamic Status Badge */}
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <MacroTooltip tooltipKey="boardStatement" preferredPlacement="left">
+                  <label htmlFor="board-statement" className="text-xs font-medium text-slate-200 cursor-pointer">
+                    Comunicado Oficial
+                  </label>
+                </MacroTooltip>
+                <span
+                  data-testid="comm-status-badge"
+                  data-comm-level={communicationRequirement.level}
+                  className={`inline-flex items-center px-2 py-0.5 rounded-xs border text-[10px] font-mono font-semibold whitespace-nowrap ${badgeStyle}`}
                 >
-                  <div>
-                    <span className="font-semibold">Motivo: </span>
-                    {communicationRequirement.primaryReason}
-                  </div>
-                  {communicationRequirement.level === 'recommended' && (
-                    <div className="text-[10px] text-amber-300/85 mt-0.5">
-                      Avanzar en silencio penaliza -4 pts de credibilidad por incertidumbre en la City.
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Comunicado opcional para anclar expectativas</span>
+                  {communicationRequirement.badgeLabel}
+                </span>
+              </div>
+
+              {!isComposerVisible ? (
+                /* Collapsed Optional Mode */
+                <div className="space-y-2">
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {communicationRequirement.primaryReason} Puedes ejecutar el mes directamente sin penalización.
+                  </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      onStatementChange('');
-                      setOptionalExpanded(false);
-                    }}
-                    className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                    disabled={disabled || isEvaluating}
+                    onClick={() => setOptionalExpanded(true)}
+                    data-testid="expand-optional-statement"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-dashed border-[#2C3950] hover:border-emerald-500/50 bg-[#0E131D] hover:bg-[#141B29] text-[11px] font-medium text-slate-300 hover:text-emerald-300 transition-colors cursor-pointer"
                   >
-                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Ocultar</span>
+                    <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Redactar comunicado opcional (para anclar expectativas)</span>
                   </button>
                 </div>
-              )}
-
-              {/* Sala de Prensa: Direct Journalist Crisis Question when statement is REQUIRED */}
-              {communicationRequirement.level === 'required' && pressQuestion && (
-                <div
-                  data-testid="press-room-question"
-                  data-metric-key={pressQuestion.metricKey}
-                  className="mb-2.5 p-2.5 rounded-md bg-[#160F17] border border-red-500/45 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                    <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold uppercase tracking-wider">
-                      <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span>Sala de Prensa</span>
-                    </span>
-                    <span className="text-amber-300 font-medium truncate">
-                      {pressQuestion.topicLabel}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-300">
-                    <span className="font-semibold text-slate-100">{pressQuestion.journalist}</span>
-                    <span className="text-slate-500"> · {pressQuestion.outlet}</span>
-                  </div>
-                  <p className="text-xs text-slate-100 italic leading-snug">
-                    “{pressQuestion.question}”
-                  </p>
-                </div>
-              )}
-
-              <textarea
-                id="board-statement"
-                rows={3}
-                maxLength={300}
-                disabled={disabled || isEvaluating}
-                value={statement}
-                onChange={(e) => onStatementChange(e.target.value.slice(0, 300))}
-                placeholder={
-                  communicationRequirement.level === 'required'
-                    ? 'Responde directamente a la Sala de Prensa (mín. 20 caracteres) detallando tu plan de contención.'
-                    : 'Redacta el mensaje al mercado o selecciona una plantilla rápida debajo.'
-                }
-                className="w-full rounded-md bg-[#0B0E14] border border-[#283347] focus:border-amber-400 focus:outline-none px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 leading-relaxed resize-none"
-              />
-
-              <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums">
-                {isBlockedByRequiredStatement ? (
-                  <span className="text-red-400">
-                    Faltan {communicationRequirement.minChars - trimmedLen} caracteres (mín.{' '}
-                    {communicationRequirement.minChars})
-                  </span>
-                ) : (
-                  <span className="text-slate-500">
-                    {trimmedLen > 0 ? 'Se evaluará coherencia discursiva con Gemini' : 'Sin discurso (turno rápido)'}
-                  </span>
-                )}
-                <span className={charsLeft < 30 ? 'text-amber-400' : 'text-slate-400'}>
-                  {statement.length} / 300
-                </span>
-              </div>
-
-              {/* Quick-Reply Templates */}
-              <div className="mt-2 space-y-1">
-                <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wide">
-                  Respuestas rápidas (editables):
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {activeStatementTemplates.map((tpl) => (
-                    <button
-                      key={tpl.label}
-                      type="button"
-                      disabled={disabled || isEvaluating}
-                      onClick={() => onStatementChange(tpl.text)}
-                      className="px-2 py-1 rounded bg-[#171E2C] hover:bg-[#1F2A3E] border border-[#283347] hover:border-amber-500/50 text-[11px] text-slate-200 hover:text-amber-300 transition-colors cursor-pointer text-left"
+              ) : (
+                /* Expanded Composer (Recommended, Required, or Manually Opened Optional) */
+                <div>
+                  {/* Reason Callout for Recommended / Required */}
+                  {communicationRequirement.level !== 'optional' ? (
+                    <div
+                      data-testid="comm-reason-box"
+                      className={`mb-2 px-2.5 py-1.5 rounded border text-[11px] leading-snug ${
+                        communicationRequirement.level === 'required'
+                          ? 'bg-red-950/35 border-red-800/60 text-red-200'
+                          : 'bg-amber-950/35 border-amber-700/50 text-amber-200'
+                      }`}
                     >
-                      {tpl.label}
-                    </button>
-                  ))}
+                      <div>
+                        <span className="font-semibold">Motivo: </span>
+                        {communicationRequirement.primaryReason}
+                      </div>
+                      {communicationRequirement.level === 'recommended' && (
+                        <div className="text-[10px] text-amber-300/85 mt-0.5">
+                          Avanzar en silencio penaliza -4 pts de credibilidad por incertidumbre en la City.
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Comunicado opcional para anclar expectativas</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onStatementChange('');
+                          setOptionalExpanded(false);
+                        }}
+                        className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Ocultar</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Sala de Prensa: Direct Journalist Crisis Question when statement is REQUIRED */}
+                  {communicationRequirement.level === 'required' && pressQuestion && (
+                    <div
+                      data-testid="press-room-question"
+                      data-metric-key={pressQuestion.metricKey}
+                      className="mb-2.5 p-2.5 rounded-md bg-[#160F17] border border-red-500/45 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                        <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold uppercase tracking-wider">
+                          <Mic className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Sala de Prensa</span>
+                        </span>
+                        <span className="text-amber-300 font-medium truncate">
+                          {pressQuestion.topicLabel}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-300">
+                        <span className="font-semibold text-slate-100">{pressQuestion.journalist}</span>
+                        <span className="text-slate-500"> · {pressQuestion.outlet}</span>
+                      </div>
+                      <p className="text-xs text-slate-100 italic leading-snug">
+                        “{pressQuestion.question}”
+                      </p>
+                    </div>
+                  )}
+
+                  <textarea
+                    id="board-statement"
+                    rows={3}
+                    maxLength={300}
+                    disabled={disabled || isEvaluating}
+                    value={statement}
+                    onChange={(e) => onStatementChange(e.target.value.slice(0, 300))}
+                    placeholder={
+                      communicationRequirement.level === 'required'
+                        ? 'Responde directamente a la Sala de Prensa (mín. 20 caracteres) detallando tu plan de contención.'
+                        : 'Redacta el mensaje al mercado o selecciona una plantilla rápida debajo.'
+                    }
+                    className="w-full rounded-md bg-[#0B0E14] border border-[#283347] focus:border-amber-400 focus:outline-none px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 leading-relaxed resize-none"
+                  />
+
+                  <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums">
+                    {isBlockedByRequiredStatement ? (
+                      <span className="text-red-400">
+                        Faltan {communicationRequirement.minChars - trimmedLen} caracteres (mín.{' '}
+                        {communicationRequirement.minChars})
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">
+                        {trimmedLen > 0 ? 'Se evaluará coherencia discursiva con Gemini' : 'Sin discurso (turno rápido)'}
+                      </span>
+                    )}
+                    <span className={charsLeft < 30 ? 'text-amber-400' : 'text-slate-400'}>
+                      {statement.length} / 300
+                    </span>
+                  </div>
+
+                  {/* Quick-Reply Templates */}
+                  <div className="mt-2 space-y-1">
+                    <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wide">
+                      Respuestas rápidas (editables):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeStatementTemplates.map((tpl) => (
+                        <button
+                          key={tpl.label}
+                          type="button"
+                          disabled={disabled || isEvaluating}
+                          onClick={() => onStatementChange(tpl.text)}
+                          className="px-2 py-1 rounded bg-[#171E2C] hover:bg-[#1F2A3E] border border-[#283347] hover:border-amber-500/50 text-[11px] text-slate-200 hover:text-amber-300 transition-colors cursor-pointer text-left"
+                        >
+                          {tpl.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              )}
+
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="mt-2.5 p-2.5 rounded-md bg-red-950/50 border border-red-800/70 text-xs text-red-200 flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+            </>
           )}
 
-          {errorMessage && (
-            <div
-              role="alert"
-              className="mt-2.5 p-2.5 rounded-md bg-red-950/50 border border-red-800/70 text-xs text-red-200 flex items-start gap-2"
-            >
-              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {livePreview && (
+          {livePreview && (!isMinister || !ministerCrossImpact) && (
             <div
               data-testid="live-turn-math-preview"
               aria-label="Previsualización matemática al cierre del turno"
@@ -1758,6 +1953,48 @@ export function PodiumPanel({
                   ))}
                 </div>
               )}
+              {livePreview?.riskSemaphore && (
+                <div
+                  data-testid="preventive-risk-semaphore"
+                  data-risk-level={livePreview.riskSemaphore.level}
+                  className={`px-2.5 py-1.5 border-t text-[10px] leading-snug ${
+                    livePreview.riskSemaphore.level === 'red'
+                      ? 'bg-red-950/35 border-red-700/45 text-red-200'
+                      : livePreview.riskSemaphore.level === 'amber'
+                        ? 'bg-amber-950/30 border-amber-600/40 text-amber-200'
+                        : 'bg-emerald-950/20 border-[#1C2434] text-emerald-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 font-mono">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <span
+                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+                          livePreview.riskSemaphore.level === 'red'
+                            ? 'bg-red-400'
+                            : livePreview.riskSemaphore.level === 'amber'
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>Semáforo de Riesgo · {livePreview.riskSemaphore.label}</span>
+                    </span>
+                    {livePreview.riskSemaphore.warnings.length > 0 && (
+                      <span className="text-[9.5px] opacity-80">
+                        {livePreview.riskSemaphore.warnings.length}{' '}
+                        {livePreview.riskSemaphore.warnings.length === 1 ? 'alerta' : 'alertas'}
+                      </span>
+                    )}
+                  </div>
+                  {livePreview.riskSemaphore.warnings.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-[10px] opacity-95 list-disc pl-3.5">
+                      {livePreview.riskSemaphore.warnings.map((w, idx) => (
+                        <li key={idx}>{w}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1792,7 +2029,11 @@ export function PodiumPanel({
                 disabled={disabled || isEvaluating || isBlockedByRequiredStatement}
                 onClick={onExecuteTurn}
                 data-testid="execute-turn-btn"
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer whitespace-nowrap"
+                className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-slate-950 font-semibold text-xs transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer whitespace-nowrap ${
+                  isMinister
+                    ? 'bg-emerald-500 hover:bg-emerald-400 focus-visible:outline-emerald-400'
+                    : 'bg-amber-500 hover:bg-amber-400 focus-visible:outline-amber-400'
+                }`}
               >
                 {isEvaluating ? (
                   <>
