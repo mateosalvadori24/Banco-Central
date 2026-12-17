@@ -1168,7 +1168,7 @@ export default function App() {
   const [reportError, setReportError] = useState<string | null>(null);
   const [isGhostBarOpen, setIsGhostBarOpen] = useState(false);
   const [requestedChartTab, setRequestedChartTab] = useState<{
-    tab: 'balance' | 'normativa';
+    tab: 'balance' | 'normativa' | 'national-accounts';
     nonce: number;
   } | null>(null);
   const reportRequestedForKey = useRef<string | null>(null);
@@ -3232,6 +3232,12 @@ export default function App() {
         onOpenStaffReport={() => setIsStaffReportInspectorOpen(true)}
         isGhostBarOpen={isGhostBarOpen}
         onToggleGhostBar={() => setIsGhostBarOpen((v) => !v)}
+        onOpenNationalAccounts={() =>
+          setRequestedChartTab((prev) => ({
+            tab: 'national-accounts',
+            nonce: (prev?.nonce ?? 0) + 1,
+          }))
+        }
       />
 
       <EconomicCalendarStrip

@@ -75,14 +75,32 @@ import {
   STATE_ENTERPRISE_CATALOG,
   STATE_ENTERPRISE_LIST,
 } from './structuralWave3Engine';
+import {
+  ARGENTINA_BASELINE_GDP_USD_B,
+  ARGENTINA_POPULATION_MILLIONS,
+  computeConsolidatedPublicDebtUsdB,
+  computeFiscalResultGdpPct,
+  createInitialNationalAccounts,
+  evaluateNationalAccountsTurn,
+  getInitialBaselinePbiUsdB,
+  normalizeNationalAccountsState,
+} from './nationalAccountsEngine';
 export {
+  ARGENTINA_BASELINE_GDP_USD_B,
+  ARGENTINA_POPULATION_MILLIONS,
+  computeConsolidatedPublicDebtUsdB,
+  computeFiscalResultGdpPct,
+  createInitialNationalAccounts,
   createInitialStructuralMechanics,
   createInitialStructuralWave2,
   createInitialStructuralWave3,
   dissolveFiduciaryTrustFund,
+  evaluateNationalAccountsTurn,
   evaluateStructuralMechanicsTurn,
   evaluateStructuralWave2Turn,
   evaluateStructuralWave3Turn,
+  getInitialBaselinePbiUsdB,
+  normalizeNationalAccountsState,
   normalizeStructuralMechanicsState,
   normalizeStructuralWave2State,
   normalizeStructuralWave3State,
@@ -4071,6 +4089,42 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
           boprealLiabilityUsdM,
         }
       );
+      const normalizedNationalAccounts = normalizeNationalAccountsState(
+        snapshot.nationalAccounts
+          ? {
+              ...snapshot.nationalAccounts,
+              ...(typeof snapshot.pbiNominalUSD === 'number' && Number.isFinite(snapshot.pbiNominalUSD)
+                ? { pbiNominalUSD: snapshot.pbiNominalUSD }
+                : {}),
+              ...(typeof snapshot.pbiRealIndice === 'number' && Number.isFinite(snapshot.pbiRealIndice)
+                ? { pbiRealIndice: snapshot.pbiRealIndice }
+                : {}),
+              ...(typeof snapshot.emaeMensual === 'number' && Number.isFinite(snapshot.emaeMensual)
+                ? { emaeMensual: snapshot.emaeMensual }
+                : {}),
+              ...(typeof snapshot.emaeInteranual === 'number' && Number.isFinite(snapshot.emaeInteranual)
+                ? { emaeInteranual: snapshot.emaeInteranual }
+                : {}),
+            }
+          : undefined,
+        {
+          ...snapshot,
+          monthlyInflation,
+          policyRateTem,
+          netReservesUsdM,
+          activityIndex,
+          officialFx,
+          fxGap,
+          itcrm,
+          treasuryDeficitTrn,
+          activeSwapsUsdM,
+          boprealLiabilityUsdM,
+          globalContext,
+          structuralWave2: normalizedWave2,
+          structuralWave3: normalizedWave3,
+          creditoPrivadoPBI: normalizedWave3.creditoPrivadoPBI,
+        }
+      );
       return {
         structuralMechanics: normalizedStruct,
         silobolsasStock: normalizedStruct.silobolsasStock,
@@ -4082,6 +4136,14 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
         deficitEmpresasPublicas: normalizedWave3.deficitEmpresasPublicas,
         creditoPrivadoPBI: normalizedWave3.creditoPrivadoPBI,
         deudaComercialImportadores: commercialDebtStockUsdB,
+        nationalAccounts: normalizedNationalAccounts,
+        pbiNominalUSD: normalizedNationalAccounts.pbiNominalUSD,
+        pbiRealIndice: normalizedNationalAccounts.pbiRealIndice,
+        emaeMensual: normalizedNationalAccounts.emaeMensual,
+        emaeInteranual: normalizedNationalAccounts.emaeInteranual,
+        pbiPerCapitaUSD: normalizedNationalAccounts.pbiPerCapitaUSD,
+        deudaPbiRatio: normalizedNationalAccounts.deudaPbiRatio,
+        deficitFiscalPbi: normalizedNationalAccounts.deficitFiscalPbi,
       };
     })(),
   };
@@ -8311,12 +8373,31 @@ export function calculateBaseTurn(
     deudaComercialImportadores: wave3Eval.nextState.deudaComercialImportadores,
   });
 
+  const prevNationalAccounts = normalizeNationalAccountsState(current.nationalAccounts, current);
+  const nextNationalAccounts = evaluateNationalAccountsTurn({
+    prev: prevNationalAccounts,
+    prevSnapshot: current,
+    nextSnapshot: expandedDraft,
+    policy,
+    ministerPolicy: currentMinisterPolicy,
+    isDroughtShock,
+    isHarvestSeason: seasonalCycle.tone === 'positive',
+  });
+
   const nextManagementStyle =
     context.recentHistory && context.recentHistory.length > 0
       ? evaluateManagementStyle([...context.recentHistory, expandedDraft])
       : activeStyle;
   const nextBaseSnapshot = sanitizeSnapshot({
     ...expandedDraft,
+    nationalAccounts: nextNationalAccounts,
+    pbiNominalUSD: nextNationalAccounts.pbiNominalUSD,
+    pbiRealIndice: nextNationalAccounts.pbiRealIndice,
+    emaeMensual: nextNationalAccounts.emaeMensual,
+    emaeInteranual: nextNationalAccounts.emaeInteranual,
+    pbiPerCapitaUSD: nextNationalAccounts.pbiPerCapitaUSD,
+    deudaPbiRatio: nextNationalAccounts.deudaPbiRatio,
+    deficitFiscalPbi: nextNationalAccounts.deficitFiscalPbi,
     realSolvency: computeBcraRealSolvency(expandedDraft, survivingContracts),
     managementStyle: nextManagementStyle,
     offTheRecordIntel: generateOffTheRecordIntel(expandedDraft),

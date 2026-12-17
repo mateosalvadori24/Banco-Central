@@ -1688,6 +1688,15 @@ export interface MacroSnapshot {
   creditoPrivadoPBI?: number;
   /** Stock de deuda comercial importadora acumulada (USD B) — espejo directo de commercialDebtStockUsdB */
   deudaComercialImportadores?: number;
+  /** Sistema Completo de PBI y Cuentas Nacionales */
+  pbiNominalUSD?: number;
+  pbiRealIndice?: number;
+  emaeMensual?: number;
+  emaeInteranual?: number;
+  pbiPerCapitaUSD?: number;
+  deudaPbiRatio?: number;
+  deficitFiscalPbi?: number;
+  nationalAccounts?: NationalAccountsState;
 }
 
 // --- Expansión Final: Geopolítica, Microeconomía Sectorial, Gabinete y Libro Blanco ---
@@ -2700,4 +2709,81 @@ export interface MandateHistoryRecord {
   archetype: string;
   totalScore: number;
 }
+
+// --- Sistema Completo de PBI y Cuentas Nacionales (EMAE, Demanda Agregada, Sectores, UCII) ---
+
+export interface AggregateDemandBreakdown {
+  /** Peso porcentual de Consumo Privado (C) en el PBI (%) */
+  consumptionSharePct: number;
+  /** Aporte al crecimiento interanual de C (puntos porcentuales) */
+  consumptionContributionPp: number;
+  /** Variación interanual de C (% i.a.) */
+  consumptionYoyPct: number;
+  /** Peso porcentual de Inversión Bruta / IBIF (I) en el PBI (%) */
+  investmentSharePct: number;
+  /** Aporte al crecimiento interanual de I (pp) */
+  investmentContributionPp: number;
+  /** Variación interanual de I (% i.a.) */
+  investmentYoyPct: number;
+  /** Peso porcentual de Gasto Público (G) en el PBI (%) */
+  publicSpendingSharePct: number;
+  /** Aporte al crecimiento interanual de G (pp) */
+  publicSpendingContributionPp: number;
+  /** Variación interanual de G (% i.a.) */
+  publicSpendingYoyPct: number;
+  /** Peso porcentual del Saldo Comercial (X - M) en el PBI (%) */
+  netExportsSharePct: number;
+  /** Aporte al crecimiento interanual de (X - M) (pp) */
+  netExportsContributionPp: number;
+  /** Variación interanual del balance comercial real (% i.a.) */
+  netExportsYoyPct: number;
+}
+
+export interface SectoralEmaeBreakdown {
+  /** Agro y Pesca (% i.a.) */
+  agroPescaYoyPct: number;
+  /** Industria y Construcción (% i.a.) */
+  industriaConstruccionYoyPct: number;
+  /** Comercio y Servicios (% i.a.) */
+  comercioServiciosYoyPct: number;
+  /** Energía y Minería (% i.a.) */
+  energiaMineriaYoyPct: number;
+}
+
+export interface NationalAccountsState {
+  /** PBI Nominal en Miles de Millones de USD (ej. 610.0) */
+  pbiNominalUSD: number;
+  /** Índice de PBI Real (Base 100.0 en Mes 1) */
+  pbiRealIndice: number;
+  /** Variación mensual desestacionalizada del EMAE (% m/m) */
+  emaeMensual: number;
+  /** Variación interanual del EMAE (% i.a. respecto a 12 meses atrás) */
+  emaeInteranual: number;
+  /** PBI Per Cápita en USD = pbiNominalUSD * 1000 / 47 millones */
+  pbiPerCapitaUSD: number;
+  /** Deuda Pública Total consolidada en USD Miles de Millones */
+  publicDebtTotalUsdB: number;
+  /** Ratio Deuda Pública / PBI (%) = (publicDebtTotalUsdB / pbiNominalUSD) * 100 */
+  deudaPbiRatio: number;
+  /** Resultado Fiscal Anualizado / PBI (%) — positivo = superávit, negativo = déficit */
+  deficitFiscalPbi: number;
+  /** Utilización de la Capacidad Instalada en la Industria (UCII %) */
+  uciiPct: number;
+  /** Población de referencia (millones de habitantes, Argentina = 47) */
+  populationMillions: number;
+  /** Serie histórica móvil de los últimos 12 meses del índice PBI Real para cálculo interanual exacto */
+  trailingRealGdpIndex12m: number[];
+  /** Desglose de la Demanda Agregada Y = C + I + G + (X - M) */
+  aggregateDemand: AggregateDemandBreakdown;
+  /** Desglose Sectorial del EMAE (% i.a.) */
+  sectoralEmae: SectoralEmaeBreakdown;
+  /** Factores de variación nominal USD del último turno */
+  driversLastTurn: {
+    realGrowthPct: number;
+    domesticInflationPct: number;
+    fxVariationPct: number;
+    nominalUsdDeltaB: number;
+  };
+}
+
 

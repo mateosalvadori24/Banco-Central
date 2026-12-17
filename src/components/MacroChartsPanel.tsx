@@ -103,6 +103,7 @@ import { MinisterAccountsDebtTab } from './MinisterAccountsDebtTab';
 import { MinisterBcraDeskTab } from './MinisterBcraDeskTab';
 import { MinisterExternasTab } from './MinisterExternasTab';
 import { MinisterLegislacionTab } from './MinisterLegislacionTab';
+import { NationalAccountsTab } from './NationalAccountsTab';
 import { QuantitativeAnalysisPanel } from './QuantitativeAnalysisPanel';
 import { RofexImpliedCurveCard } from './RofexImpliedCurveCard';
 import { StructuralMechanicsPanel } from './StructuralMechanicsPanel';
@@ -116,6 +117,7 @@ type ChartTab =
   | 'reserves-gap'
   | 'activity-credibility'
   | 'markets'
+  | 'national-accounts'
   | 'balance'
   | 'fiscal-treasury'
   | 'external-relations'
@@ -125,6 +127,7 @@ type ChartTab =
 
 type PrimaryNavId =
   | 'dashboard'
+  | 'national-accounts'
   | 'balance'
   | 'normativa'
   | 'external-relations'
@@ -267,6 +270,11 @@ const CHART_TABS: Array<{ id: ChartTab; label: string; subtitle: string }> = [
     id: 'markets',
     label: 'Mercados',
     subtitle: 'Monitor Bursátil BYMA: S&P Merval (USD CCL), Riesgo País (pb), Bono AL30D y ADRs Líderes',
+  },
+  {
+    id: 'national-accounts',
+    label: 'Actividad y PBI',
+    subtitle: 'Cuentas Nacionales: Evolución del PBI Real y en USD, Demanda Agregada (Y = C + I + G + X − M), EMAE Sectorial y UCII',
   },
   {
     id: 'balance',
@@ -547,6 +555,12 @@ export function MacroChartsPanel({
             testId: 'nav-tab-dashboard',
           },
           {
+            id: 'national-accounts',
+            label: 'Actividad y PBI',
+            title: 'Cuentas Nacionales: PBI Real y USD, Demanda Agregada (C+I+G+X-M), EMAE Sectorial, UCII y PBI Per Cápita',
+            testId: 'chart-tab-national-accounts',
+          },
+          {
             id: 'balance',
             label: 'Cuentas y Deuda',
             title: 'Resultado primario/financiero, Caja Tesoro y Curva Soberana',
@@ -577,6 +591,12 @@ export function MacroChartsPanel({
             label: 'Tablero Monetario',
             title: 'IPC, Tasa, Reservas, Actividad, Mercados e Hitos',
             testId: 'nav-tab-dashboard',
+          },
+          {
+            id: 'national-accounts',
+            label: 'Actividad y PBI',
+            title: 'Cuentas Nacionales: PBI Real y USD, Demanda Agregada (C+I+G+X-M), EMAE Sectorial, UCII y PBI Per Cápita',
+            testId: 'chart-tab-national-accounts',
           },
           {
             id: 'balance',
@@ -1152,7 +1172,12 @@ export function MacroChartsPanel({
           </div>
         </div>
 
-        {activeTab === 'markets' ? (
+        {activeTab === 'national-accounts' ? (
+          <NationalAccountsTab
+            history={history}
+            projectedNext={projectedNext}
+          />
+        ) : activeTab === 'markets' ? (
           <CapitalMarketsPanel
             history={history}
             projectedNext={projectedNext}

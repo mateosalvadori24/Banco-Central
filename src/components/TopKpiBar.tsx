@@ -65,6 +65,7 @@ interface TopKpiBarProps {
   onBoardModeChange?: (mode: BoardComplexityMode) => void;
   isGhostBarOpen?: boolean;
   onToggleGhostBar?: () => void;
+  onOpenNationalAccounts?: () => void;
 }
 
 interface DeltaBadgeProps {
@@ -134,9 +135,10 @@ function computePublicDebtGdpPct(snap: MacroSnapshot): {
     120,
     650 * (snap.activityIndex / 95) * (1 + Math.max(-0.15, (officialFx - 1000) / 3500))
   );
-  const debtGdpPct = Number(
-    Math.max(25, Math.min(185, (totalDebtTrn / annualNominalGdpTrn) * 100)).toFixed(1)
-  );
+  const debtGdpPct =
+    typeof snap.deudaPbiRatio === 'number' && Number.isFinite(snap.deudaPbiRatio)
+      ? Number(snap.deudaPbiRatio.toFixed(1))
+      : Number(Math.max(25, Math.min(185, (totalDebtTrn / annualNominalGdpTrn) * 100)).toFixed(1));
   return {
     debtGdpPct,
     maturity24MTrn: Number(localCurveTrn.toFixed(1)),
@@ -353,6 +355,7 @@ export function TopKpiBar({
   onBoardModeChange,
   isGhostBarOpen = false,
   onToggleGhostBar,
+  onOpenNationalAccounts,
 }: TopKpiBarProps) {
   const prev = previous ?? current;
   const realSolvency = computeBcraRealSolvency(current, activeRofexContracts);
@@ -393,7 +396,7 @@ export function TopKpiBar({
   const fxGapSeries = trailing6.map((s) => s.fxGap);
   const itcrmSeries = trailing6.map((s) => s.itcrm);
   const reservesSeries = trailing6.map((s) => s.netReservesUsdM);
-  const activitySeries = trailing6.map((s) => s.activityIndex);
+  const activitySeries = trailing6.map((s) => s.pbiRealIndice ?? s.activityIndex);
   const credibilitySeries = trailing6.map((s) => s.credibility);
   const displayMonth = isSandbox ? current.month : Math.min(current.month, TOTAL_MANDATE_MONTHS);
   const mandateLength = current.mandateLengthMonths;
@@ -1338,79 +1341,126 @@ export function TopKpiBar({
           </div>
         )}
 
-        {/* 6. Índice de Actividad Económica */}
-        <div className="relative px-3.5 py-2">
-          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-            <MacroTooltip
-              tooltipKey="activityIndex"
-              breakdown={activityBreakdown}
-              preferredPlacement="bottom"
-            >
-              <span className="truncate">Actividad</span>
-            </MacroTooltip>
-            <button
-              type="button"
-              data-testid="kpi-cause-trigger-activity"
-              aria-expanded={openCauseKpi === 'activity'}
-              aria-label="¿Por qué cambió Actividad Económica?"
-              title="Clic para ver ¿Por qué pasó esto? (desglose causal de actividad)"
-              onClick={() => toggleCauseKpi('activity')}
-              className={`rounded px-1 -mx-1 py-0.5 transition-colors cursor-pointer shrink-0 border-b border-dotted ${
-                openCauseKpi === 'activity'
-                  ? 'bg-amber-950/60 border-amber-400'
-                  : 'border-slate-600/70 hover:border-amber-400 hover:bg-[#161E2E]'
-              }`}
-            >
-              <DeltaIndicator
-                delta={current.activityIndex - prev.activityIndex}
-                decimals={1}
-                suffix=" pts"
-              />
-            </button>
-          </div>
-          <div className="mt-1 flex items-baseline justify-between gap-1">
-            <button
-              type="button"
-              onClick={() => toggleCauseKpi('activity')}
-              className={`font-mono tabular-nums text-base font-semibold hover:underline decoration-amber-400/60 underline-offset-2 cursor-pointer text-left ${
-                current.activityIndex < 90
-                  ? 'text-red-400'
-                  : current.activityIndex < 95
-                    ? 'text-amber-400'
-                    : 'text-slate-50'
-              }`}
-            >
-              {formatNumber(current.activityIndex, 1)}
-            </button>
-            <span className="font-mono tabular-nums text-[10px] text-slate-500">Base 100</span>
-          </div>
-          <div className="mt-1 flex items-end justify-between gap-2">
-            <div className="text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
-              Meta &gt;95
+        {/* 6. PBI Nominal (USD), EMAE (% m/m y % i.a.) y Ratio Deuda / PBI */}
+        {(() => {
+          const pbiUsd = current.pbiNominalUSD ?? current.nationalAccounts?.pbiNominalUSD ?? 610.0;
+          const emaeMm = current.emaeMensual ?? current.nationalAccounts?.emaeMensual ?? 0;
+          const emaeIa = current.emaeInteranual ?? current.nationalAccounts?.emaeInteranual ?? 0;
+          const debtPbi = current.deudaPbiRatio ?? current.nationalAccounts?.deudaPbiRatio ?? 68.0;
+          const emaeIaUp = emaeIa > 0.04;
+          const emaeIaDown = emaeIa < -0.04;
+          const emaeMmUp = emaeMm > 0.04;
+          const emaeMmDown = emaeMm < -0.04;
+          return (
+            <div className="relative px-3.5 py-2" data-testid="kpi-gdp-activity-card">
+              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                <MacroTooltip
+                  tooltipKey="activityIndex"
+                  breakdown={activityBreakdown}
+                  preferredPlacement="bottom"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenNationalAccounts?.()}
+                    title="Abrir vista completa de Actividad y PBI (Cuentas Nacionales)"
+                    className="truncate hover:text-sky-300 transition-colors cursor-pointer text-left"
+                  >
+                    PBI y Actividad
+                  </button>
+                </MacroTooltip>
+                <button
+                  type="button"
+                  data-testid="kpi-cause-trigger-activity"
+                  aria-expanded={openCauseKpi === 'activity'}
+                  aria-label="¿Por qué cambió Actividad Económica y PBI?"
+                  title="Clic para ver ¿Por qué pasó esto? (desglose causal de actividad y PBI)"
+                  onClick={() => toggleCauseKpi('activity')}
+                  className={`rounded px-1 -mx-1 py-0.5 transition-colors cursor-pointer shrink-0 border-b border-dotted ${
+                    openCauseKpi === 'activity'
+                      ? 'bg-amber-950/60 border-amber-400'
+                      : 'border-slate-600/70 hover:border-amber-400 hover:bg-[#161E2E]'
+                  }`}
+                >
+                  <span
+                    data-testid="kpi-emae-mm"
+                    className={`font-mono tabular-nums text-[10.5px] font-medium whitespace-nowrap ${
+                      emaeMmUp
+                        ? 'text-emerald-400'
+                        : emaeMmDown
+                          ? 'text-red-400'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {emaeMmUp ? '▲' : emaeMmDown ? '▼' : '='} {formatSignedDelta(emaeMm, 1, '%')} m/m
+                  </span>
+                </button>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-1">
+                <button
+                  type="button"
+                  data-testid="kpi-pbi-nominal-usd"
+                  onClick={() => (onOpenNationalAccounts ? onOpenNationalAccounts() : toggleCauseKpi('activity'))}
+                  title="Ver Cuentas Nacionales (PBI Real, Demanda Agregada, Sectores EMAE y UCII)"
+                  className="font-mono tabular-nums text-base font-semibold text-sky-300 hover:text-sky-200 hover:underline decoration-sky-400/60 underline-offset-2 whitespace-nowrap cursor-pointer text-left"
+                >
+                  USD {formatNumber(pbiUsd, 0)}B
+                </button>
+                <span
+                  data-testid="kpi-emae-yoy"
+                  className={`font-mono tabular-nums text-[10px] font-semibold whitespace-nowrap ${
+                    emaeIaUp
+                      ? 'text-emerald-400'
+                      : emaeIaDown
+                        ? 'text-red-400'
+                        : 'text-slate-400'
+                  }`}
+                >
+                  {emaeIaUp ? '▲' : emaeIaDown ? '▼' : ''} {formatSignedDelta(emaeIa, 1, '%')} i.a.
+                </span>
+              </div>
+              <div className="mt-1 flex items-end justify-between gap-1.5">
+                <div
+                  data-testid="kpi-gdp-debt-ratio"
+                  className="text-[10px] font-mono tabular-nums text-slate-400 leading-tight whitespace-nowrap"
+                >
+                  <div>Deuda/PBI:</div>
+                  <div
+                    className={
+                      debtPbi <= 62
+                        ? 'text-emerald-400 font-semibold'
+                        : debtPbi >= 85
+                          ? 'text-red-400 font-semibold'
+                          : 'text-amber-300 font-semibold'
+                    }
+                  >
+                    {formatNumber(debtPbi, 1)}%
+                  </div>
+                </div>
+                <KpiSparkline
+                  values={activitySeries}
+                  ariaLabel="Tendencia del PBI real últimos 6 meses"
+                  testId="kpi-sparkline-activity"
+                />
+              </div>
+              {openCauseKpi === 'activity' && (
+                <KpiCausePopover
+                  kpiKey="activity"
+                  title="PBI Real y Actividad Económica"
+                  dateLabel={current.dateLabel}
+                  align="right"
+                  netDeltaLabel={
+                    activityBreakdown?.totalFormatted ??
+                    formatSignedDelta(current.activityIndex - prev.activityIndex, 1, ' pts')
+                  }
+                  netTone={activityBreakdown?.totalTone ?? 'neutral'}
+                  factors={activityBreakdown?.items ?? []}
+                  emptyMessage="Mes inicial del mandato. Ejecutá un turno para auditar el impacto de tasa real, salario, inversión, tipo de cambio real y shocks sobre el PBI."
+                  onClose={() => setOpenCauseKpi(null)}
+                />
+              )}
             </div>
-            <KpiSparkline
-              values={activitySeries}
-              ariaLabel="Tendencia de actividad económica últimos 6 meses"
-              testId="kpi-sparkline-activity"
-            />
-          </div>
-          {openCauseKpi === 'activity' && (
-            <KpiCausePopover
-              kpiKey="activity"
-              title="Índice de Actividad Económica"
-              dateLabel={current.dateLabel}
-              align="right"
-              netDeltaLabel={
-                activityBreakdown?.totalFormatted ??
-                formatSignedDelta(current.activityIndex - prev.activityIndex, 1, ' pts')
-              }
-              netTone={activityBreakdown?.totalTone ?? 'neutral'}
-              factors={activityBreakdown?.items ?? []}
-              emptyMessage="Mes inicial del mandato. Ejecutá un turno para auditar el impacto de tasa real, rezagos (2-4m), crowding-out, tarifas y shocks."
-              onClose={() => setOpenCauseKpi(null)}
-            />
-          )}
-        </div>
+          );
+        })()}
 
         {/* 7. Credibilidad del BCRA */}
         <div className="px-3.5 py-2">
