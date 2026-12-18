@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RotateCcw, Send } from 'lucide-react';
 import { BankingStressModal } from './components/BankingStressModal';
 import { BankStressTestModal } from './components/BankStressTestModal';
+import { CabinetArbitrationModal } from './components/CabinetArbitrationModal';
+import { CashCrisisModal } from './components/CashCrisisModal';
 import { CrisisRoomModal } from './components/CrisisRoomModal';
 import { EconomicCalendarStrip } from './components/EconomicCalendarStrip';
 import { EconomyMinisterControlsPanel } from './components/EconomyMinisterControlsPanel';
@@ -15,10 +17,12 @@ import { LiquidityAgreementModal } from './components/LiquidityAgreementModal';
 import { LiveNewsTicker } from './components/LiveNewsTicker';
 import { MacroChartsPanel } from './components/MacroChartsPanel';
 import { MandateOutcomeModal } from './components/MandateOutcomeModal';
+import { NegotiationTableModal } from './components/NegotiationTableModal';
 import { PodiumPanel } from './components/PodiumPanel';
 import { PolicyControlsPanel } from './components/PolicyControlsPanel';
 import { ProfitDistributionModal } from './components/ProfitDistributionModal';
 import { QuarterlyStaffReportModal } from './components/QuarterlyStaffReportModal';
+import { QuincenaTwoDeskModal } from './components/QuincenaTwoDeskModal';
 import { ScenarioSelector } from './components/ScenarioSelector';
 import { SemestralRatingModal } from './components/SemestralRatingModal';
 import { TechnicalBulletinModal } from './components/TechnicalBulletinModal';
@@ -88,8 +92,19 @@ import {
   resolveCityLeakChoice,
   resolveEffectivePassiveRateTna,
   resolveLegislativeAgendaEvent,
+  applyTacticalBulletToSnapshot,
+  createNegotiationTable,
   dissolveFiduciaryTrustFund,
+  enactObrasSocialesDeregulation,
+  enqueueStructuralDelayedEffects,
+  evaluateMidMonthQuincena1,
+  interveneIndecMethodology,
+  launchEnergyPipelineScheme,
+  negotiateCiadiSettlementTranche,
   privatizeStateEnterprise,
+  resolveCabinetArbitrationChoice,
+  resolveCashCrisisChoice,
+  resolveNegotiationTable,
   resolveProvincialDebtDilemma,
   resolvePutsExecutionChoice,
   sanitizeSnapshot,
@@ -191,6 +206,7 @@ import {
   type SavedMandateSession,
 } from './simulation/storage';
 import type {
+  ActiveNegotiationTable,
   AiBcraProfileId,
   BankingStressChoice,
   BcraBillId,
@@ -198,6 +214,7 @@ import type {
   BlackSwanEventId,
   BoardComplexityMode,
   BudgetOpinionChoice,
+  CabinetArbitrationChoice,
   CityLeakChoice,
   CityLeakType,
   ConditionalStandingOrderConfig,
@@ -221,6 +238,12 @@ import type {
   LegislativeDefenseChoice,
   LiquidityAgreement,
   LiquidityAgreementType,
+  MidMonthMarketPulse,
+  NegotiationActorId,
+  NegotiationCompensationChip,
+  NegotiationTopicType,
+  RedLineStance,
+  TacticalBulletId,
   MacroSnapshot,
   ManagementStyleId,
   MandateHistoryRecord,
@@ -1162,6 +1185,10 @@ export default function App() {
   const [isBulletinOpen, setIsBulletinOpen] = useState(false);
   const [isRatingInspectorOpen, setIsRatingInspectorOpen] = useState(false);
   const [isStaffReportInspectorOpen, setIsStaffReportInspectorOpen] = useState(false);
+  const [pendingQuincenaTwo, setPendingQuincenaTwo] = useState<MidMonthMarketPulse | null>(null);
+  const [selectedTacticalBullet, setSelectedTacticalBullet] = useState<TacticalBulletId>('none');
+  const [activeNegotiationTable, setActiveNegotiationTable] =
+    useState<ActiveNegotiationTable | null>(null);
 
   const [finalReport, setFinalReport] = useState<FinalReportData | null>(null);
   const [isLoadingReport, setIsLoadingReport] = useState(false);
@@ -1375,6 +1402,9 @@ export default function App() {
     setIsBulletinOpen(false);
     setIsRatingInspectorOpen(false);
     setIsStaffReportInspectorOpen(false);
+    setPendingQuincenaTwo(null);
+    setSelectedTacticalBullet('none');
+    setActiveNegotiationTable(null);
     setIsGhostBarOpen(false);
     setFinalReport(null);
     setReportError(null);
@@ -1403,6 +1433,9 @@ export default function App() {
     setIsBulletinOpen(false);
     setIsRatingInspectorOpen(false);
     setIsStaffReportInspectorOpen(false);
+    setPendingQuincenaTwo(null);
+    setSelectedTacticalBullet('none');
+    setActiveNegotiationTable(null);
     setFinalReport(null);
     setReportError(null);
     reportRequestedForKey.current = null;
@@ -1432,6 +1465,9 @@ export default function App() {
     setIsBulletinOpen(false);
     setIsRatingInspectorOpen(false);
     setIsStaffReportInspectorOpen(false);
+    setPendingQuincenaTwo(null);
+    setSelectedTacticalBullet('none');
+    setActiveNegotiationTable(null);
     setFinalReport(null);
     setReportError(null);
     reportRequestedForKey.current = null;
@@ -1461,6 +1497,9 @@ export default function App() {
     setIsBulletinOpen(false);
     setIsRatingInspectorOpen(false);
     setIsStaffReportInspectorOpen(false);
+    setPendingQuincenaTwo(null);
+    setSelectedTacticalBullet('none');
+    setActiveNegotiationTable(null);
     setFinalReport(null);
     setReportError(null);
     reportRequestedForKey.current = null;
@@ -1694,7 +1733,21 @@ export default function App() {
 
   const handleApproveRigiProject = (projectId: RigiProjectId) =>
     applyEtapa10Outcome(
-      (latest) => approveRigiSectorProject(latest, projectId),
+      (latest) => {
+        const res = approveRigiSectorProject(latest, projectId);
+        if (!res.executed) return res;
+        return {
+          ...res,
+          updatedSnapshot: enqueueStructuralDelayedEffects(res.updatedSnapshot, {
+            idPrefix: `rigi-${projectId}`,
+            label: `Proyecto RIGI (${projectId})`,
+            investmentBonusPts: 0.65,
+            potentialGdpBonusPts: 0.48,
+            activityBonusPts: 0.4,
+            reservesBonusUsdM: 180,
+          }),
+        };
+      },
       `rigi-${projectId}`,
       `Aprobación Proyecto RIGI (${projectId})`
     );
@@ -1704,7 +1757,21 @@ export default function App() {
     track: LegislativeTrackMode
   ) =>
     applyEtapa10Outcome(
-      (latest) => enactDeregulationPackage(latest, packageId, track),
+      (latest) => {
+        const res = enactDeregulationPackage(latest, packageId, track);
+        if (!res.executed) return res;
+        return {
+          ...res,
+          updatedSnapshot: enqueueStructuralDelayedEffects(res.updatedSnapshot, {
+            idPrefix: `dereg-${packageId}`,
+            label: `Desregulación (${packageId})`,
+            investmentBonusPts: 0.45,
+            potentialGdpBonusPts: 0.38,
+            activityBonusPts: 0.35,
+            reservesBonusUsdM: 90,
+          }),
+        };
+      },
       `dereg-${packageId}`,
       `Desregulación Microeconómica (${packageId})`
     );
@@ -1755,7 +1822,21 @@ export default function App() {
   // Jurisdictional Actions: Minister Secretaría de Energía & Comercio Exterior Real
   const handleLaunchEnergyPlan = () =>
     applyEtapa10Outcome(
-      launchEnergyInfrastructurePlan,
+      (latest) => {
+        const res = launchEnergyInfrastructurePlan(latest);
+        if (!res.executed) return res;
+        return {
+          ...res,
+          updatedSnapshot: enqueueStructuralDelayedEffects(res.updatedSnapshot, {
+            idPrefix: 'plan-gas-energy',
+            label: 'Plan Gas / Gasoductos',
+            investmentBonusPts: 0.55,
+            potentialGdpBonusPts: 0.42,
+            activityBonusPts: 0.35,
+            reservesBonusUsdM: 160,
+          }),
+        };
+      },
       'plan-gas-energy',
       'Plan Gas / Ampliación de Gasoductos'
     );
@@ -2335,6 +2416,115 @@ export default function App() {
     });
   };
 
+  const handleLaunchEnergyPipeline = (
+    scheme: Exclude<import('./simulation/types').EnergyPipelineScheme, 'none'>
+  ) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice } = launchEnergyPipelineScheme(latest, scheme);
+      const withLags = executed
+        ? enqueueStructuralDelayedEffects(updatedSnapshot, {
+            idPrefix: `pipeline-${scheme}`,
+            label: `Ductos Vaca Muerta (${scheme})`,
+            investmentBonusPts: 0.6,
+            potentialGdpBonusPts: 0.45,
+            activityBonusPts: 0.38,
+            reservesBonusUsdM: 210,
+          })
+        : updatedSnapshot;
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(withLags)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleEnactObrasSocialesDeregulation = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = enactObrasSocialesDeregulation(latest);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleNegotiateCiadiSettlement = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, notice } = negotiateCiadiSettlementTranche(latest);
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), sanitizeSnapshot(updatedSnapshot)],
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleInterveneIndec = () => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice } = interveneIndecMethodology(latest);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      const nextMilestones = executed
+        ? [
+            ...prev.milestones,
+            createEventMilestone(
+              `indec-intervention-m${latest.month}`,
+              'Intervención Metodológica INDEC',
+              notice,
+              'political',
+              clean
+            ),
+          ]
+        : prev.milestones;
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        milestones: nextMilestones,
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleResolveCashCrisis = (choice: import('./simulation/types').CashCrisisChoice) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice } = resolveCashCrisisChoice(latest, choice);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      const nextMilestones = executed
+        ? [
+            ...prev.milestones,
+            createEventMilestone(
+              `cut-crisis-m${latest.month}-${choice}`,
+              choice === 'freeze-provinces'
+                ? 'Crisis CUT: Giros Provinciales Pisados'
+                : choice === 'floating-debt-cammesa'
+                  ? 'Crisis CUT: Deuda Flotante CAMMESA'
+                  : 'Crisis CUT: Reperfilamiento (SD)',
+              notice,
+              'critical',
+              clean
+            ),
+          ]
+        : prev.milestones;
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        milestones: nextMilestones,
+        advisorTip: notice,
+      };
+    });
+  };
+
   const handleResolveCabinetSummit = (choice: 'concede' | 'refuse') => {
     setSession((prev) => {
       if (!prev) return prev;
@@ -2538,17 +2728,155 @@ export default function App() {
     setReportError(null);
   };
 
-  const hasBlockingModal =
+  const hasMandatoryEventModal =
     Boolean(session.pendingImfAudit) ||
     Boolean(session.pendingAuction) ||
     Boolean(session.pendingProfitDistribution) ||
     Boolean(session.pendingRatingReport) ||
     Boolean(session.pendingStaffReport) ||
     Boolean(current.pendingBankingStress) ||
-    Boolean(current.pendingCrisisRoom);
+    Boolean(current.pendingCrisisRoom) ||
+    Boolean(current.pendingCashCrisis) ||
+    Boolean(current.pendingCabinetArbitration);
 
-  const handleExecuteTurn = async () => {
+  const hasBlockingModal =
+    hasMandatoryEventModal || Boolean(pendingQuincenaTwo) || Boolean(activeNegotiationTable);
+
+  const handleResolveCabinetArbitration = (choice: CabinetArbitrationChoice) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, executed, notice } = resolveCabinetArbitrationChoice(latest, choice);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      const nextMilestones = executed
+        ? [
+            ...prev.milestones,
+            createEventMilestone(
+              `cabinet-arbitration-m${latest.month}-${choice}`,
+              choice === 'demand-resignation'
+                ? 'Arbitraje Presidencial: Recambio en Mesa Económica'
+                : choice === 'concede-economic-table'
+                  ? 'Arbitraje Presidencial: Concesión Doctrinaria'
+                  : 'Arbitraje Presidencial: Coordinación Congelada',
+              notice,
+              choice === 'demand-resignation' ? 'critical' : 'political',
+              clean
+            ),
+          ]
+        : prev.milestones;
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        milestones: nextMilestones,
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleOpenNegotiationTable = (
+    topic: NegotiationTopicType,
+    actorId?: NegotiationActorId
+  ) => {
     if (isEvaluating || isMandateEnded || hasBlockingModal) return;
+    const table = createNegotiationTable(current, topic, { actorId });
+    setActiveNegotiationTable(table);
+  };
+
+  const handleUpdateNegotiationRedLine = (
+    redLineId: string,
+    stance: RedLineStance,
+    chip?: NegotiationCompensationChip
+  ) => {
+    setActiveNegotiationTable((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        redLines: prev.redLines.map((rl) =>
+          rl.id === redLineId
+            ? {
+                ...rl,
+                stance,
+                chosenChip:
+                  stance === 'offer-compensation' ? chip ?? rl.chosenChip ?? 'atn' : undefined,
+              }
+            : rl
+        ),
+      };
+    });
+  };
+
+  const handleSwitchNegotiationActor = (actorId: NegotiationActorId) => {
+    setActiveNegotiationTable((prev) => {
+      if (!prev || prev.actorId === actorId) return prev;
+      return createNegotiationTable(current, prev.topicType, {
+        actorId,
+        customTitle: prev.title,
+        sourceProposalId: prev.sourceProposalId,
+      });
+    });
+  };
+
+  const handleSubmitNegotiation = () => {
+    if (!activeNegotiationTable) return;
+    const tableToResolve = activeNegotiationTable;
+    setActiveNegotiationTable(null);
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const { updatedSnapshot, approved, notice } = resolveNegotiationTable(
+        latest,
+        tableToResolve
+      );
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      const nextMilestones = [
+        ...prev.milestones,
+        createEventMilestone(
+          `toma-y-daca-${tableToResolve.id}`,
+          approved
+            ? `Mesa Toma y Daca Aprobada: ${tableToResolve.title}`
+            : `Mesa Toma y Daca Traba: ${tableToResolve.title}`,
+          notice,
+          approved ? 'political' : 'critical',
+          clean
+        ),
+      ];
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        milestones: nextMilestones,
+        advisorTip: notice,
+      };
+    });
+  };
+
+  const handleStartQuincenaOne = () => {
+    if (isEvaluating || isMandateEnded || hasBlockingModal) return;
+    const trimmedStatement = session.policy.statement.trim();
+    if (
+      communicationRequirement.level === 'required' &&
+      trimmedStatement.length < communicationRequirement.minChars
+    ) {
+      setErrorMessage(
+        `Pronunciamiento obligatorio: ingresa al menos ${communicationRequirement.minChars} caracteres antes de ejecutar la Quincena 1.`
+      );
+      return;
+    }
+    setErrorMessage(null);
+    const pulse = evaluateMidMonthQuincena1(
+      current,
+      liveBaseProjection.nextBaseSnapshot,
+      session.policy,
+      session.playerRole
+    );
+    setSelectedTacticalBullet('none');
+    setPendingQuincenaTwo(pulse);
+  };
+
+  const handleExecuteTurn = async (tacticalBulletOverride?: TacticalBulletId) => {
+    if (isEvaluating || isMandateEnded || hasMandatoryEventModal || Boolean(activeNegotiationTable)) {
+      return;
+    }
+    const effectiveBullet: TacticalBulletId = tacticalBulletOverride ?? selectedTacticalBullet;
     const trimmedStatement = session.policy.statement.trim();
     if (
       communicationRequirement.level === 'required' &&
@@ -2666,11 +2994,16 @@ export default function App() {
         [...(current.boardMinutes ?? []), minuteEntry],
         evaluatedSnapshot
       );
-      const finalSnapshot = sanitizeSnapshot({
+      const baseFinalSnapshot = sanitizeSnapshot({
         ...evaluatedSnapshot,
         managementStyle: evaluateManagementStyle([...session.history, evaluatedSnapshot]),
         boardMinutes: updatedBoardMinutes,
       });
+      const bulletResult = applyTacticalBulletToSnapshot(baseFinalSnapshot, effectiveBullet);
+      const finalSnapshot = sanitizeSnapshot(bulletResult.updatedSnapshot);
+      const effectiveAdvisorTip = bulletResult.notice
+        ? `${bulletResult.notice} ${evaluation.advisorTip}`
+        : evaluation.advisorTip;
 
       const newLogEntry: TurnLogEntry = {
         month: current.month,
@@ -2841,7 +3174,7 @@ export default function App() {
           latestAuctionNotice: null,
           currentShock: nextShock,
           sectorMessages: evaluation.sectorReactions,
-          advisorTip: evaluation.advisorTip,
+          advisorTip: effectiveAdvisorTip,
           turnLogs: nextLogs,
           milestones: [...prev.milestones, ...newMilestones],
           turnShocks: [...prev.turnShocks, prev.currentShock],
@@ -2866,6 +3199,8 @@ export default function App() {
           turnStartPolicy: nextTurnBaseline,
         };
       });
+      setPendingQuincenaTwo(null);
+      setSelectedTacticalBullet('none');
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -3129,7 +3464,9 @@ export default function App() {
           Boolean(nextPendingProfit) ||
           Boolean(nextPendingRating) ||
           Boolean(finalSnapshot.pendingBankingStress) ||
-          Boolean(finalSnapshot.pendingCrisisRoom);
+          Boolean(finalSnapshot.pendingCrisisRoom) ||
+          Boolean(finalSnapshot.pendingCashCrisis) ||
+          Boolean(finalSnapshot.pendingCabinetArbitration);
         const provincialScripPending =
           Boolean(finalSnapshot.provincialQuasiCurrency?.active) &&
           finalSnapshot.provincialQuasiCurrency?.choice === 'pending';
@@ -3277,6 +3614,8 @@ export default function App() {
             onDissolveTrustFund={handleDissolveTrustFund}
             onSanitizeEnterprise={handleSanitizeEnterprise}
             onPrivatizeEnterprise={handlePrivatizeEnterprise}
+            onLaunchEnergyPipeline={handleLaunchEnergyPipeline}
+            onEnactObrasSocialesDeregulation={handleEnactObrasSocialesDeregulation}
             onInjectSandboxShock={handleInjectSandboxShock}
             lastSandboxNotice={session.lastSandboxNotice}
           />
@@ -3393,6 +3732,10 @@ export default function App() {
           onSanitizeEnterprise={handleSanitizeEnterprise}
           onPrivatizeEnterprise={handlePrivatizeEnterprise}
           onResolveProvincialBailout={handleResolveProvincialBailout}
+          onEnactObrasSocialesDeregulation={handleEnactObrasSocialesDeregulation}
+          onNegotiateCiadiSettlement={handleNegotiateCiadiSettlement}
+          onInterveneIndec={handleInterveneIndec}
+          onOpenNegotiationTable={handleOpenNegotiationTable}
           isGhostBarOpen={isGhostBarOpen}
           speechTone={session.policy.ministerSpeechTone ?? 'tecnico-tranquilizador'}
           onSpeechToneChange={(tone) => handlePolicyChange({ ministerSpeechTone: tone })}
@@ -3420,7 +3763,7 @@ export default function App() {
           pressQuestion={pressQuestion}
           statement={session.policy.statement}
           onStatementChange={(statement) => handlePolicyChange({ statement })}
-          onExecuteTurn={handleExecuteTurn}
+          onExecuteTurn={handleStartQuincenaOne}
           onResetControls={handleResetTurnControls}
           hasModifiedControls={hasModifiedControls}
           isEvaluating={isEvaluating}
@@ -3517,6 +3860,16 @@ export default function App() {
                       {ministerCrossImpact.governabilityPct}%
                     </strong>
                   </span>
+                  <span className="hidden md:inline text-slate-400">
+                    Caja CUT:{' '}
+                    <strong
+                      className={
+                        (current.cajaCUT ?? 2.1) < 0.7 ? 'text-red-400' : 'text-emerald-300'
+                      }
+                    >
+                      ${formatNumber(current.cajaCUT ?? 2.1, 2)} B
+                    </strong>
+                  </span>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums">
@@ -3534,7 +3887,8 @@ export default function App() {
                   <span className="text-slate-400">
                     IPC Est:{' '}
                     <strong className="text-amber-300">
-                      {formatNumber(projNext.monthlyInflation, 1)}%
+                      {formatNumber(projNext.monthlyInflation, 1)}%{' '}
+                      <span className="text-[10px] font-normal text-slate-400">±0,7%</span>
                     </strong>
                   </span>
                   <span className="text-slate-400">
@@ -3549,10 +3903,30 @@ export default function App() {
                       {formatNumber(projNext.activityIndex, 1)}
                     </strong>
                   </span>
+                  <span className="hidden md:inline text-slate-400">
+                    Caja CUT:{' '}
+                    <strong
+                      className={
+                        (current.cajaCUT ?? 2.1) < 0.7 ? 'text-red-400' : 'text-emerald-300'
+                      }
+                    >
+                      ${formatNumber(current.cajaCUT ?? 2.1, 2)} B
+                    </strong>
+                  </span>
                 </div>
               )}
 
               <div className="flex items-center gap-2 ml-auto">
+                <span
+                  data-testid="turn-phase-indicator"
+                  className={`hidden sm:inline-flex items-center px-2 py-1 border font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                    pendingQuincenaTwo
+                      ? 'border-amber-500/60 bg-amber-950/50 text-amber-300'
+                      : 'border-[#2A3549] bg-[#121926] text-slate-300'
+                  }`}
+                >
+                  {pendingQuincenaTwo ? 'FASE 2 · Q2 BALA TÁCTICA' : 'FASE 1 · Q1 LICITACIÓN'}
+                </span>
                 <button
                   type="button"
                   disabled={isStickyDisabled || !hasModifiedControls}
@@ -3566,7 +3940,7 @@ export default function App() {
                 <button
                   type="button"
                   disabled={isStickyDisabled || isStickyBlockedByStmt}
-                  onClick={handleExecuteTurn}
+                  onClick={handleStartQuincenaOne}
                   data-testid="sticky-execute-turn-btn"
                   className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded font-semibold text-xs transition-colors cursor-pointer disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed ${
                     session.playerRole === 'economy-minister'
@@ -3587,7 +3961,7 @@ export default function App() {
                   ) : (
                     <>
                       <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Ejecutar Mes</span>
+                      <span>Ejecutar Quincena 1</span>
                     </>
                   )}
                 </button>
@@ -3655,28 +4029,90 @@ export default function App() {
         />
       )}
 
+      {/* CUT Liquid Cash Crisis Prioritization Modal */}
+      {!current.pendingCrisisRoom &&
+        !current.pendingBankingStress &&
+        current.pendingCashCrisis &&
+        !isMandateEnded && (
+          <CashCrisisModal
+            event={current.pendingCashCrisis}
+            onResolve={handleResolveCashCrisis}
+          />
+        )}
+
+      {/* Presidential Arbitration Modal (Mesa Económica BCRA vs Hacienda clash) */}
+      {!current.pendingCrisisRoom &&
+        !current.pendingBankingStress &&
+        !current.pendingCashCrisis &&
+        current.pendingCabinetArbitration &&
+        !isMandateEnded && (
+          <CabinetArbitrationModal
+            event={current.pendingCabinetArbitration}
+            onResolve={handleResolveCabinetArbitration}
+          />
+        )}
+
       {/* IMF Audit & Waiver Modal takes priority over Treasury Auction and Rating Modals so modals never overlap */}
-      {!current.pendingCrisisRoom && !current.pendingBankingStress && session.pendingImfAudit && !isMandateEnded && (
-        <ImfAuditModal
-          audit={session.pendingImfAudit}
-          onDecide={handleImfAuditDecision}
-        />
-      )}
+      {!current.pendingCrisisRoom &&
+        !current.pendingBankingStress &&
+        !current.pendingCashCrisis &&
+        !current.pendingCabinetArbitration &&
+        session.pendingImfAudit &&
+        !isMandateEnded && (
+          <ImfAuditModal
+            audit={session.pendingImfAudit}
+            onDecide={handleImfAuditDecision}
+          />
+        )}
 
-      {!session.pendingImfAudit && session.pendingAuction && !isMandateEnded && (
-        <TreasuryAuctionModal
-          auction={session.pendingAuction}
-          onDecide={handleTreasuryAuctionDecision}
-        />
-      )}
+      {!current.pendingCashCrisis &&
+        !current.pendingCabinetArbitration &&
+        !session.pendingImfAudit &&
+        session.pendingAuction &&
+        !isMandateEnded && (
+          <TreasuryAuctionModal
+            auction={session.pendingAuction}
+            onDecide={handleTreasuryAuctionDecision}
+          />
+        )}
 
-      {!session.pendingImfAudit &&
+      {!current.pendingCashCrisis &&
+        !current.pendingCabinetArbitration &&
+        !session.pendingImfAudit &&
         !session.pendingAuction &&
         session.pendingProfitDistribution &&
         !isMandateEnded && (
           <ProfitDistributionModal
             event={session.pendingProfitDistribution}
             onDecide={handleProfitDistributionChoice}
+          />
+        )}
+
+      {/* Fase 2 (Quincena 2): Mid-Month Market Pulse & Single Tactical Bullet */}
+      {!hasMandatoryEventModal &&
+        !activeNegotiationTable &&
+        pendingQuincenaTwo &&
+        !isMandateEnded && (
+          <QuincenaTwoDeskModal
+            pulse={pendingQuincenaTwo}
+            selectedBullet={selectedTacticalBullet}
+            onSelectBullet={setSelectedTacticalBullet}
+            onConfirmCloseMonth={() => void handleExecuteTurn(selectedTacticalBullet)}
+            isEvaluating={isEvaluating}
+          />
+        )}
+
+      {/* Dynamic "Toma y Daca" Negotiation Table Modal */}
+      {!hasMandatoryEventModal &&
+        !pendingQuincenaTwo &&
+        activeNegotiationTable &&
+        !isMandateEnded && (
+          <NegotiationTableModal
+            table={activeNegotiationTable}
+            onUpdateRedLine={handleUpdateNegotiationRedLine}
+            onSwitchActor={handleSwitchNegotiationActor}
+            onSubmitNegotiation={handleSubmitNegotiation}
+            onCancel={() => setActiveNegotiationTable(null)}
           />
         )}
 

@@ -49,6 +49,10 @@ import {
 import {
   normalizeStructuralWave3State,
 } from '../engine/structuralWave3Engine';
+import {
+  ENERGY_PIPELINE_SPECS,
+  normalizeStructuralWave4State,
+} from '../engine/structuralWave4Engine';
 import type {
   BeefPolicyMode,
   BoardComplexityMode,
@@ -58,6 +62,7 @@ import type {
   DisaggregatedTaxMatrix,
   DistortiveTaxCutLevel,
   EconomyMinisterPolicy,
+  EnergyPipelineScheme,
   GameMode,
   GananciasSalariosMode,
   IvaRebateMode,
@@ -65,6 +70,7 @@ import type {
   MacroSnapshot,
   PensionMobilityFormula,
   PolicyDecision,
+  PrepagaPricingMode,
   ProductiveCreditLineMode,
   RigiProjectId,
   SandboxShockId,
@@ -95,6 +101,8 @@ interface EconomyMinisterControlsPanelProps {
   onEnactDeregulation?: (packageId: DeregulationPackageId, track: LegislativeTrackMode) => void;
   onSettleCammesaDebt?: (method: 'cash' | 'bond') => void;
   onLaunchEnergyPlan?: () => void;
+  onLaunchEnergyPipeline?: (scheme: Exclude<EnergyPipelineScheme, 'none'>) => void;
+  onEnactObrasSocialesDeregulation?: () => void;
   onOpenAccountsDebtTab?: () => void;
   onOpenLegislacionTab?: () => void;
   onDissolveTrustFund?: (fundId: TrustFundId) => void;
@@ -140,6 +148,8 @@ export function EconomyMinisterControlsPanel({
   onEnactDeregulation,
   onSettleCammesaDebt,
   onLaunchEnergyPlan,
+  onLaunchEnergyPipeline,
+  onEnactObrasSocialesDeregulation,
   onOpenAccountsDebtTab,
   onOpenLegislacionTab,
   onDissolveTrustFund,
@@ -158,6 +168,7 @@ export function EconomyMinisterControlsPanel({
   const adv = normalizeMinisterAdvancedState(mState.advanced);
   const w2 = normalizeStructuralWave2State(current.structuralWave2, current);
   const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
+  const w4 = normalizeStructuralWave4State(current.structuralWave4, current);
   const energyState = normalizeEnergyInfrastructureState(adv.energyInfrastructure);
   const projMState = normalizeMinisterModeState(
     projectedNext.ministerModeState,
@@ -1000,6 +1011,121 @@ export function EconomyMinisterControlsPanel({
                 </span>
               </div>
             </div>
+
+            {/* Balanza Energética, Vaca Muerta y Cuellos de Botella de Ductos (Hacienda) */}
+            <div
+              data-testid="minister-hacienda-energy-wave4"
+              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-semibold text-amber-300 uppercase tracking-wider">
+                  Vaca Muerta y Ductos
+                </span>
+                <span className="font-mono font-semibold text-slate-200 tabular-nums">
+                  {w4.balanzaEnergeticaAnual >= 0 ? '+' : ''}USD {formatNumber(w4.balanzaEnergeticaAnual, 1)}B/a · {w4.capacidadEvacuacionDuctos}%
+                </span>
+              </div>
+              {w4.energyPipelineScheme === 'none' ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={disabled || !onLaunchEnergyPipeline}
+                    data-testid="btn-hacienda-pipeline-sovereign"
+                    onClick={() => onLaunchEnergyPipeline?.('sovereign-guarantees')}
+                    className="px-2 py-1 rounded border border-sky-500/45 bg-sky-950/35 hover:bg-sky-900/50 text-sky-200 text-[9.5px] font-medium cursor-pointer disabled:opacity-40"
+                  >
+                    Garantías (14m · +4.8B)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled || !onLaunchEnergyPipeline}
+                    data-testid="btn-hacienda-pipeline-rigi"
+                    onClick={() => onLaunchEnergyPipeline?.('rigi-infra')}
+                    className="px-2 py-1 rounded border border-emerald-500/45 bg-emerald-950/35 hover:bg-emerald-900/50 text-emerald-200 text-[9.5px] font-medium cursor-pointer disabled:opacity-40"
+                  >
+                    RIGI Ductos (12m · +6.8B)
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between text-[9.5px] font-mono text-emerald-300">
+                  <span>{ENERGY_PIPELINE_SPECS[w4.energyPipelineScheme].shortLabel}</span>
+                  <span>
+                    {w4.energyPipelineMatured
+                      ? `ACTIVO (+USD ${formatNumber(w4.energyAnnualBonusUsdB, 1)}B/a)`
+                      : `Madura en ${w4.energyPipelineMaturationTurnsRemaining}m`}
+                  </span>
+                </div>
+              )}
+              {w4.winterLngImportActive && (
+                <div className="text-[9.5px] text-amber-300 font-mono">
+                  Invierno: importación GNL activa (-USD {w4.winterLngImportDrainUsdM}M/mes)
+                </div>
+              )}
+            </div>
+
+            {/* Obras Sociales Sindicales y Regulación de Prepagas (Hacienda) */}
+            <div
+              data-testid="minister-hacienda-health-wave4"
+              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-semibold text-rose-300 uppercase tracking-wider">
+                  Obras Sociales y Prepagas
+                </span>
+                <span className="font-mono text-slate-300 tabular-nums">
+                  Caja CGT {w4.unionWarChestPct}% · Solv. {w4.privateHealthSystemSolvencyPct}%
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'libre', label: 'Libre', hint: '+IPC 1v' },
+                    { id: 'acuerdo-ipc', label: 'Acuerdo IPC', hint: 'Ancla' },
+                    { id: 'pisadas-decreto', label: 'Decreto', hint: '-IPC / Escasez' },
+                  ] as Array<{ id: PrepagaPricingMode; label: string; hint: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={disabled}
+                    data-testid={`btn-hacienda-prepaga-${opt.id}`}
+                    onClick={() => onMinisterPolicyChange({ prepagaPricingMode: opt.id })}
+                    className={`px-1.5 py-1 rounded border text-center cursor-pointer ${
+                      (mPolicy.prepagaPricingMode ?? w4.prepagaPricingMode) === opt.id
+                        ? opt.id === 'pisadas-decreto'
+                          ? 'bg-amber-950/55 border-amber-400 text-amber-200 font-semibold'
+                          : 'bg-sky-950/55 border-sky-400 text-sky-200 font-semibold'
+                        : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    <div className="text-[9.5px]">{opt.label}</div>
+                    <div className="text-[8.5px] opacity-80 font-mono">{opt.hint}</div>
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                {!w4.obrasSocialesDeregulated ? (
+                  <button
+                    type="button"
+                    disabled={disabled || !onEnactObrasSocialesDeregulation}
+                    data-testid="btn-hacienda-dereg-obras"
+                    onClick={() => onEnactObrasSocialesDeregulation?.()}
+                    className="w-full py-1 px-2 rounded border border-rose-500/45 bg-rose-950/30 hover:bg-rose-900/45 text-rose-200 text-[9.5px] font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    Desregular Obras Sociales (libre elección · +12% CGT)
+                  </button>
+                ) : (
+                  <span className="text-[9.5px] font-mono text-emerald-300">
+                    Libre elección vigente (sin intermediación sindical)
+                  </span>
+                )}
+              </div>
+              {w4.medicalShortageAlert && (
+                <div className="text-[9.5px] text-red-300 font-mono">
+                  Alerta: desabastecimiento de insumos y atraso de cuotas ({formatNumber(w4.prepagaPriceLagPct, 0)}%)
+                </div>
+              )}
+            </div>
           </section>
         )}
 
@@ -1795,6 +1921,202 @@ export function EconomyMinisterControlsPanel({
               {boardMode === 'full' && (
                 <div className="text-[9.5px] text-slate-400 leading-snug">
                   {w2.livestockStatusNote}
+                </div>
+              )}
+            </div>
+
+            {/* Balanza Energética, Vaca Muerta y Cuellos de Botella de Ductos */}
+            <div
+              data-testid="minister-comercio-energy-wave4"
+              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                <span className="font-semibold text-amber-300 inline-flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5 shrink-0" />
+                  <span>Balanza Energética y Vaca Muerta</span>
+                </span>
+                <span
+                  data-testid="val-comercio-balanza-energetica"
+                  className={`font-mono font-semibold tabular-nums ${
+                    w4.balanzaEnergeticaAnual >= 5.5
+                      ? 'text-emerald-300'
+                      : w4.balanzaEnergeticaAnual >= 2.5
+                        ? 'text-amber-300'
+                        : 'text-red-400'
+                  }`}
+                >
+                  {w4.balanzaEnergeticaAnual >= 0 ? '+' : ''}USD {formatNumber(w4.balanzaEnergeticaAnual, 1)}B/año
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[9.5px] font-mono tabular-nums text-slate-400">
+                  <span>Capacidad Evacuación Ductos</span>
+                  <span
+                    data-testid="val-comercio-ductos-pct"
+                    className={w4.capacidadEvacuacionDuctos < 75 ? 'text-amber-300 font-semibold' : 'text-emerald-300 font-semibold'}
+                  >
+                    {w4.capacidadEvacuacionDuctos}%
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${
+                      w4.capacidadEvacuacionDuctos >= 80
+                        ? 'bg-emerald-400'
+                        : w4.capacidadEvacuacionDuctos >= 65
+                          ? 'bg-amber-400'
+                          : 'bg-red-400'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, w4.capacidadEvacuacionDuctos))}%` }}
+                  />
+                </div>
+              </div>
+
+              {w4.energyPipelineScheme === 'none' ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={disabled || !onLaunchEnergyPipeline}
+                    data-testid="btn-comercio-pipeline-sovereign"
+                    onClick={() => onLaunchEnergyPipeline?.('sovereign-guarantees')}
+                    className="px-2 py-1.5 rounded border border-sky-500/45 bg-sky-950/35 hover:bg-sky-900/50 text-sky-200 text-left cursor-pointer disabled:opacity-40"
+                  >
+                    <div className="text-[9.5px] font-semibold">Garantías Soberanas</div>
+                    <div className="text-[8.5px] font-mono opacity-85">14m · +USD 4.8B/a</div>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled || !onLaunchEnergyPipeline}
+                    data-testid="btn-comercio-pipeline-rigi"
+                    onClick={() => onLaunchEnergyPipeline?.('rigi-infra')}
+                    className="px-2 py-1.5 rounded border border-emerald-500/45 bg-emerald-950/35 hover:bg-emerald-900/50 text-emerald-200 text-left cursor-pointer disabled:opacity-40"
+                  >
+                    <div className="text-[9.5px] font-semibold">RIGI Infraestructura</div>
+                    <div className="text-[8.5px] font-mono opacity-85">12m · +USD 6.8B/a</div>
+                  </button>
+                </div>
+              ) : (
+                <div className="px-2 py-1.5 rounded bg-emerald-950/30 border border-emerald-500/35 flex items-center justify-between text-[9.5px] font-mono text-emerald-200">
+                  <span>{ENERGY_PIPELINE_SPECS[w4.energyPipelineScheme].shortLabel}</span>
+                  <span>
+                    {w4.energyPipelineMatured
+                      ? `+USD ${formatNumber(w4.energyAnnualBonusUsdB, 1)}B/a`
+                      : `Madura ${w4.energyPipelineMaturationTurnsRemaining}m`}
+                  </span>
+                </div>
+              )}
+
+              {!isExecutive && (
+                <div className="flex items-center justify-between text-[9.5px] font-mono text-slate-400">
+                  <span>
+                    Techo físico: {w4.energyBottleneckAlert ? 'TOPADO (sin ductos)' : 'En expansión'}
+                  </span>
+                  <span>
+                    {w4.winterLngImportActive
+                      ? `GNL Invierno -${w4.winterLngImportDrainUsdM}M/m`
+                      : 'Sin déficit GNL este mes'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Apertura Comercial Asimétrica: Insumos y Bienes de Capital vs Bienes Finales */}
+            <div
+              data-testid="minister-comercio-asymmetric-trade"
+              className="p-2.5 rounded bg-[#0A0E16] border border-[#1B2333] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                <span className="font-semibold text-sky-300 inline-flex items-center gap-1.5">
+                  <Factory className="w-3.5 h-3.5 shrink-0" />
+                  <span>Apertura Comercial Asimétrica</span>
+                </span>
+                <span
+                  data-testid="val-comercio-asymmetric-status"
+                  className={`font-mono text-[9.5px] font-semibold ${
+                    w4.asymmetricTradeAlert ? 'text-red-400' : 'text-emerald-300'
+                  }`}
+                >
+                  {w4.asymmetricTradeAlert ? 'Estrés PyME' : 'Equilibrada'}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-300">Insumos y Bienes de Capital</span>
+                  <span
+                    data-testid="val-tariffs-inputs"
+                    className="font-mono font-semibold text-emerald-300 tabular-nums"
+                  >
+                    {mPolicy.tariffsInputsCapitalPct ?? w4.tariffsInputsCapitalPct}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={30}
+                  step={2}
+                  disabled={disabled}
+                  aria-label="Aranceles Insumos y Bienes de Capital (%)"
+                  data-testid="slider-tariffs-inputs"
+                  value={mPolicy.tariffsInputsCapitalPct ?? w4.tariffsInputsCapitalPct}
+                  onChange={(e) =>
+                    onMinisterPolicyChange({ tariffsInputsCapitalPct: Number(e.target.value) })
+                  }
+                  className="w-full accent-emerald-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-300">Bienes Finales de Consumo</span>
+                  <span
+                    data-testid="val-tariffs-finals"
+                    className={`font-mono font-semibold tabular-nums ${
+                      (mPolicy.tariffsFinalGoodsPct ?? w4.tariffsFinalGoodsPct) <= 10
+                        ? 'text-amber-300'
+                        : 'text-sky-300'
+                    }`}
+                  >
+                    {mPolicy.tariffsFinalGoodsPct ?? w4.tariffsFinalGoodsPct}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={35}
+                  step={2}
+                  disabled={disabled}
+                  aria-label="Aranceles Bienes Finales de Consumo (%)"
+                  data-testid="slider-tariffs-finals"
+                  value={mPolicy.tariffsFinalGoodsPct ?? w4.tariffsFinalGoodsPct}
+                  onChange={(e) =>
+                    onMinisterPolicyChange({ tariffsFinalGoodsPct: Number(e.target.value) })
+                  }
+                  className="w-full accent-amber-400"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] font-mono tabular-nums text-slate-400 pt-0.5 border-t border-[#161E2C]">
+                <span>
+                  Cierres PyME:{' '}
+                  <strong className={w4.smeClosuresIndex >= 40 ? 'text-red-400' : 'text-slate-200'}>
+                    {w4.smeClosuresIndex}/100
+                  </strong>
+                </span>
+                <span>
+                  Imp. Cons.:{' '}
+                  <strong className={w4.finalGoodsImportSurgeUsdM >= 180 ? 'text-amber-300' : 'text-slate-200'}>
+                    +{w4.finalGoodsImportSurgeUsdM}M/m
+                  </strong>
+                </span>
+                <span>
+                  Desemp.: +{formatNumber(w4.urbanUnemploymentDeltaPp, 1)}pp
+                </span>
+              </div>
+              {!isExecutive && (
+                <div className="text-[9.5px] text-slate-400 leading-snug">
+                  Bajar insumos/maquinaria mejora productividad sin destruir empleo; abrir bienes finales con ITCRM &lt; 90 acelera desinflación pero golpea a PyMEs y UIA/CGT.
                 </div>
               )}
             </div>

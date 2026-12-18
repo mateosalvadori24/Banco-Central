@@ -13,12 +13,14 @@ import {
   TRUST_FUND_LIST,
 } from '../engine/structuralWave2Engine';
 import { normalizeStructuralWave3State } from '../engine/structuralWave3Engine';
+import { normalizeStructuralWave4State } from '../engine/structuralWave4Engine';
 import type {
   BoardComplexityMode,
   EconomyMinisterPolicy,
   LegislativeTrackMode,
   MacroSnapshot,
   MinisterLegislativeProposalId,
+  PrepagaPricingMode,
   ProvincialBailoutChoice,
   RegionalBlocId,
   StateEnterpriseId,
@@ -41,11 +43,13 @@ export interface MinisterLegislacionTabProps {
   onSanitizeEnterprise?: (enterpriseId: StateEnterpriseId) => void;
   onPrivatizeEnterprise?: (enterpriseId: StateEnterpriseId) => void;
   onResolveProvincialBailout?: (choice: ProvincialBailoutChoice) => void;
+  onEnactObrasSocialesDeregulation?: () => void;
 }
 
 export function MinisterLegislacionTab({
   current,
   ministerPolicy,
+  boardMode,
   disabled = false,
   onUpdateMinisterPolicy,
   onSubmitLawWithTrack,
@@ -55,16 +59,20 @@ export function MinisterLegislacionTab({
   onSanitizeEnterprise,
   onPrivatizeEnterprise,
   onResolveProvincialBailout,
+  onEnactObrasSocialesDeregulation,
 }: MinisterLegislacionTabProps) {
   const mp = normalizeEconomyMinisterPolicy(ministerPolicy);
   const mState = current.ministerModeState;
   const adv = normalizeMinisterAdvancedState(mState?.advanced);
   const w2 = normalizeStructuralWave2State(current.structuralWave2, current);
   const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
+  const w4 = normalizeStructuralWave4State(current.structuralWave4, current);
+  const isExecutive = boardMode === 'executive';
   const regionalBoard = computeRegionalFiscalBoard(current, mp);
   const congressSupportPct = current.congress?.governingSupportPct ?? 45;
   const passedLaws = mState?.passedLaws ?? [];
   const latestNotice =
+    w4.lastHealthUnionNotice ??
     w3.lastProvincialDebtNotice ??
     w3.lastEnterpriseNotice ??
     w2.lastTrustFundNotice ??
@@ -700,6 +708,125 @@ export function MinisterLegislacionTab({
             </span>
           </div>
         )}
+      </section>
+
+      {/* 8. Obras Sociales Sindicales, Medicina Prepaga y Poder Gremial */}
+      <section
+        data-testid="minister-obras-sociales-section"
+        className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Gavel className="w-4 h-4 text-rose-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
+              Obras Sociales Sindicales, Medicina Prepaga y Poder Gremial
+            </h3>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
+            <span
+              data-testid="val-union-war-chest"
+              className={w4.unionWarChestPct <= 70 ? 'text-emerald-300 font-semibold' : 'text-amber-300'}
+            >
+              Caja Gremial: {w4.unionWarChestPct}%
+            </span>
+            <span
+              data-testid="val-health-solvency"
+              className={
+                w4.privateHealthSystemSolvencyPct <= 48
+                  ? 'text-red-400 font-semibold'
+                  : w4.privateHealthSystemSolvencyPct >= 75
+                    ? 'text-emerald-300 font-semibold'
+                    : 'text-sky-300'
+              }
+            >
+              Salud Privada: {w4.privateHealthSystemSolvencyPct}%
+            </span>
+          </div>
+        </div>
+
+        {/* Superintendencia de Servicios de Salud — Desregulación de Obras Sociales */}
+        <div className="rounded-md border border-slate-800 bg-slate-900/50 p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 max-w-2xl">
+            <div className="text-xs font-semibold text-slate-100">
+              Desregulación de Obras Sociales (Superintendencia de Servicios de Salud)
+            </div>
+            <p className="text-[11px] text-slate-400 leading-snug">
+              Habilita libre elección directa hacia prepagas sin intermediación ni peaje sindical. Debilita estructuralmente la caja financiera opositora, pero dispara conflictividad inmediata con la CGT (+12% conflicto).
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="btn-leg-deregulate-obras-sociales"
+            disabled={disabled || w4.obrasSocialesDeregulated || !onEnactObrasSocialesDeregulation}
+            onClick={() => onEnactObrasSocialesDeregulation?.()}
+            className={`px-3 py-1.5 rounded text-[11px] font-semibold border whitespace-nowrap cursor-pointer disabled:cursor-not-allowed ${
+              w4.obrasSocialesDeregulated
+                ? 'border-emerald-500/45 bg-emerald-950/40 text-emerald-300 opacity-85'
+                : 'border-rose-500/55 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 disabled:opacity-40'
+            }`}
+          >
+            {w4.obrasSocialesDeregulated ? 'Libre Elección Vigente' : 'Desregular Obras Sociales'}
+          </button>
+        </div>
+
+        {/* Regulación de Prepagas y Medicamentos */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-slate-200">
+              Regulación de Medicina Prepaga y Medicamentos
+            </span>
+            {!isExecutive && (
+              <span className="font-mono text-[10.5px] text-slate-400">
+                Atraso acumulado: <strong className={w4.prepagaPriceLagPct >= 20 ? 'text-amber-300' : 'text-slate-200'}>{w4.prepagaPriceLagPct.toFixed(1)}%</strong>
+                {w4.medicalShortageAlert ? ' · ALERTA ESCASEZ INSUMOS' : ''}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {(
+              [
+                {
+                  id: 'libre',
+                  label: 'Liberar Precios',
+                  hint: 'Recompone solvencia privada; salto puntual en IPC núcleo y malestar clase media.',
+                },
+                {
+                  id: 'acuerdo-ipc',
+                  label: 'Sendero IPC',
+                  hint: 'Actualización alineada a inflación sin shocks abruptos ni escasez.',
+                },
+                {
+                  id: 'pisadas-decreto',
+                  label: 'Pisar por Decreto',
+                  hint: 'Contiene IPC (-0,32 pp) pero desfinancia clínicas y genera escasez médica.',
+                },
+              ] as Array<{ id: PrepagaPricingMode; label: string; hint: string }>
+            ).map((opt) => {
+              const active = (mp.prepagaPricingMode ?? 'acuerdo-ipc') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={disabled}
+                  data-testid={`btn-leg-prepaga-${opt.id}`}
+                  onClick={() => onUpdateMinisterPolicy({ prepagaPricingMode: opt.id })}
+                  className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                    active
+                      ? opt.id === 'pisadas-decreto'
+                        ? 'border-amber-400 bg-amber-500/15 text-amber-100'
+                        : opt.id === 'libre'
+                          ? 'border-sky-400 bg-sky-500/15 text-sky-100'
+                          : 'border-emerald-400 bg-emerald-500/15 text-emerald-100'
+                      : 'border-slate-800 bg-slate-900/50 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">{opt.label}</div>
+                  <div className="text-[10px] opacity-80 mt-0.5 leading-snug">{opt.hint}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
     </div>
   );

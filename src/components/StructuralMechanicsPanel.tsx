@@ -5,12 +5,14 @@ import {
   Coins,
   Factory,
   Flame,
+  HeartPulse,
   Home,
   Landmark,
   MapPin,
   Plane,
   Radar,
   RefreshCw,
+  Scale,
   ShieldAlert,
   Ship,
   Sprout,
@@ -27,6 +29,7 @@ import {
   normalizeStructuralWave2State,
 } from '../engine/structuralWave2Engine';
 import { normalizeStructuralWave3State } from '../engine/structuralWave3Engine';
+import { normalizeStructuralWave4State } from '../engine/structuralWave4Engine';
 import type {
   BoardComplexityMode,
   MacroSnapshot,
@@ -53,6 +56,7 @@ export function StructuralMechanicsPanel({
   const sm = normalizeStructuralMechanicsState(current.structuralMechanics, current);
   const w2 = normalizeStructuralWave2State(current.structuralWave2, current, activeRofexContracts);
   const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
+  const w4 = normalizeStructuralWave4State(current.structuralWave4, current);
   const isExecutive = boardMode === 'executive';
 
   const activeAlertCount = [
@@ -72,6 +76,11 @@ export function StructuralMechanicsPanel({
     w3.tourismDrainAlert,
     w3.provincialDebtAlert,
     w3.commercialDebtAlert,
+    w4.energyBottleneckAlert,
+    w4.asymmetricTradeAlert,
+    w4.cryptoAlert,
+    w4.healthUnionAlert,
+    w4.litigationAlert,
   ].filter(Boolean).length;
 
   return (
@@ -945,6 +954,233 @@ export function StructuralMechanicsPanel({
               {w3.boprealMaturitiesSchedule.length > 0
                 ? `Próx. vto BOPREAL: M${w3.boprealMaturitiesSchedule[0].maturityMonth} (USD ${w3.boprealMaturitiesSchedule[0].amountUsdM}M · ${w3.boprealMaturitiesSchedule[0].tenorMonths}M)`
                 : 'Sin vencimientos BOPREAL comprometidos'}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Wave 4 — 5 Structural Realism Mechanics: Vaca Muerta, Apertura Asimétrica, Dólar Cripto, Obras Sociales y CIADI */}
+      <div
+        data-testid="structural-wave4-row"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 border-t border-[#1A2230]"
+      >
+        {/* W4-1. Balanza Energética, Vaca Muerta y Ductos */}
+        <div
+          data-testid="struct-energy-vaca-muerta"
+          className="px-3.5 py-2.5 min-w-0 border-b sm:border-r border-[#1A2230]"
+        >
+          <div className="flex items-center justify-between gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 font-medium text-slate-300 whitespace-nowrap">
+              <Flame className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+              <span>Vaca Muerta</span>
+            </span>
+            <span
+              className={`font-mono text-[10px] font-semibold whitespace-nowrap ${
+                w4.energyBottleneckAlert
+                  ? 'text-amber-300'
+                  : w4.energyPipelineMatured
+                    ? 'text-emerald-400'
+                    : 'text-sky-300'
+              }`}
+            >
+              {w4.energyPipelineMatured
+                ? 'Ductos OK'
+                : w4.energyPipelineScheme !== 'none'
+                  ? `Obra ${w4.energyPipelineMaturationTurnsRemaining}m`
+                  : w4.energyBottleneckAlert
+                    ? 'Topado'
+                    : 'Base'}
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+            <span
+              data-testid="struct-energy-balance-value"
+              className={`text-sm font-semibold whitespace-nowrap ${
+                w4.balanzaEnergeticaAnual >= 5.5
+                  ? 'text-emerald-400'
+                  : w4.balanzaEnergeticaAnual < 2
+                    ? 'text-red-400'
+                    : 'text-slate-100'
+              }`}
+            >
+              {w4.balanzaEnergeticaAnual >= 0 ? '+' : ''}USD {formatNumber(w4.balanzaEnergeticaAnual, 1)}B
+            </span>
+            <span className="text-[10.5px] text-slate-400 whitespace-nowrap">
+              Ductos {w4.capacidadEvacuacionDuctos}%
+            </span>
+          </div>
+          {!isExecutive && (
+            <div className="mt-1 text-[10px] text-slate-400 font-mono tabular-nums leading-snug">
+              {w4.winterLngImportActive
+                ? `GNL invierno -USD ${w4.winterLngImportDrainUsdM}M/m`
+                : 'Sin déficit GNL este mes'}
+            </div>
+          )}
+        </div>
+
+        {/* W4-2. Apertura Comercial Asimétrica */}
+        <div
+          data-testid="struct-asymmetric-trade"
+          className="px-3.5 py-2.5 min-w-0 border-b lg:border-r border-[#1A2230]"
+        >
+          <div className="flex items-center justify-between gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 font-medium text-slate-300 whitespace-nowrap">
+              <Factory className="w-3 h-3 text-sky-400 shrink-0" aria-hidden="true" />
+              <span>Apertura Asim.</span>
+            </span>
+            <span
+              className={`font-mono text-[10px] font-semibold whitespace-nowrap ${
+                w4.asymmetricTradeAlert ? 'text-red-400' : 'text-emerald-400'
+              }`}
+            >
+              {w4.asymmetricTradeAlert ? 'Estrés PyME' : 'Estable'}
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+            <span
+              data-testid="struct-asymmetric-tariffs-value"
+              className="text-sm font-semibold text-slate-100 whitespace-nowrap"
+            >
+              {w4.tariffsInputsCapitalPct}% / {w4.tariffsFinalGoodsPct}%
+            </span>
+            <span className="text-[10.5px] text-slate-400 whitespace-nowrap">
+              PyMEs {w4.smeClosuresIndex}/100
+            </span>
+          </div>
+          {!isExecutive && (
+            <div className="mt-1 text-[10px] text-slate-400 font-mono tabular-nums leading-snug">
+              Ins/Fin · Imp +{w4.finalGoodsImportSurgeUsdM}M · Des +{formatNumber(w4.urbanUnemploymentDeltaPp, 1)}pp
+            </div>
+          )}
+        </div>
+
+        {/* W4-3. Dólar Cripto USDT 24/7 y Regulación CNV */}
+        <div
+          data-testid="struct-dolar-cripto"
+          className="px-3.5 py-2.5 min-w-0 border-b sm:border-r lg:border-r-0 border-[#1A2230]"
+        >
+          <div className="flex items-center justify-between gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 font-medium text-slate-300 whitespace-nowrap">
+              <Coins className="w-3 h-3 text-cyan-400 shrink-0" aria-hidden="true" />
+              <span>Dólar Cripto</span>
+            </span>
+            <span
+              className={`font-mono text-[10px] font-semibold whitespace-nowrap ${
+                w4.cryptoAlert ? 'text-amber-300' : 'text-cyan-300'
+              }`}
+            >
+              +{formatNumber(w4.cryptoSpreadVsMepPct, 1)}% MEP
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+            <span
+              data-testid="struct-dolar-cripto-value"
+              className="text-sm font-semibold text-cyan-200 whitespace-nowrap"
+            >
+              ${formatInteger(w4.dolarCriptoUsdtFx)}
+            </span>
+            <span className="text-[10.5px] text-slate-400 whitespace-nowrap">
+              Finde {w4.weekendNoiseDeltaPct >= 0 ? '+' : ''}
+              {formatNumber(w4.weekendNoiseDeltaPct, 1)}%
+            </span>
+          </div>
+          {!isExecutive && (
+            <div className="mt-1 text-[10px] text-slate-400 font-mono tabular-nums leading-snug truncate">
+              CNV: {w4.cnvCryptoTightening === 'libre' ? 'Libre' : w4.cnvCryptoTightening === 'parking-cnv' ? 'Parking' : 'Rampas'} · {w4.weekendNoiseDriver}
+            </div>
+          )}
+        </div>
+
+        {/* W4-4. Obras Sociales Sindicales y Prepagas */}
+        <div
+          data-testid="struct-obras-sociales"
+          className="px-3.5 py-2.5 min-w-0 sm:border-r border-[#1A2230]"
+        >
+          <div className="flex items-center justify-between gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 font-medium text-slate-300 whitespace-nowrap">
+              <HeartPulse className="w-3 h-3 text-rose-400 shrink-0" aria-hidden="true" />
+              <span>Salud / OS</span>
+            </span>
+            <span
+              className={`font-mono text-[10px] font-semibold whitespace-nowrap ${
+                w4.medicalShortageAlert
+                  ? 'text-red-400'
+                  : w4.obrasSocialesDeregulated
+                    ? 'text-emerald-400'
+                    : 'text-slate-300'
+              }`}
+            >
+              {w4.medicalShortageAlert
+                ? 'Escasez'
+                : w4.obrasSocialesDeregulated
+                  ? 'Libre Elec.'
+                  : 'Sindical'}
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+            <span
+              data-testid="struct-union-warchest-value"
+              className="text-sm font-semibold text-slate-100 whitespace-nowrap"
+            >
+              Caja {w4.unionWarChestPct}%
+            </span>
+            <span className="text-[10.5px] text-slate-400 whitespace-nowrap">
+              Solv. {w4.privateHealthSystemSolvencyPct}%
+            </span>
+          </div>
+          {!isExecutive && (
+            <div className="mt-1 text-[10px] text-slate-400 font-mono tabular-nums leading-snug">
+              Prepagas: {w4.prepagaPricingMode === 'libre' ? 'Libres' : w4.prepagaPricingMode === 'acuerdo-ipc' ? 'Acuerdo IPC' : 'Decreto'} · Atraso {formatNumber(w4.prepagaPriceLagPct, 0)}%
+            </div>
+          )}
+        </div>
+
+        {/* W4-5. Litigios Internacionales (CIADI / NY-Londres) e Índice de Seguridad Jurídica */}
+        <div
+          data-testid="struct-ciadi-legal"
+          className="px-3.5 py-2.5 min-w-0 sm:col-span-1 lg:col-span-2"
+        >
+          <div className="flex items-center justify-between gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 font-medium text-slate-300 whitespace-nowrap">
+              <Scale className="w-3 h-3 text-sky-300 shrink-0" aria-hidden="true" />
+              <span>CIADI / NY–Londres y Seguridad Jurídica</span>
+            </span>
+            <span
+              className={`font-mono text-[10px] font-semibold whitespace-nowrap ${
+                w4.activeEmbargoEvent
+                  ? 'text-red-400'
+                  : w4.litigationAlert
+                    ? 'text-amber-300'
+                    : 'text-emerald-400'
+              }`}
+            >
+              {w4.activeEmbargoEvent
+                ? 'EMBARGO'
+                : w4.litigationStrategy === 'negociar-quita'
+                  ? 'Negociando'
+                  : `Embargo ${w4.embargoRiskPct}%`}
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+            <span
+              data-testid="struct-seguridad-juridica-value"
+              className={`text-sm font-semibold whitespace-nowrap ${
+                w4.seguridadJuridica >= 65
+                  ? 'text-emerald-400'
+                  : w4.seguridadJuridica < 40
+                    ? 'text-red-400'
+                    : 'text-slate-100'
+              }`}
+            >
+              Seg. Jurídica {w4.seguridadJuridica}/100
+            </span>
+            <span className="text-[10.5px] text-slate-400 whitespace-nowrap">
+              Pasivos USD {formatNumber(w4.pasivosContingentesUsdB, 1)}B · +{w4.permanentInvestmentHurdleBps} pb
+            </span>
+          </div>
+          {!isExecutive && (
+            <div className="mt-1 text-[10px] text-slate-400 font-mono tabular-nums leading-snug">
+              Cambios retroactivos: {w4.retroactiveRuleChangesCount} · Cuotas pagadas: USD {formatInteger(w4.settlementInstallmentsPaidUsdM)}M
             </div>
           )}
         </div>

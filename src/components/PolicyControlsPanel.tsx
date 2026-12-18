@@ -30,6 +30,7 @@ import {
   normalizeUtilityTariffPace,
   normalizeStructuralWave2State,
   normalizeStructuralWave3State,
+  normalizeStructuralWave4State,
   PGNM_LIMIT_OPTIONS,
   PRODUCTIVE_CREDIT_QUOTA_OPTIONS,
   resolveDifferentiatedEncajeMetrics,
@@ -44,6 +45,7 @@ import type {
   BoardComplexityMode,
   CepoLayers,
   CerIssuanceSharePct,
+  CnvCryptoRegulationMode,
   ConditionalStandingOrderConfig,
   ExportBlendScheme,
   FxBandDefenseMode,
@@ -192,6 +194,7 @@ export function PolicyControlsPanel({
   const [boprealTenor, setBoprealTenor] = useState<24 | 36>(24);
   const [activeHorizon, setActiveHorizon] = useState<OperationalHorizon>('all');
   const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
+  const w4 = normalizeStructuralWave4State(current.structuralWave4, current);
   const showMonthly = activeHorizon === 'all' || activeHorizon === 'monthly';
   const showQuarterly = activeHorizon === 'all' || activeHorizon === 'quarterly';
   const showStructural = activeHorizon === 'all' || activeHorizon === 'structural';
@@ -1735,6 +1738,82 @@ export function PolicyControlsPanel({
                     ITCRM {formatNumber(current.itcrm, 0)} · FMI {w3.imfPerceptionFrictionScore}%
                   </span>
                 </div>
+              </div>
+            );
+          })()}
+
+          {/* Dólar Cripto (USDT 24/7), Termómetro Fin de Semana y Regulación CNV */}
+          {(() => {
+            const cnvMode: CnvCryptoRegulationMode =
+              policy.cnvCryptoTightening ?? w4.cnvCryptoTightening;
+            return (
+              <div
+                data-testid="bcra-crypto-cnv-section"
+                className="mt-2.5 p-2.5 rounded-md border border-[#222B3B] bg-[#0E131D] space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                  <span className="font-semibold text-cyan-200">
+                    Dólar Cripto (USDT 24/7) y CNV
+                  </span>
+                  <span
+                    data-testid="val-bcra-dolar-cripto"
+                    className="font-mono font-semibold text-cyan-300 tabular-nums whitespace-nowrap"
+                  >
+                    ${formatInteger(w4.dolarCriptoUsdtFx)} · +{formatNumber(w4.cryptoSpreadVsMepPct, 1)}% MEP
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono tabular-nums text-slate-400">
+                  <span className="truncate">
+                    Termómetro Finde:{' '}
+                    <strong className={w4.weekendNoiseDeltaPct >= 2.0 ? 'text-red-400' : w4.weekendNoiseDeltaPct >= 0.8 ? 'text-amber-300' : 'text-emerald-300'}>
+                      {w4.weekendNoiseDeltaPct >= 0 ? '+' : ''}
+                      {formatNumber(w4.weekendNoiseDeltaPct, 1)}%
+                    </strong>{' '}
+                    ({w4.weekendNoiseDriver})
+                  </span>
+                  {w4.tradeMisInvoicingDrainUsdM > 0 && (
+                    <span className="text-amber-300 shrink-0">
+                      Subfact.: -{w4.tradeMisInvoicingDrainUsdM}M
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'libre', label: 'Libre', hint: 'Sin parking' },
+                      { id: 'parking-cnv', label: 'Parking CNV', hint: '+Spread' },
+                      { id: 'restriccion-rampas', label: 'Restr. Rampas', hint: 'Subfact.' },
+                    ] as Array<{ id: CnvCryptoRegulationMode; label: string; hint: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={disabled}
+                      data-testid={`btn-cnv-${opt.id}`}
+                      onClick={() => onChange({ cnvCryptoTightening: opt.id })}
+                      className={`px-1.5 py-1 rounded border text-center cursor-pointer ${
+                        cnvMode === opt.id
+                          ? opt.id === 'restriccion-rampas'
+                            ? 'bg-red-950/55 border-red-400 text-red-200 font-semibold'
+                            : opt.id === 'parking-cnv'
+                              ? 'bg-amber-950/55 border-amber-400 text-amber-200 font-semibold'
+                              : 'bg-cyan-950/55 border-cyan-400 text-cyan-200 font-semibold'
+                          : 'bg-[#121824] border-[#253045] text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      <div className="text-[9.5px]">{opt.label}</div>
+                      <div className="text-[8.5px] opacity-80 font-mono">{opt.hint}</div>
+                    </button>
+                  ))}
+                </div>
+
+                {boardMode === 'full' && (
+                  <p className="text-[9.5px] text-slate-400 leading-snug">
+                    Opera 24/7 y absorbe primero ruido político o judicial. Endurecer CNV contiene el MEP regulado pero abre brecha cripto y fomenta subfacturación.
+                  </p>
+                )}
               </div>
             );
           })()}

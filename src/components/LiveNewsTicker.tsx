@@ -24,9 +24,11 @@ export function LiveNewsTicker({
   const isRedAlert = atmosphere.mode === 'red-alert';
   const isStability = atmosphere.mode === 'stability';
   const structuralAlerts = [
+    ...(current.temporalCash?.activeAlertsSummary ?? []).slice(0, 2),
     ...(current.structuralMechanics?.activeAlertsSummary ?? []).slice(0, 2),
     ...(current.structuralWave2?.activeAlertsSummary ?? []).slice(0, 2),
     ...(current.structuralWave3?.activeAlertsSummary ?? []).slice(0, 2),
+    ...(current.structuralWave4?.activeAlertsSummary ?? []).slice(0, 2),
   ].map((msg) => `ESTRUCTURAL · ${msg}`);
   const baseHeadlines = [
     ...buildLiveTickerHeadlines(current, policy, projected, activeAgreement),

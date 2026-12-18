@@ -76,35 +76,123 @@ import {
   STATE_ENTERPRISE_LIST,
 } from './structuralWave3Engine';
 import {
+  createInitialStructuralWave4,
+  enactObrasSocialesDeregulation,
+  ENERGY_PIPELINE_SPECS,
+  evaluateStructuralWave4Turn,
+  isArgentineWinterMonth,
+  launchEnergyPipelineScheme,
+  negotiateCiadiSettlementTranche,
+  normalizeStructuralWave4State,
+} from './structuralWave4Engine';
+import {
   ARGENTINA_BASELINE_GDP_USD_B,
   ARGENTINA_POPULATION_MILLIONS,
+  IBIF_POTENTIAL_THRESHOLD_PCT,
+  UCII_OVERHEATING_THRESHOLD_PCT,
+  classifyGdpTrajectory,
   computeConsolidatedPublicDebtUsdB,
   computeFiscalResultGdpPct,
+  computeStatisticalCarryoverPct,
   createInitialNationalAccounts,
   evaluateNationalAccountsTurn,
   getInitialBaselinePbiUsdB,
   normalizeNationalAccountsState,
 } from './nationalAccountsEngine';
+import {
+  buildCutMaturityCalendar6m,
+  createInitialTemporalCashState,
+  enqueueStructuralDelayedEffects,
+  evaluateTemporalCashTurn,
+  FLOATING_DEBT_EXPLOSION_DELAY_TURNS,
+  formatSimMonthDateLabel,
+  getCalendarMonthNumber,
+  INDEC_LEAK_COUNTRY_RISK_BPS,
+  INDEC_LEAK_CREDIBILITY_PENALTY,
+  INDEC_LEAK_IMF_FREEZE_TURNS,
+  interveneIndecMethodology,
+  isUsdBondPeakMonth,
+  normalizeTemporalCashState,
+  resolveCashCrisisChoice,
+  STATISTICAL_FOG_MARGIN_PCT,
+} from './temporalCashEngine';
+import {
+  applyTacticalBulletToSnapshot,
+  COMPENSATION_CHIP_META,
+  createInitialCounterpartRivalry,
+  createNegotiationTable,
+  deriveCounterpartDoctrine,
+  DOCTRINE_LABELS,
+  evaluateCounterpartRivalryTurn,
+  evaluateMidMonthQuincena1,
+  NEGOTIATION_ACTOR_LABELS,
+  normalizeCounterpartRivalryState,
+  previewNegotiationOutcome,
+  resolveCabinetArbitrationChoice,
+  resolveNegotiationTable,
+  TACTICAL_BULLET_CATALOG,
+} from './institutionalNegotiationEngine';
 export {
   ARGENTINA_BASELINE_GDP_USD_B,
   ARGENTINA_POPULATION_MILLIONS,
+  COMPENSATION_CHIP_META,
+  DOCTRINE_LABELS,
+  ENERGY_PIPELINE_SPECS,
+  FLOATING_DEBT_EXPLOSION_DELAY_TURNS,
+  IBIF_POTENTIAL_THRESHOLD_PCT,
+  INDEC_LEAK_COUNTRY_RISK_BPS,
+  INDEC_LEAK_CREDIBILITY_PENALTY,
+  INDEC_LEAK_IMF_FREEZE_TURNS,
+  NEGOTIATION_ACTOR_LABELS,
+  STATISTICAL_FOG_MARGIN_PCT,
+  TACTICAL_BULLET_CATALOG,
+  UCII_OVERHEATING_THRESHOLD_PCT,
+  applyTacticalBulletToSnapshot,
+  buildCutMaturityCalendar6m,
+  classifyGdpTrajectory,
   computeConsolidatedPublicDebtUsdB,
   computeFiscalResultGdpPct,
+  computeStatisticalCarryoverPct,
+  createInitialCounterpartRivalry,
   createInitialNationalAccounts,
   createInitialStructuralMechanics,
   createInitialStructuralWave2,
   createInitialStructuralWave3,
+  createInitialStructuralWave4,
+  createInitialTemporalCashState,
+  createNegotiationTable,
+  deriveCounterpartDoctrine,
   dissolveFiduciaryTrustFund,
+  enactObrasSocialesDeregulation,
+  enqueueStructuralDelayedEffects,
+  evaluateCounterpartRivalryTurn,
+  evaluateMidMonthQuincena1,
   evaluateNationalAccountsTurn,
   evaluateStructuralMechanicsTurn,
   evaluateStructuralWave2Turn,
   evaluateStructuralWave3Turn,
+  evaluateStructuralWave4Turn,
+  evaluateTemporalCashTurn,
+  formatSimMonthDateLabel,
+  getCalendarMonthNumber,
   getInitialBaselinePbiUsdB,
+  interveneIndecMethodology,
+  isArgentineWinterMonth,
+  isUsdBondPeakMonth,
+  launchEnergyPipelineScheme,
+  negotiateCiadiSettlementTranche,
+  normalizeCounterpartRivalryState,
   normalizeNationalAccountsState,
   normalizeStructuralMechanicsState,
   normalizeStructuralWave2State,
   normalizeStructuralWave3State,
+  normalizeStructuralWave4State,
+  normalizeTemporalCashState,
+  previewNegotiationOutcome,
   privatizeStateEnterprise,
+  resolveCabinetArbitrationChoice,
+  resolveCashCrisisChoice,
+  resolveNegotiationTable,
   resolveProvincialDebtDilemma,
   resolvePutsExecutionChoice,
   sanitizeStateEnterprise,
@@ -4125,6 +4213,61 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
           creditoPrivadoPBI: normalizedWave3.creditoPrivadoPBI,
         }
       );
+      const normalizedWave4 = normalizeStructuralWave4State(
+        snapshot.structuralWave4
+          ? {
+              ...snapshot.structuralWave4,
+              ...(typeof snapshot.balanzaEnergeticaAnual === 'number' && Number.isFinite(snapshot.balanzaEnergeticaAnual)
+                ? { balanzaEnergeticaAnual: snapshot.balanzaEnergeticaAnual }
+                : {}),
+              ...(typeof snapshot.capacidadEvacuacionDuctos === 'number' && Number.isFinite(snapshot.capacidadEvacuacionDuctos)
+                ? { capacidadEvacuacionDuctos: snapshot.capacidadEvacuacionDuctos }
+                : {}),
+              ...(typeof snapshot.seguridadJuridica === 'number' && Number.isFinite(snapshot.seguridadJuridica)
+                ? { seguridadJuridica: snapshot.seguridadJuridica }
+                : {}),
+            }
+          : undefined,
+        {
+          ...snapshot,
+          officialFx,
+          financialFx,
+          fxGap,
+          credibility,
+          politicalTension,
+        }
+      );
+      const normalizedTemporalCash = normalizeTemporalCashState(
+        snapshot.temporalCash
+          ? {
+              ...snapshot.temporalCash,
+              ...(Array.isArray(snapshot.delayedEffectsQueue)
+                ? { delayedEffectsQueue: snapshot.delayedEffectsQueue }
+                : {}),
+              ...(typeof snapshot.cajaCUT === 'number' && Number.isFinite(snapshot.cajaCUT)
+                ? {
+                    cutCashFlow: {
+                      ...snapshot.temporalCash.cutCashFlow,
+                      cajaCUT: snapshot.cajaCUT,
+                    },
+                  }
+                : {}),
+            }
+          : undefined,
+        {
+          ...snapshot,
+          officialFx,
+          monthlyInflation,
+          activityIndex,
+          emaeMensual: normalizedNationalAccounts.emaeMensual,
+          treasuryAccountBalanceTrn: snapshot.treasuryAccountBalanceTrn,
+          treasuryFxBufferUsdM: snapshot.treasuryFxBufferUsdM,
+        }
+      );
+      const normalizedRivalry = normalizeCounterpartRivalryState(
+        snapshot.counterpartRivalry,
+        snapshot
+      );
       return {
         structuralMechanics: normalizedStruct,
         silobolsasStock: normalizedStruct.silobolsasStock,
@@ -4144,6 +4287,21 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
         pbiPerCapitaUSD: normalizedNationalAccounts.pbiPerCapitaUSD,
         deudaPbiRatio: normalizedNationalAccounts.deudaPbiRatio,
         deficitFiscalPbi: normalizedNationalAccounts.deficitFiscalPbi,
+        structuralWave4: normalizedWave4,
+        balanzaEnergeticaAnual: normalizedWave4.balanzaEnergeticaAnual,
+        capacidadEvacuacionDuctos: normalizedWave4.capacidadEvacuacionDuctos,
+        dolarCriptoUsdtFx: normalizedWave4.dolarCriptoUsdtFx,
+        seguridadJuridica: normalizedWave4.seguridadJuridica,
+        temporalCash: normalizedTemporalCash,
+        delayedEffectsQueue: normalizedTemporalCash.delayedEffectsQueue,
+        cajaCUT: normalizedTemporalCash.cutCashFlow.cajaCUT,
+        pendingCashCrisis: snapshot.pendingCashCrisis ?? null,
+        counterpartRivalry: normalizedRivalry,
+        pendingCabinetArbitration: snapshot.pendingCabinetArbitration ?? null,
+        lastTacticalBulletLabel: snapshot.lastTacticalBulletLabel ?? null,
+        negotiationHistory: Array.isArray(snapshot.negotiationHistory)
+          ? snapshot.negotiationHistory.slice(0, 8)
+          : [],
       };
     })(),
   };
@@ -8304,30 +8462,197 @@ export function calculateBaseTurn(
       }
     : finalWave2Breakdown;
 
+  // --- Cuarta Ola: 5 Mecánicas de Realismo Estructural Argentino ---
+  const prevWave4 = normalizeStructuralWave4State(current.structuralWave4, current);
+  const rigiProjectsNow = finalWave3MinisterState?.advanced?.rigiProjects ?? [];
+  const activeRigiCountNow = rigiProjectsNow.filter((p) => p.status === 'active').length;
+  const hasRigiVacaMuertaActive = rigiProjectsNow.some(
+    (p) => p.id === 'vaca-muerta' && (p.status === 'active' || p.status === 'maturing')
+  );
+  const preWave4FinFx = roundFx(
+    roleAdjustedDraft.officialFx * (1 + finalWave3FxGap / 100),
+    roleAdjustedDraft.officialFx
+  );
+  const wave4Eval = evaluateStructuralWave4Turn({
+    prev: prevWave4,
+    nextMonth: roleAdjustedDraft.month,
+    policy,
+    ministerPolicy: currentMinisterPolicy,
+    officialFx: roleAdjustedDraft.officialFx,
+    financialFx: preWave4FinFx,
+    fxGap: finalWave3FxGap,
+    itcrm: roleAdjustedDraft.itcrm,
+    monthlyInflation: finalWave3Inf,
+    politicalTension: roleAdjustedDraft.politicalTension,
+    credibility: finalWave3Cred,
+    countryRiskBps: finalWave3CapitalMarkets?.countryRiskBps ?? 1200,
+    cabinetCrisisActive: Boolean(
+      finalWave3Cabinet?.presidentialPressureActive ||
+        finalWave3Cabinet?.activeSummit ||
+        (finalWave3Cabinet?.lastCabinetNotice &&
+          /renuncia|crisis|tensión|choque/i.test(finalWave3Cabinet.lastCabinetNotice))
+    ),
+    corteSupremaReclamosCount: wave2Eval.nextState.corteSupremaReclamosCount,
+    activeRigiProjectsCount: activeRigiCountNow,
+    hasRigiVacaMuertaActive,
+    isEconomyMinisterRole: current.playerRole === 'economy-minister',
+  });
+
+  const finalWave4NetReserves = Math.round(
+    safeClamp(
+      finalWave3NetReserves + wave4Eval.reservesDeltaUsdM,
+      -25000,
+      120000,
+      finalWave3NetReserves
+    )
+  );
+  const finalWave4Inf = round1(
+    safeClamp(
+      finalWave3Inf + (isFullDollarization ? Math.min(0.1, wave4Eval.inflationDeltaPp * 0.1) : wave4Eval.inflationDeltaPp),
+      0.2,
+      isFullDollarization ? 1.0 : 50,
+      finalWave3Inf
+    )
+  );
+  const finalWave4Act = round1(
+    safeClamp(finalWave3Act + wave4Eval.activityDeltaPts, 60, 130, finalWave3Act)
+  );
+  const finalWave4FxGap = round1(
+    safeClamp(
+      finalWave3FxGap + (isFullDollarization ? 0 : wave4Eval.fxGapDeltaPp),
+      isFullDollarization ? 0 : 0.5,
+      280,
+      finalWave3FxGap
+    )
+  );
+  const finalWave4Cred = Math.round(
+    safeClamp(finalWave3Cred + wave4Eval.credibilityDeltaPts, 0, 100, finalWave3Cred)
+  );
+  const finalWave4DeficitTrn = round2(
+    safeClamp(
+      finalWave3DeficitTrn + wave4Eval.treasuryDeficitDeltaTrn,
+      -8,
+      15,
+      finalWave3DeficitTrn
+    )
+  );
+  const finalWave4CapitalMarkets = finalWave3CapitalMarkets
+    ? {
+        ...finalWave3CapitalMarkets,
+        countryRiskBps: Math.round(
+          safeClamp(
+            finalWave3CapitalMarkets.countryRiskBps + wave4Eval.countryRiskDeltaBps,
+            220,
+            4800,
+            finalWave3CapitalMarkets.countryRiskBps
+          )
+        ),
+      }
+    : finalWave3CapitalMarkets;
+  const finalWave4Cabinet = finalWave3Cabinet
+    ? {
+        ...finalWave3Cabinet,
+        presidentialApprovalPct: Math.round(
+          safeClamp(
+            finalWave3Cabinet.presidentialApprovalPct + wave4Eval.presidentialApprovalDeltaPts,
+            10,
+            95,
+            finalWave3Cabinet.presidentialApprovalPct
+          )
+        ),
+      }
+    : finalWave3Cabinet;
+  const finalWave4MinisterState = finalWave3MinisterState
+    ? {
+        ...finalWave3MinisterState,
+        socialUnrestPct: Math.round(
+          safeClamp(
+            finalWave3MinisterState.socialUnrestPct + wave4Eval.socialUnrestDeltaPts,
+            0,
+            100,
+            finalWave3MinisterState.socialUnrestPct
+          )
+        ),
+        advanced: finalWave3MinisterState.advanced
+          ? {
+              ...finalWave3MinisterState.advanced,
+              sectorStakeholders: finalWave3MinisterState.advanced.sectorStakeholders
+                ? {
+                    ...finalWave3MinisterState.advanced.sectorStakeholders,
+                    uiaPct: Math.round(
+                      safeClamp(
+                        finalWave3MinisterState.advanced.sectorStakeholders.uiaPct +
+                          wave4Eval.uiaDeltaPts,
+                        5,
+                        100,
+                        finalWave3MinisterState.advanced.sectorStakeholders.uiaPct
+                      )
+                    ),
+                  }
+                : finalWave3MinisterState.advanced.sectorStakeholders,
+            }
+          : finalWave3MinisterState.advanced,
+      }
+    : finalWave3MinisterState;
+  const finalWave4Breakdown = finalWave3Breakdown
+    ? {
+        ...finalWave3Breakdown,
+        inflationDeltaPp: round1(finalWave4Inf - current.monthlyInflation),
+        inflationFactors: [
+          ...finalWave3Breakdown.inflationFactors,
+          ...wave4Eval.inflationBreakdownNotes.map((n) => ({
+            label: n.label,
+            value: n.value,
+            unit: 'pp' as const,
+          })),
+        ],
+        reservesDeltaUsdM: Math.round(finalWave4NetReserves - current.netReservesUsdM),
+        reservesFactors: [
+          ...finalWave3Breakdown.reservesFactors,
+          ...wave4Eval.reservesBreakdownNotes.map((n) => ({
+            label: n.label,
+            value: n.value,
+            unit: 'USD M' as const,
+          })),
+        ],
+        activityDeltaPts: round1(finalWave4Act - current.activityIndex),
+        activityFactors: [
+          ...(finalWave3Breakdown.activityFactors ?? []),
+          ...wave4Eval.activityBreakdownNotes.map((n) => ({
+            label: n.label,
+            value: n.value,
+            unit: 'pts' as const,
+          })),
+        ],
+      }
+    : finalWave3Breakdown;
+
   const expandedDraft = sanitizeSnapshot({
     ...roleAdjustedDraft,
-    netReservesUsdM: finalWave3NetReserves,
+    netReservesUsdM: finalWave4NetReserves,
     monetaryBaseTrn: finalStructBaseTrn,
     totalMonetaryStockTrn: round2(finalStructBaseTrn + roleAdjustedDraft.remuneratedLiabilitiesTrn),
-    treasuryDeficitTrn: finalWave3DeficitTrn,
-    fxGap: finalWave3FxGap,
-    financialFx: roundFx(roleAdjustedDraft.officialFx * (1 + finalWave3FxGap / 100), roleAdjustedDraft.officialFx),
-    monthlyInflation: finalWave3Inf,
+    treasuryDeficitTrn: finalWave4DeficitTrn,
+    fxGap: finalWave4FxGap,
+    financialFx: roundFx(roleAdjustedDraft.officialFx * (1 + finalWave4FxGap / 100), roleAdjustedDraft.officialFx),
+    monthlyInflation: finalWave4Inf,
     annualInflation: computeAnnualInflation([
       ...updatedTrailingInflations.slice(0, -1),
-      finalWave3Inf,
+      finalWave4Inf,
     ]),
-    activityIndex: finalWave3Act,
-    credibility: finalWave3Cred,
-    capitalMarkets: finalWave3CapitalMarkets,
+    activityIndex: finalWave4Act,
+    credibility: finalWave4Cred,
+    capitalMarkets: finalWave4CapitalMarkets,
     congress: finalWave3Congress,
-    ministerModeState: finalWave3MinisterState,
+    ministerModeState: finalWave4MinisterState,
     crowdingOut: finalWave3CrowdingOut,
     boprealLiabilityUsdM: finalWave3BoprealLiabilityUsdM,
-    lastTurnBreakdown: finalWave3Breakdown,
+    lastTurnBreakdown: finalWave4Breakdown,
     politicalTension: Math.round(
       safeClamp(
-        roleAdjustedDraft.politicalTension + Math.max(0, -wave3Eval.workersDeltaPts),
+        roleAdjustedDraft.politicalTension +
+          Math.max(0, -wave3Eval.workersDeltaPts) +
+          Math.max(0, -wave4Eval.workersDeltaPts),
         0,
         100,
         roleAdjustedDraft.politicalTension
@@ -8360,7 +8685,7 @@ export function calculateBaseTurn(
     },
     geopolitics: geoEval.nextGeopolitics,
     microStreet: streetMicroEval.nextMicroStreet,
-    cabinetDynamics: finalWave3Cabinet,
+    cabinetDynamics: finalWave4Cabinet,
     structuralMechanics: structuralEval.nextState,
     silobolsasStock: structuralEval.nextState.silobolsasStock,
     inflacionReprimida: structuralEval.nextState.inflacionReprimida,
@@ -8371,9 +8696,15 @@ export function calculateBaseTurn(
     deficitEmpresasPublicas: wave3Eval.nextState.deficitEmpresasPublicas,
     creditoPrivadoPBI: wave3Eval.nextState.creditoPrivadoPBI,
     deudaComercialImportadores: wave3Eval.nextState.deudaComercialImportadores,
+    structuralWave4: wave4Eval.nextState,
+    balanzaEnergeticaAnual: wave4Eval.nextState.balanzaEnergeticaAnual,
+    capacidadEvacuacionDuctos: wave4Eval.nextState.capacidadEvacuacionDuctos,
+    dolarCriptoUsdtFx: wave4Eval.nextState.dolarCriptoUsdtFx,
+    seguridadJuridica: wave4Eval.nextState.seguridadJuridica,
   });
 
   const prevNationalAccounts = normalizeNationalAccountsState(current.nationalAccounts, current);
+  const totalTurnEmissionTrn = fiscalEmissionTrn + endogenousEmissionTrn + rofexLossEmissionTrn;
   const nextNationalAccounts = evaluateNationalAccountsTurn({
     prev: prevNationalAccounts,
     prevSnapshot: current,
@@ -8382,25 +8713,335 @@ export function calculateBaseTurn(
     ministerPolicy: currentMinisterPolicy,
     isDroughtShock,
     isHarvestSeason: seasonalCycle.tone === 'positive',
+    monetaryEmissionTrn: totalTurnEmissionTrn,
+  });
+
+  // Macroeconomic feedback loops from National Accounts:
+  // 1) UCII > 82% Overheating & Artificial Consumption Boom -> extra monthly CPI pressure
+  const naExtraInflationPp = round2(
+    nextNationalAccounts.overheatingInflationPp + nextNationalAccounts.artificialConsumptionIpcPp
+  );
+  const finalNaMonthlyInflation =
+    naExtraInflationPp > 0
+      ? round1(safeClamp(expandedDraft.monthlyInflation + naExtraInflationPp, 0.2, 45, expandedDraft.monthlyInflation))
+      : expandedDraft.monthlyInflation;
+  const finalNaAnnualInflation =
+    naExtraInflationPp > 0
+      ? computeAnnualInflation([
+          ...updatedTrailingInflations.slice(0, -1),
+          finalNaMonthlyInflation,
+        ])
+      : expandedDraft.annualInflation;
+
+  // 2) External Constraint (Stop-and-Go 2.5x-3.0x import elasticity) + Artificial Consumption -> MULC reserve drain
+  const stopAndGoSurgeUsdM =
+    nextNationalAccounts.stopAndGoImportGrowthPct > 1.0
+      ? Math.max(0, nextNationalAccounts.stopAndGoMulcDemandUsdM - 55) * 0.4
+      : 0;
+  const stopAndGoNetReserveDrainUsdM = Math.round(
+    stopAndGoSurgeUsdM + nextNationalAccounts.artificialConsumptionImportDrainUsdM * 0.5
+  );
+  const finalNaNetReservesUsdM =
+    stopAndGoNetReserveDrainUsdM > 0
+      ? Math.round(expandedDraft.netReservesUsdM - stopAndGoNetReserveDrainUsdM)
+      : expandedDraft.netReservesUsdM;
+  const baseGrossReserves = expandedDraft.grossReservesUsdM ?? expandedDraft.netReservesUsdM + 9500;
+  const finalNaGrossReservesUsdM =
+    stopAndGoNetReserveDrainUsdM > 0
+      ? Math.max(0, Math.round(baseGrossReserves - stopAndGoNetReserveDrainUsdM))
+      : expandedDraft.grossReservesUsdM;
+
+  const finalNaBreakdown = expandedDraft.lastTurnBreakdown
+    ? {
+        ...expandedDraft.lastTurnBreakdown,
+        inflationDeltaPp: round1(finalNaMonthlyInflation - current.monthlyInflation),
+        inflationFactors: [
+          ...expandedDraft.lastTurnBreakdown.inflationFactors,
+          ...(nextNationalAccounts.overheatingInflationPp > 0
+            ? [
+                {
+                  label: `Recalentamiento UCII (${nextNationalAccounts.uciiPct.toFixed(1)}% > 82%)`,
+                  value: nextNationalAccounts.overheatingInflationPp,
+                  unit: 'pp' as const,
+                },
+              ]
+            : []),
+          ...(nextNationalAccounts.artificialConsumptionIpcPp > 0
+            ? [
+                {
+                  label: 'Consumo artificial (emisión / tarifas pisadas)',
+                  value: nextNationalAccounts.artificialConsumptionIpcPp,
+                  unit: 'pp' as const,
+                },
+              ]
+            : []),
+        ],
+        reservesDeltaUsdM: Math.round(finalNaNetReservesUsdM - current.netReservesUsdM),
+        reservesFactors: [
+          ...expandedDraft.lastTurnBreakdown.reservesFactors,
+          ...(stopAndGoNetReserveDrainUsdM > 0
+            ? [
+                {
+                  label: `Restricción Externa Stop-and-Go (${nextNationalAccounts.importElasticity.toFixed(2)}x)`,
+                  value: -stopAndGoNetReserveDrainUsdM,
+                  unit: 'USD M' as const,
+                },
+              ]
+            : []),
+        ],
+        activityFactors: [
+          ...(expandedDraft.lastTurnBreakdown.activityFactors ?? []),
+          ...(nextNationalAccounts.ibifExpandingPotential
+            ? [
+                {
+                  label: `IBIF > 20% PBI (expande PBI Potencial +${nextNationalAccounts.potentialGrowthMonthlyPct.toFixed(2)}%)`,
+                  value: round1(nextNationalAccounts.potentialGrowthMonthlyPct),
+                  unit: 'pts' as const,
+                },
+              ]
+            : []),
+          ...(nextNationalAccounts.overheatingActive
+            ? [
+                {
+                  label: `Techo de capacidad UCII (${nextNationalAccounts.uciiPct.toFixed(1)}%)`,
+                  value: -0.4,
+                  unit: 'pts' as const,
+                },
+              ]
+            : []),
+        ],
+      }
+    : expandedDraft.lastTurnBreakdown;
+
+  const prevTemporalCash = normalizeTemporalCashState(current.temporalCash, current);
+  const temporalCashEval = evaluateTemporalCashTurn({
+    prev: prevTemporalCash,
+    prevSnapshot: current,
+    nextMonth: expandedDraft.month,
+    nextOfficialFx: expandedDraft.officialFx,
+    nextMonthlyInflation: finalNaMonthlyInflation,
+    nextActivityIndex: expandedDraft.activityIndex,
+    nextEmaeMensual: nextNationalAccounts.emaeMensual,
+    nextTreasuryDeficitTrn: expandedDraft.treasuryDeficitTrn,
+    nextRolloverRatePct: auctionMetrics.rolloverPct,
+    policy,
+    ministerPolicy: currentMinisterPolicy,
+    isPreview: Boolean(context.isPreview),
+  });
+
+  const finalTcMonthlyInflation =
+    temporalCashEval.inflationDeltaPp !== 0
+      ? round1(
+          safeClamp(
+            finalNaMonthlyInflation + temporalCashEval.inflationDeltaPp,
+            0.2,
+            45,
+            finalNaMonthlyInflation
+          )
+        )
+      : finalNaMonthlyInflation;
+  const finalTcAnnualInflation =
+    temporalCashEval.inflationDeltaPp !== 0
+      ? computeAnnualInflation([
+          ...updatedTrailingInflations.slice(0, -1),
+          finalTcMonthlyInflation,
+        ])
+      : finalNaAnnualInflation;
+  const finalTcActivity =
+    temporalCashEval.activityDeltaPts !== 0
+      ? round1(
+          safeClamp(
+            expandedDraft.activityIndex + temporalCashEval.activityDeltaPts,
+            55,
+            135,
+            expandedDraft.activityIndex
+          )
+        )
+      : expandedDraft.activityIndex;
+  const finalTcNetReservesUsdM =
+    temporalCashEval.reservesDeltaUsdM !== 0
+      ? Math.round(finalNaNetReservesUsdM + temporalCashEval.reservesDeltaUsdM)
+      : finalNaNetReservesUsdM;
+  const finalTcGrossReservesUsdM =
+    temporalCashEval.reservesDeltaUsdM !== 0
+      ? Math.max(
+          0,
+          Math.round(
+            (finalNaGrossReservesUsdM ?? finalNaNetReservesUsdM + 9500) +
+              temporalCashEval.reservesDeltaUsdM
+          )
+        )
+      : finalNaGrossReservesUsdM;
+  const finalTcCredibility =
+    temporalCashEval.credibilityDeltaPts !== 0
+      ? Math.round(
+          safeClamp(
+            expandedDraft.credibility + temporalCashEval.credibilityDeltaPts,
+            5,
+            100,
+            expandedDraft.credibility
+          )
+        )
+      : expandedDraft.credibility;
+  const finalTcCapitalMarkets =
+    expandedDraft.capitalMarkets && temporalCashEval.countryRiskDeltaBps !== 0
+      ? {
+          ...expandedDraft.capitalMarkets,
+          countryRiskBps: Math.round(
+            safeClamp(
+              expandedDraft.capitalMarkets.countryRiskBps + temporalCashEval.countryRiskDeltaBps,
+              200,
+              4800,
+              expandedDraft.capitalMarkets.countryRiskBps
+            )
+          ),
+        }
+      : expandedDraft.capitalMarkets;
+  const finalTcMinisterState =
+    expandedDraft.ministerModeState && temporalCashEval.socialUnrestDeltaPts !== 0
+      ? {
+          ...expandedDraft.ministerModeState,
+          socialUnrestPct: Math.round(
+            safeClamp(
+              expandedDraft.ministerModeState.socialUnrestPct +
+                temporalCashEval.socialUnrestDeltaPts,
+              0,
+              100,
+              expandedDraft.ministerModeState.socialUnrestPct
+            )
+          ),
+        }
+      : expandedDraft.ministerModeState;
+  const finalTcNationalAccounts =
+    temporalCashEval.potentialGdpDeltaPts !== 0
+      ? {
+          ...nextNationalAccounts,
+          pbiPotencialIndice: round2(
+            safeClamp(
+              nextNationalAccounts.pbiPotencialIndice + temporalCashEval.potentialGdpDeltaPts,
+              80,
+              180,
+              nextNationalAccounts.pbiPotencialIndice
+            )
+          ),
+        }
+      : nextNationalAccounts;
+
+  const finalTcBreakdown = finalNaBreakdown
+    ? {
+        ...finalNaBreakdown,
+        inflationDeltaPp: round1(finalTcMonthlyInflation - current.monthlyInflation),
+        inflationFactors: [
+          ...finalNaBreakdown.inflationFactors,
+          ...temporalCashEval.inflationBreakdownNotes.map((n) => ({
+            label: n.label,
+            value: n.value,
+            unit: 'pp' as const,
+          })),
+        ],
+        reservesDeltaUsdM: Math.round(finalTcNetReservesUsdM - current.netReservesUsdM),
+        reservesFactors: [
+          ...finalNaBreakdown.reservesFactors,
+          ...temporalCashEval.reservesBreakdownNotes.map((n) => ({
+            label: n.label,
+            value: n.value,
+            unit: 'USD M' as const,
+          })),
+        ],
+        activityFactors: [
+          ...(finalNaBreakdown.activityFactors ?? []),
+          ...temporalCashEval.activityBreakdownNotes.map((n) => ({
+            label: n.label,
+            value: n.value,
+            unit: 'pts' as const,
+          })),
+        ],
+      }
+    : finalNaBreakdown;
+
+  const prevRivalry = normalizeCounterpartRivalryState(current.counterpartRivalry, current);
+  const rivalryEval = evaluateCounterpartRivalryTurn({
+    prev: prevRivalry,
+    prevSnapshot: current,
+    nextMonth: expandedDraft.month,
+    nextActivityIndex: finalTcActivity,
+    nextMonthlyInflation: finalTcMonthlyInflation,
+    nextTreasuryDeficitTrn: expandedDraft.treasuryDeficitTrn,
+    policy,
+    ministerPolicy: currentMinisterPolicy,
+    isPreview: Boolean(context.isPreview),
+  });
+
+  const finalRivCredibility =
+    rivalryEval.credibilityDeltaPts !== 0
+      ? Math.round(safeClamp(finalTcCredibility + rivalryEval.credibilityDeltaPts, 5, 100, finalTcCredibility))
+      : finalTcCredibility;
+  const finalRivCapitalMarkets =
+    finalTcCapitalMarkets && rivalryEval.countryRiskDeltaBps !== 0
+      ? {
+          ...finalTcCapitalMarkets,
+          countryRiskBps: Math.round(
+            safeClamp(
+              finalTcCapitalMarkets.countryRiskBps + rivalryEval.countryRiskDeltaBps,
+              200,
+              4800,
+              finalTcCapitalMarkets.countryRiskBps
+            )
+          ),
+        }
+      : finalTcCapitalMarkets;
+  const finalRivSectors =
+    rivalryEval.economyMinistryRelationDelta !== 0 && !cabinetChangeHeadline
+      ? {
+          ...expandedDraft.sectors,
+          economyMinistry: Math.round(
+            safeClamp(
+              expandedDraft.sectors.economyMinistry + rivalryEval.economyMinistryRelationDelta,
+              0,
+              100,
+              50
+            )
+          ),
+        }
+      : expandedDraft.sectors;
+
+  const postNaDraft = sanitizeSnapshot({
+    ...expandedDraft,
+    monthlyInflation: finalTcMonthlyInflation,
+    annualInflation: finalTcAnnualInflation,
+    activityIndex: finalTcActivity,
+    netReservesUsdM: finalTcNetReservesUsdM,
+    grossReservesUsdM: finalTcGrossReservesUsdM,
+    credibility: finalRivCredibility,
+    capitalMarkets: finalRivCapitalMarkets,
+    sectors: finalRivSectors,
+    ministerModeState: finalTcMinisterState,
+    lastTurnBreakdown: finalTcBreakdown,
+    nationalAccounts: finalTcNationalAccounts,
+    pbiNominalUSD: finalTcNationalAccounts.pbiNominalUSD,
+    pbiRealIndice: finalTcNationalAccounts.pbiRealIndice,
+    emaeMensual: finalTcNationalAccounts.emaeMensual,
+    emaeInteranual: finalTcNationalAccounts.emaeInteranual,
+    pbiPerCapitaUSD: finalTcNationalAccounts.pbiPerCapitaUSD,
+    deudaPbiRatio: finalTcNationalAccounts.deudaPbiRatio,
+    deficitFiscalPbi: finalTcNationalAccounts.deficitFiscalPbi,
+    temporalCash: temporalCashEval.nextState,
+    delayedEffectsQueue: temporalCashEval.nextState.delayedEffectsQueue,
+    cajaCUT: temporalCashEval.nextState.cutCashFlow.cajaCUT,
+    pendingCashCrisis: temporalCashEval.pendingCashCrisis,
+    counterpartRivalry: rivalryEval.nextState,
+    pendingCabinetArbitration: rivalryEval.pendingCabinetArbitration,
   });
 
   const nextManagementStyle =
     context.recentHistory && context.recentHistory.length > 0
-      ? evaluateManagementStyle([...context.recentHistory, expandedDraft])
+      ? evaluateManagementStyle([...context.recentHistory, postNaDraft])
       : activeStyle;
   const nextBaseSnapshot = sanitizeSnapshot({
-    ...expandedDraft,
-    nationalAccounts: nextNationalAccounts,
-    pbiNominalUSD: nextNationalAccounts.pbiNominalUSD,
-    pbiRealIndice: nextNationalAccounts.pbiRealIndice,
-    emaeMensual: nextNationalAccounts.emaeMensual,
-    emaeInteranual: nextNationalAccounts.emaeInteranual,
-    pbiPerCapitaUSD: nextNationalAccounts.pbiPerCapitaUSD,
-    deudaPbiRatio: nextNationalAccounts.deudaPbiRatio,
-    deficitFiscalPbi: nextNationalAccounts.deficitFiscalPbi,
-    realSolvency: computeBcraRealSolvency(expandedDraft, survivingContracts),
+    ...postNaDraft,
+    realSolvency: computeBcraRealSolvency(postNaDraft, survivingContracts),
     managementStyle: nextManagementStyle,
-    offTheRecordIntel: generateOffTheRecordIntel(expandedDraft),
+    offTheRecordIntel: generateOffTheRecordIntel(postNaDraft),
   });
 
   return {
@@ -14824,6 +15465,17 @@ export function negotiateFiscalMonetaryPact(
     };
   }
 
+  if ((current.counterpartRivalry?.coordinationDelayTurns ?? 0) > 0) {
+    const delayTurns = current.counterpartRivalry?.coordinationDelayTurns ?? 1;
+    const notice = `Coordinación demorada por fricción doctrinal en la Mesa Económica: ${current.counterpartRivalry?.counterpartName ?? 'la contraparte'} postergó acuerdos por ${delayTurns} ${delayTurns === 1 ? 'turno' : 'turnos'}.`;
+    return {
+      updatedSnapshot: sanitizeSnapshot({ ...current, lastFiscalCoordinationNotice: notice }),
+      executed: false,
+      notice,
+      milestone: null,
+    };
+  }
+
   if (current.sectors.economyMinistry < spec.minMinistryRelation) {
     const notice = `Negociación rechazada por Economía: requiere al menos ${spec.minMinistryRelation}% de sintonía política (actual ${current.sectors.economyMinistry}%).`;
     return {
@@ -15773,6 +16425,17 @@ export function requestProactiveImfAdvance(
   if (agreement.treasuryEmittedThisQuarter) {
     const notice =
       'El staff del FMI rechazó el adelantamiento: se registró emisión al Tesoro en el trimestre.';
+    return {
+      updatedSnapshot: current,
+      updatedAgreement: agreement,
+      executed: false,
+      notice,
+      milestone: null,
+    };
+  }
+  if ((current.temporalCash?.statisticalFog?.imfReviewsFrozenTurns ?? 0) > 0) {
+    const frozenTurns = current.temporalCash?.statisticalFog?.imfReviewsFrozenTurns ?? 0;
+    const notice = `El FMI congeló las revisiones y desembolsos por ${frozenTurns} meses tras la filtración de la intervención metodológica del INDEC.`;
     return {
       updatedSnapshot: current,
       updatedAgreement: agreement,

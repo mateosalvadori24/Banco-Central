@@ -1,8 +1,13 @@
+import { useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  ArrowUpRight,
   BarChart3,
   Factory,
+  Flame,
   Gauge,
+  Globe2,
   Landmark,
   TrendingDown,
   TrendingUp,
@@ -19,24 +24,33 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { normalizeNationalAccountsState } from '../engine/nationalAccountsEngine';
-import type { MacroSnapshot } from '../simulation/types';
+import {
+  IBIF_POTENTIAL_THRESHOLD_PCT,
+  UCII_OVERHEATING_THRESHOLD_PCT,
+  normalizeNationalAccountsState,
+} from '../engine/nationalAccountsEngine';
+import type { BoardComplexityMode, MacroSnapshot } from '../simulation/types';
 import { formatInteger, formatNumber, formatSignedDelta } from '../utils/formatters';
 
 interface NationalAccountsTabProps {
   history: MacroSnapshot[];
   projectedNext: MacroSnapshot;
+  boardMode?: BoardComplexityMode;
 }
+
+type ContributionHorizon = 'monthly' | 'quarterly' | 'annual';
 
 interface GdpChartPoint {
   dateLabel: string;
   month: number;
   pbiRealIndice?: number;
+  pbiPotencialIndice?: number;
   ghostPbiReal?: number;
   pbiNominalUSD?: number;
   ghostPbiUsd?: number;
   emaeMensual: number;
   deudaPbiRatio: number;
+  outputGapPct: number;
   isGhostPoint?: boolean;
 }
 
@@ -61,7 +75,7 @@ function NationalAccountsTooltip({
   const pt = payload[0]?.payload;
   const isGhost = Boolean(pt?.isGhostPoint);
   const visible = isGhost
-    ? payload.filter((p) => p.dataKey.startsWith('ghost'))
+    ? payload.filter((p) => p.dataKey.startsWith('ghost') || p.dataKey === 'pbiPotencialIndice')
     : payload.filter((p) => !p.dataKey.startsWith('ghost'));
 
   return (
@@ -82,11 +96,17 @@ function NationalAccountsTooltip({
           </div>
         ))}
         {pt && (
-          <div className="pt-1 mt-1 border-t border-[#1E2636] flex items-center justify-between gap-4 text-[11px] text-slate-400">
-            <span>EMAE m/m · Deuda/PBI</span>
-            <span className="text-slate-200">
-              {formatSignedDelta(pt.emaeMensual, 2, '%')} · {formatNumber(pt.deudaPbiRatio, 1)}%
-            </span>
+          <div className="pt-1 mt-1 border-t border-[#1E2636] space-y-0.5 text-[11px] text-slate-400">
+            <div className="flex items-center justify-between gap-4">
+              <span>EMAE m/m · Brecha Prod.</span>
+              <span className="text-slate-200">
+                {formatSignedDelta(pt.emaeMensual, 2, '%')} · {formatSignedDelta(pt.outputGapPct, 1, '%')}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <span>Deuda / PBI</span>
+              <span className="text-slate-200">{formatNumber(pt.deudaPbiRatio, 1)}%</span>
+            </div>
           </div>
         )}
       </div>
@@ -94,7 +114,14 @@ function NationalAccountsTooltip({
   );
 }
 
-export function NationalAccountsTab({ history, projectedNext }: NationalAccountsTabProps) {
+export function NationalAccountsTab({
+  history,
+  projectedNext,
+  boardMode = 'full',
+}: NationalAccountsTabProps) {
+  const [horizon, setHorizon] = useState<ContributionHorizon>('quarterly');
+  const isFullMode = boardMode === 'full';
+
   const current = history[history.length - 1];
   const na = normalizeNationalAccountsState(current?.nationalAccounts, current);
   const projNa = normalizeNationalAccountsState(projectedNext?.nationalAccounts, projectedNext);
@@ -110,60 +137,102 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
       dateLabel: snap.dateLabel,
       month: snap.month,
       pbiRealIndice: snapNa.pbiRealIndice,
+      pbiPotencialIndice: snapNa.pbiPotencialIndice,
       pbiNominalUSD: snapNa.pbiNominalUSD,
       ghostPbiReal: isLast ? snapNa.pbiRealIndice : undefined,
       ghostPbiUsd: isLast ? snapNa.pbiNominalUSD : undefined,
       emaeMensual: snapNa.emaeMensual,
       deudaPbiRatio: snapNa.deudaPbiRatio,
+      outputGapPct: snapNa.outputGapPct,
     };
   });
 
   chartData.push({
     dateLabel: `${projectedNext.dateLabel} (Proy.)`,
     month: projectedNext.month,
+    pbiPotencialIndice: projNa.pbiPotencialIndice,
     ghostPbiReal: projNa.pbiRealIndice,
     ghostPbiUsd: projNa.pbiNominalUSD,
     emaeMensual: projNa.emaeMensual,
     deudaPbiRatio: projNa.deudaPbiRatio,
+    outputGapPct: projNa.outputGapPct,
     isGhostPoint: true,
   });
+
+  const activeHeadlineGrowth =
+    horizon === 'monthly'
+      ? { value: na.emaeMensual, suffix: '% m/m', label: 'EMAE mensual desestac.' }
+      : horizon === 'quarterly'
+        ? { value: na.emaeTrimestral, suffix: '% 3M', label: 'Variación trimestral (3M)' }
+        : { value: na.emaeInteranual, suffix: '% i.a.', label: 'Variación interanual (12M)' };
+
+  const pickContrib = (m: number, q: number, a: number) =>
+    horizon === 'monthly' ? m : horizon === 'quarterly' ? q : a;
 
   const demandItems = [
     {
       key: 'C',
       name: 'Consumo Privado (C)',
       sharePct: na.aggregateDemand.consumptionSharePct,
-      contributionPp: na.aggregateDemand.consumptionContributionPp,
+      contributionPp: pickContrib(
+        na.aggregateDemand.consumptionMonthlyContribPp,
+        na.aggregateDemand.consumptionQuarterlyContribPp,
+        na.aggregateDemand.consumptionContributionPp
+      ),
       yoyPct: na.aggregateDemand.consumptionYoyPct,
-      barColor: 'bg-sky-400',
-      detail: 'Salario real, masa salarial, crédito familiar e inflación.',
+      barColor: na.artificialConsumptionBoom ? 'bg-amber-400' : 'bg-sky-400',
+      detail: na.artificialConsumptionBoom
+        ? 'Alerta: consumo traccionado por emisión/tarifas pisadas (+IPC y +M).'
+        : 'Salario real, crédito al consumo y desinflación genuina.',
+      subTag: na.artificialConsumptionBoom ? 'Artificial (+IPC)' : '~65% PBI ref.',
+      subTagClass: na.artificialConsumptionBoom ? 'text-amber-300' : 'text-slate-400',
     },
     {
       key: 'I',
       name: 'Inversión Bruta / IBIF (I)',
       sharePct: na.aggregateDemand.investmentSharePct,
-      contributionPp: na.aggregateDemand.investmentContributionPp,
+      contributionPp: pickContrib(
+        na.aggregateDemand.investmentMonthlyContribPp,
+        na.aggregateDemand.investmentQuarterlyContribPp,
+        na.aggregateDemand.investmentContributionPp
+      ),
       yoyPct: na.aggregateDemand.investmentYoyPct,
-      barColor: 'bg-amber-400',
-      detail: 'Tasas reales, crédito privado/UVA, RIGI y obra pública.',
+      barColor: na.ibifExpandingPotential ? 'bg-emerald-400' : 'bg-amber-400',
+      detail: `Construcción ${formatNumber(na.aggregateDemand.ibifConstructionPctGdp, 1)}% + Maq./Equipo ${formatNumber(na.aggregateDemand.ibifEquipmentPctGdp, 1)}% PBI.`,
+      subTag: na.ibifExpandingPotential
+        ? '>20% · Expande Potencial'
+        : 'Meta >20% PBI',
+      subTagClass: na.ibifExpandingPotential ? 'text-emerald-400' : 'text-slate-400',
     },
     {
       key: 'G',
       name: 'Gasto Público (G)',
       sharePct: na.aggregateDemand.publicSpendingSharePct,
-      contributionPp: na.aggregateDemand.publicSpendingContributionPp,
+      contributionPp: pickContrib(
+        na.aggregateDemand.publicSpendingMonthlyContribPp,
+        na.aggregateDemand.publicSpendingQuarterlyContribPp,
+        na.aggregateDemand.publicSpendingContributionPp
+      ),
       yoyPct: na.aggregateDemand.publicSpendingYoyPct,
       barColor: 'bg-indigo-400',
-      detail: 'Consumo público, transferencias y ejecución presupuestaria.',
+      detail: 'Multiplicador fiscal de corto plazo (expansión o consolidación).',
+      subTag: na.aggregateDemand.publicSpendingYoyPct < -0.5 ? 'Consolidación' : 'Expansión fiscal',
+      subTagClass: na.aggregateDemand.publicSpendingYoyPct < -0.5 ? 'text-sky-300' : 'text-amber-300',
     },
     {
       key: 'XM',
-      name: 'Saldo Comercial (X - M)',
+      name: 'Saldo Externo (X − M)',
       sharePct: na.aggregateDemand.netExportsSharePct,
-      contributionPp: na.aggregateDemand.netExportsContributionPp,
+      contributionPp: pickContrib(
+        na.aggregateDemand.netExportsMonthlyContribPp,
+        na.aggregateDemand.netExportsQuarterlyContribPp,
+        na.aggregateDemand.netExportsContributionPp
+      ),
       yoyPct: na.aggregateDemand.netExportsYoyPct,
       barColor: na.aggregateDemand.netExportsSharePct >= 0 ? 'bg-emerald-400' : 'bg-red-400',
-      detail: 'ITCRM, cosecha, precios de commodities y elasticidad importadora.',
+      detail: `X: ${formatNumber(na.aggregateDemand.exportsSharePct, 1)}% (${formatSignedDelta(na.aggregateDemand.exportsYoyPct, 1, '%')}) · M: ${formatNumber(na.aggregateDemand.importsSharePct, 1)}% (${formatSignedDelta(na.aggregateDemand.importsYoyPct, 1, '%')}).`,
+      subTag: `Elast. M: ${formatNumber(na.importElasticity, 2)}x`,
+      subTagClass: na.stopAndGoMulcDemandUsdM > 140 ? 'text-amber-300' : 'text-slate-400',
     },
   ];
 
@@ -173,58 +242,76 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
       name: 'Agro y Pesca',
       yoy: na.sectoralEmae.agroPescaYoyPct,
       weightLabel: '10% PBI',
-      driver: 'Cosecha, commodities y tipo de cambio real',
+      driver: 'Clima / sequía, cosecha, precios internacionales y retenciones',
     },
     {
       id: 'industria',
       name: 'Industria y Construcción',
       yoy: na.sectoralEmae.industriaConstruccionYoyPct,
       weightLabel: '22% PBI',
-      driver: 'Tasas reales, insumos importados y crédito UVA',
+      driver: 'Tasas reales, crédito UVA, apertura comercial y obra pública',
     },
     {
       id: 'servicios',
       name: 'Comercio y Servicios',
       yoy: na.sectoralEmae.comercioServiciosYoyPct,
       weightLabel: '57% PBI',
-      driver: 'Salario real, consumo masivo y liquidez',
+      driver: 'Salario real, consumo masivo y balance turístico',
     },
     {
       id: 'energia',
-      name: 'Energía y Minería',
+      name: 'Energía, Minería y Vaca Muerta',
       yoy: na.sectoralEmae.energiaMineriaYoyPct,
       weightLabel: '11% PBI',
-      driver: 'Vaca Muerta, litio/cobre, RIGI e infraestructura',
+      driver: 'RIGI, tarifas de equilibrio e infraestructura energética',
     },
   ];
 
   const uciiPct = na.uciiPct;
-  const uciiTone =
-    uciiPct < 56
+  const uciiTone = na.overheatingActive
+    ? { label: 'Recalentamiento (>82%)', cls: 'text-red-400', bar: 'bg-red-500' }
+    : uciiPct < 56
       ? { label: 'Capacidad Ociosa Severa', cls: 'text-red-400', bar: 'bg-red-500' }
-      : uciiPct < 63
+      : uciiPct < 65
         ? { label: 'Actividad Fría', cls: 'text-amber-300', bar: 'bg-amber-400' }
-        : uciiPct <= 75
+        : uciiPct <= UCII_OVERHEATING_THRESHOLD_PCT
           ? { label: 'Operación Equilibrada', cls: 'text-emerald-400', bar: 'bg-emerald-400' }
-          : { label: 'Tensión de Capacidad', cls: 'text-sky-300', bar: 'bg-sky-400' };
+          : { label: 'Alta Carga (con IBIF)', cls: 'text-sky-300', bar: 'bg-sky-400' };
 
-  const uciiGaugeLeftPct = Math.max(0, Math.min(100, ((uciiPct - 40) / 50) * 100));
+  const trajectoryTone =
+    na.trajectoryShape === 'V' || na.trajectoryShape === 'expansion'
+      ? 'text-emerald-400 border-emerald-500/40 bg-emerald-950/35'
+      : na.trajectoryShape === 'Nike'
+        ? 'text-sky-300 border-sky-500/40 bg-sky-950/35'
+        : na.trajectoryShape === 'L'
+          ? 'text-amber-300 border-amber-500/40 bg-amber-950/35'
+          : 'text-red-400 border-red-500/40 bg-red-950/35';
+
+  const uciiGaugeWidthPct = Math.max(0, Math.min(100, uciiPct));
   const fiscalIsSurplus = na.deficitFiscalPbi >= 0;
 
   return (
     <div data-testid="national-accounts-panel" className="space-y-4">
-      {/* 1. Executive Summary Strip (4 Single-Elevation Tiles in 2x2 Spacious Grid) */}
+      {/* 1. INDEC Executive Summary Strip (4 Spacious Cards in 2x2 Grid) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div
           data-testid="na-card-pbi-nominal"
           className="rounded-md border border-[#1E2636] bg-[#0B101B] p-3"
         >
           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span>PBI Nominal (USD)</span>
+            <span>PBI Nominal (USD) · Per Cápita</span>
             <Landmark className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
           </div>
-          <div className="mt-1.5 font-mono tabular-nums text-lg font-semibold text-slate-50 whitespace-nowrap">
-            USD {formatNumber(na.pbiNominalUSD, 1)}B
+          <div className="mt-1.5 flex items-baseline justify-between gap-2">
+            <span className="font-mono tabular-nums text-lg font-semibold text-slate-50 whitespace-nowrap">
+              USD {formatNumber(na.pbiNominalUSD, 1)}B
+            </span>
+            <span
+              data-testid="val-pbi-per-capita"
+              className="font-mono tabular-nums text-xs font-medium text-amber-300 whitespace-nowrap"
+            >
+              USD {formatInteger(na.pbiPerCapitaUSD)} / hab.
+            </span>
           </div>
           <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400 flex items-center justify-between gap-2">
             <span>{current && current.month <= 1 ? 'Base inicial:' : 'Var. último mes:'}</span>
@@ -238,7 +325,7 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
               }`}
             >
               {current && current.month <= 1 && na.driversLastTurn.nominalUsdDeltaB === 0
-                ? 'Mes 1 (Herencia)'
+                ? 'Mes 1 (47M hab.)'
                 : formatSignedDelta(na.driversLastTurn.nominalUsdDeltaB, 1, 'B')}
             </span>
           </div>
@@ -249,42 +336,57 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
           className="rounded-md border border-[#1E2636] bg-[#0B101B] p-3"
         >
           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span>PBI Real (Base 100)</span>
+            <span>EMAE · PBI Real (Base 100)</span>
             <Activity className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
           </div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2">
             <span className="font-mono tabular-nums text-lg font-semibold text-sky-300 whitespace-nowrap">
               {formatNumber(na.pbiRealIndice, 1)}
             </span>
-            <span
-              className={`font-mono tabular-nums text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap ${
-                na.emaeInteranual > 0
-                  ? 'text-emerald-400'
-                  : na.emaeInteranual < 0
-                    ? 'text-red-400'
-                    : 'text-slate-400'
-              }`}
-            >
-              {na.emaeInteranual >= 0 ? (
-                <TrendingUp className="w-3 h-3 shrink-0" aria-hidden="true" />
-              ) : (
-                <TrendingDown className="w-3 h-3 shrink-0" aria-hidden="true" />
-              )}
-              {formatSignedDelta(na.emaeInteranual, 1, '%')} i.a.
-            </span>
+            <div className="flex items-center gap-2 font-mono tabular-nums text-xs whitespace-nowrap">
+              <span
+                className={
+                  na.emaeMensual > 0
+                    ? 'text-emerald-400 font-semibold'
+                    : na.emaeMensual < 0
+                      ? 'text-red-400 font-semibold'
+                      : 'text-slate-300'
+                }
+              >
+                {formatSignedDelta(na.emaeMensual, 2, '%')} m/m
+              </span>
+              <span className="text-slate-600">·</span>
+              <span
+                className={`inline-flex items-center gap-0.5 font-semibold ${
+                  na.emaeInteranual > 0
+                    ? 'text-emerald-400'
+                    : na.emaeInteranual < 0
+                      ? 'text-red-400'
+                      : 'text-slate-400'
+                }`}
+              >
+                {na.emaeInteranual >= 0 ? (
+                  <TrendingUp className="w-3 h-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <TrendingDown className="w-3 h-3 shrink-0" aria-hidden="true" />
+                )}
+                {formatSignedDelta(na.emaeInteranual, 1, '%')} i.a.
+              </span>
+            </div>
           </div>
           <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400 flex items-center justify-between gap-2">
-            <span>EMAE desestac.:</span>
+            <span>Arrastre estadístico año sig.:</span>
             <span
-              className={`whitespace-nowrap ${
-                na.emaeMensual > 0
+              data-testid="val-arrastre-estadistico"
+              className={`font-semibold whitespace-nowrap ${
+                na.arrastreEstadisticoPct > 0.2
                   ? 'text-emerald-400'
-                  : na.emaeMensual < 0
+                  : na.arrastreEstadisticoPct < -0.2
                     ? 'text-red-400'
-                    : 'text-slate-400'
+                    : 'text-slate-300'
               }`}
             >
-              {formatSignedDelta(na.emaeMensual, 2, '%')} m/m
+              {formatSignedDelta(na.arrastreEstadisticoPct, 1, '%')}
             </span>
           </div>
         </div>
@@ -293,24 +395,34 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
           data-testid="na-card-debt-gdp"
           className="rounded-md border border-[#1E2636] bg-[#0B101B] p-3"
         >
-          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-            <span>Deuda Pública / PBI</span>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+            <span>Solvencia · Deuda Pública / PBI</span>
             <BarChart3 className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
           </div>
-          <div
-            className={`mt-1.5 font-mono tabular-nums text-lg font-semibold ${
-              na.deudaPbiRatio <= 62
-                ? 'text-emerald-400'
-                : na.deudaPbiRatio >= 85
-                  ? 'text-red-400'
-                  : 'text-amber-300'
-            }`}
-          >
-            {formatNumber(na.deudaPbiRatio, 1)}%
+          <div className="mt-1.5 flex items-baseline justify-between gap-2">
+            <span
+              className={`font-mono tabular-nums text-lg font-semibold whitespace-nowrap ${
+                na.deudaPbiRatio <= 62
+                  ? 'text-emerald-400'
+                  : na.deudaPbiRatio >= 85
+                    ? 'text-red-400'
+                    : 'text-amber-300'
+              }`}
+            >
+              {formatNumber(na.deudaPbiRatio, 1)}%
+            </span>
+            <span
+              data-testid="val-trajectory-shape"
+              className={`text-[10.5px] font-mono px-1.5 py-0.5 rounded border whitespace-nowrap ${trajectoryTone}`}
+            >
+              {na.trajectoryLabel}
+            </span>
           </div>
-          <div className="mt-1 text-[10.5px] font-mono tabular-nums text-slate-400 flex items-center justify-between gap-1">
+          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400 flex items-center justify-between gap-2">
             <span>Stock consolidado:</span>
-            <span className="text-slate-200">USD {formatNumber(na.publicDebtTotalUsdB, 1)}B</span>
+            <span className="text-slate-200 whitespace-nowrap">
+              USD {formatNumber(na.publicDebtTotalUsdB, 1)}B
+            </span>
           </div>
         </div>
 
@@ -318,31 +430,98 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
           data-testid="na-card-fiscal-gdp"
           className="rounded-md border border-[#1E2636] bg-[#0B101B] p-3"
         >
-          <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-            <span>Resultado Fiscal / PBI</span>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+            <span>Resultado Fiscal / PBI · Output Gap</span>
             <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
           </div>
-          <div
-            className={`mt-1.5 font-mono tabular-nums text-lg font-semibold ${
-              fiscalIsSurplus
-                ? 'text-emerald-400'
-                : na.deficitFiscalPbi <= -3.5
+          <div className="mt-1.5 flex items-baseline justify-between gap-2">
+            <span
+              className={`font-mono tabular-nums text-lg font-semibold whitespace-nowrap ${
+                fiscalIsSurplus
+                  ? 'text-emerald-400'
+                  : na.deficitFiscalPbi <= -3.5
+                    ? 'text-red-400'
+                    : 'text-amber-300'
+              }`}
+            >
+              {formatSignedDelta(na.deficitFiscalPbi, 2, '%')}
+            </span>
+            <span
+              data-testid="val-output-gap"
+              className={`font-mono tabular-nums text-xs font-semibold whitespace-nowrap ${
+                na.outputGapPct > 2.5
                   ? 'text-red-400'
-                  : 'text-amber-300'
-            }`}
-          >
-            {formatSignedDelta(na.deficitFiscalPbi, 2, '%')}
+                  : na.outputGapPct < -3.0
+                    ? 'text-amber-300'
+                    : 'text-emerald-400'
+              }`}
+            >
+              Gap {formatSignedDelta(na.outputGapPct, 1, '%')}
+            </span>
           </div>
-          <div className="mt-1 text-[10.5px] font-mono tabular-nums text-slate-400 flex items-center justify-between gap-1">
-            <span>Anualizado:</span>
-            <span className={fiscalIsSurplus ? 'text-emerald-400' : 'text-amber-300'}>
-              {fiscalIsSurplus ? 'Superávit Prim.' : 'Déficit Fiscal'}
+          <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400 flex items-center justify-between gap-2">
+            <span>PBI Potencial:</span>
+            <span className="text-slate-200 whitespace-nowrap">
+              {formatNumber(na.pbiPotencialIndice, 1)} pts ({formatSignedDelta(na.potentialGrowthMonthlyPct, 2, '%/m')})
             </span>
           </div>
         </div>
       </div>
 
-      {/* 2. Dual-Axis Evolution Chart: Real GDP (Base 100) vs Nominal GDP (USD B) */}
+      {/* Live Structural Alerts (Overheating UCII > 82% or Artificial Consumption Boom) */}
+      {(na.overheatingActive || na.artificialConsumptionBoom) && (
+        <div
+          data-testid="national-accounts-structural-alerts"
+          className="space-y-2"
+        >
+          {na.overheatingActive && (
+            <div
+              data-testid="alert-ucii-overheating"
+              className="rounded-md border border-red-500/45 bg-red-950/30 px-3 py-2 flex items-start gap-2.5 text-xs"
+            >
+              <Flame className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-red-300">
+                  Recalentamiento de Capacidad Instalada (UCII {formatNumber(na.uciiPct, 1)}% &gt; 82%)
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug">
+                  Sin inversión IBIF por encima del 20% del PBI (hoy {formatNumber(na.aggregateDemand.investmentSharePct, 1)}%), el estímulo adicional frena su impacto real y se filtra a{' '}
+                  <span className="font-mono text-red-300 font-semibold">
+                    +{formatNumber(na.overheatingInflationPp, 2)} pp
+                  </span>{' '}
+                  de inflación mensual.
+                </p>
+              </div>
+            </div>
+          )}
+          {na.artificialConsumptionBoom && (
+            <div
+              data-testid="alert-artificial-consumption"
+              className="rounded-md border border-amber-500/45 bg-amber-950/30 px-3 py-2 flex items-start gap-2.5 text-xs"
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-amber-300">
+                  Consumo Privado Artificial (Emisión / Tarifas Pisadas)
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug">
+                  La expansión del consumo sin ancla real añade{' '}
+                  <span className="font-mono text-amber-300 font-semibold">
+                    +{formatNumber(na.artificialConsumptionIpcPp, 2)} pp
+                  </span>{' '}
+                  al IPC y presiona importaciones en{' '}
+                  <span className="font-mono text-amber-300 font-semibold">
+                    USD {formatInteger(na.artificialConsumptionImportDrainUsdM)}M
+                  </span>{' '}
+                  sobre el MULC.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. Dual-Axis Evolution Chart: Real GDP vs Potential GDP (Base 100) + Nominal USD GDP */}
       <section
         data-testid="national-accounts-chart-section"
         className="rounded-md border border-[#1E2636] bg-[#0B101B] p-3.5"
@@ -350,20 +529,24 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2 border-b border-[#1A2230]">
           <div>
             <h3 className="text-xs font-semibold text-slate-100">
-              Evolución del PBI Real (Base 100) y PBI Nominal en Dólares
+              Trayectoria del PBI Real vs. PBI Potencial (Base 100) y PBI en USD
             </h3>
             <p className="text-[11px] text-slate-400">
-              Serie mensual desde el Mes 1 del mandato con proyección fantasma al próximo cierre.
+              Curva {na.trajectoryLabel} · Serie mensual INDEC desde Mes 1 con proyección fantasma 1M.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-[11px] font-mono tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums">
             <span className="inline-flex items-center gap-1.5 text-sky-300">
               <span className="w-3 h-0.5 bg-sky-400 inline-block" aria-hidden="true" />
-              PBI Real (Base 100)
+              PBI Real
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-emerald-300">
+              <span className="w-3 h-0.5 border-t border-dashed border-emerald-400 inline-block" aria-hidden="true" />
+              PBI Potencial
             </span>
             <span className="inline-flex items-center gap-1.5 text-amber-300">
               <span className="w-3 h-0.5 bg-amber-400 inline-block" aria-hidden="true" />
-              PBI Nominal (USD B)
+              PBI Nominal (USD)
             </span>
           </div>
         </div>
@@ -419,6 +602,16 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
               <Line
                 yAxisId="real"
                 type="monotone"
+                dataKey="pbiPotencialIndice"
+                name="PBI Potencial (Techo)"
+                stroke="#34D399"
+                strokeWidth={1.6}
+                strokeDasharray="5 3"
+                dot={false}
+              />
+              <Line
+                yAxisId="real"
+                type="monotone"
                 dataKey="ghostPbiReal"
                 name="PBI Real (Proy.)"
                 stroke="#38BDF8"
@@ -451,7 +644,7 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
         </div>
       </section>
 
-      {/* 3. Aggregate Demand Breakdown: Y = C + I + G + (X - M) */}
+      {/* 3. Aggregate Demand Breakdown: Y = C + I + G + X - M with Monthly / Quarterly / YoY Contributions */}
       <section
         data-testid="national-accounts-aggregate-demand"
         className="rounded-md border border-[#1E2636] bg-[#0B101B] p-3.5 space-y-3"
@@ -459,21 +652,45 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1A2230]">
           <div>
             <h3 className="text-xs font-semibold text-slate-100">
-              Desglose por Demanda Agregada (Y = C + I + G + X − M)
+              Demanda Agregada (Y = C + I + G + X − M)
             </h3>
             <p className="text-[11px] text-slate-400">
-              Participación sobre el PBI y contribución en puntos porcentuales al crecimiento interanual.
+              {activeHeadlineGrowth.label}:{' '}
+              <span
+                className={`font-mono font-semibold ${
+                  activeHeadlineGrowth.value >= 0 ? 'text-emerald-400' : 'text-red-400'
+                }`}
+              >
+                {formatSignedDelta(activeHeadlineGrowth.value, horizon === 'annual' ? 1 : 2, activeHeadlineGrowth.suffix)}
+              </span>
             </p>
           </div>
-          <div className="font-mono tabular-nums text-[11px] text-slate-300">
-            Crecimiento total:{' '}
-            <span
-              className={
-                na.emaeInteranual >= 0 ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'
-              }
-            >
-              {formatSignedDelta(na.emaeInteranual, 1, '% i.a.')}
-            </span>
+          <div
+            role="group"
+            aria-label="Horizonte de contribución de Demanda Agregada"
+            className="inline-flex rounded border border-[#233046] bg-[#090D16] p-0.5 text-[10.5px] font-mono"
+          >
+            {(
+              [
+                { id: 'monthly', label: 'Mensual' },
+                { id: 'quarterly', label: 'Trimestral' },
+                { id: 'annual', label: 'Interanual' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`demand-horizon-${tab.id}`}
+                onClick={() => setHorizon(tab.id)}
+                className={`px-2 py-0.5 rounded-xs transition-colors cursor-pointer ${
+                  horizon === tab.id
+                    ? 'bg-sky-500/20 text-sky-300 font-semibold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -492,29 +709,22 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
                     {formatNumber(item.sharePct, 1)}% PBI
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[#192234] rounded-xs overflow-hidden">
+                <div className="relative h-1.5 w-full bg-[#192234] rounded-xs overflow-hidden">
                   <div
                     className={`h-full ${item.barColor} transition-all duration-300`}
                     style={{ width: `${barWidth}%` }}
                   />
+                  {item.key === 'I' && (
+                    <div
+                      title="Umbral 20% PBI (expansión de PBI Potencial)"
+                      className="absolute top-0 bottom-0 w-0.5 bg-emerald-300/90"
+                      style={{ left: `${IBIF_POTENTIAL_THRESHOLD_PCT}%` }}
+                    />
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
-                  <span className="text-slate-400">
-                    Var. i.a.:{' '}
-                    <span
-                      className={
-                        item.yoyPct > 0
-                          ? 'text-emerald-400'
-                          : item.yoyPct < 0
-                            ? 'text-red-400'
-                            : 'text-slate-300'
-                      }
-                    >
-                      {formatSignedDelta(item.yoyPct, 1, '%')}
-                    </span>
-                  </span>
-                  <span className="text-slate-400">
-                    Aporte:{' '}
+                  <span className="text-slate-400 whitespace-nowrap">
+                    Aporte ({horizon === 'monthly' ? 'm/m' : horizon === 'quarterly' ? '3M' : 'i.a.'}):{' '}
                     <span
                       className={
                         item.contributionPp > 0
@@ -527,15 +737,88 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
                       {formatSignedDelta(item.contributionPp, 2, ' pp')}
                     </span>
                   </span>
+                  <span className={`text-[10px] whitespace-nowrap truncate ${item.subTagClass}`}>
+                    {item.subTag}
+                  </span>
                 </div>
                 <p className="text-[10.5px] text-slate-500 leading-snug">{item.detail}</p>
               </div>
             );
           })}
         </div>
+
+        {/* Stop-and-Go External Constraint Strip (always visible compactly; expanded detail in Full mode) */}
+        <div
+          data-testid="national-accounts-stop-and-go"
+          className="rounded border border-[#1E2636] bg-[#0D1422] px-3 py-2.5 flex flex-col gap-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+              <Globe2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+              <span>Restricción Externa (Stop-and-Go Argentino)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[11px]">
+              <span className="text-slate-400">
+                Elasticidad M/PBI:{' '}
+                <strong data-testid="val-import-elasticity" className="text-sky-300">
+                  {formatNumber(na.importElasticity, 2)}x
+                </strong>
+              </span>
+              <span className="text-slate-400">
+                Demanda MULC:{' '}
+                <strong
+                  data-testid="val-stop-and-go-mulc"
+                  className={na.stopAndGoMulcDemandUsdM > 140 ? 'text-amber-300' : 'text-slate-200'}
+                >
+                  USD {formatInteger(na.stopAndGoMulcDemandUsdM)}M/mes
+                </strong>
+              </span>
+            </div>
+          </div>
+          {isFullMode && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-[#1A2230] text-[10.5px] font-mono tabular-nums">
+              <div className="flex items-center justify-between sm:block">
+                <span className="text-slate-500">Exportaciones (X)</span>
+                <div className="text-emerald-400 font-semibold">
+                  {formatNumber(na.aggregateDemand.exportsSharePct, 1)}% PBI ·{' '}
+                  {formatSignedDelta(
+                    pickContrib(
+                      na.aggregateDemand.exportsMonthlyContribPp,
+                      na.aggregateDemand.exportsQuarterlyContribPp,
+                      na.aggregateDemand.exportsContributionPp
+                    ),
+                    2,
+                    ' pp'
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between sm:block">
+                <span className="text-slate-500">Importaciones (M)</span>
+                <div className="text-amber-300 font-semibold">
+                  {formatNumber(na.aggregateDemand.importsSharePct, 1)}% PBI ·{' '}
+                  {formatSignedDelta(
+                    pickContrib(
+                      na.aggregateDemand.importsMonthlyContribPp,
+                      na.aggregateDemand.importsQuarterlyContribPp,
+                      na.aggregateDemand.importsContributionPp
+                    ),
+                    2,
+                    ' pp'
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between sm:block">
+                <span className="text-slate-500">Impulso importador m/m</span>
+                <div className={na.stopAndGoImportGrowthPct > 1.5 ? 'text-amber-300 font-semibold' : 'text-slate-200 font-semibold'}>
+                  {formatSignedDelta(na.stopAndGoImportGrowthPct, 2, '%')} vol. insumos
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
-      {/* 4. Sectoral EMAE (% i.a.) + Industrial Capacity Thermometer (UCII %) & Per Capita GDP */}
+      {/* 4. Sectoral EMAE (4 Productive Engines) + Industrial Capacity (UCII 0..100%) & Output Gap */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
         {/* Sectoral EMAE */}
         <section
@@ -547,10 +830,10 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
               <Factory className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
               <div>
                 <h3 className="text-xs font-semibold text-slate-100">
-                  Desglose Sectorial del EMAE (% interanual)
+                  Desglose Sectorial del EMAE (4 Motores Productivos)
                 </h3>
                 <p className="text-[10.5px] text-slate-400">
-                  Dinámica productiva por rama de actividad económica.
+                  Variación interanual por rama según tasas, retenciones, RIGI, tarifas y salarios.
                 </p>
               </div>
             </div>
@@ -558,7 +841,7 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
 
           <div className="space-y-3">
             {sectors.map((sec) => {
-              const clampedMag = Math.min(100, (Math.abs(sec.yoy) / 20) * 100);
+              const clampedMag = Math.min(100, (Math.abs(sec.yoy) / 22) * 100);
               const isPos = sec.yoy >= 0;
               return (
                 <div key={sec.id} data-testid={`sector-emae-${sec.id}`} className="space-y-1">
@@ -607,7 +890,7 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
           </div>
         </section>
 
-        {/* UCII Thermometer + Per Capita GDP + Nominal USD Transmission */}
+        {/* UCII Thermometer (0-100% with 82% overheating ceiling) + Output Gap + USD Transmission */}
         <section
           data-testid="national-accounts-ucii-thermometer"
           className="lg:col-span-5 rounded-md border border-[#1E2636] bg-[#0B101B] p-3.5 flex flex-col justify-between gap-3.5"
@@ -617,78 +900,112 @@ export function NationalAccountsTab({ history, projectedNext }: NationalAccounts
               <div className="flex items-center gap-2">
                 <Gauge className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
                 <h3 className="text-xs font-semibold text-slate-100">
-                  Capacidad Instalada (UCII)
+                  UCII y Brecha del Producto
                 </h3>
               </div>
-              <span className={`text-[10.5px] font-medium ${uciiTone.cls}`}>{uciiTone.label}</span>
+              <span className={`text-[10.5px] font-medium whitespace-nowrap ${uciiTone.cls}`}>
+                {uciiTone.label}
+              </span>
             </div>
 
-            <div className="flex items-baseline justify-between">
+            <div className="flex items-baseline justify-between gap-2">
               <span
                 data-testid="val-ucii-pct"
                 className={`font-mono tabular-nums text-2xl font-semibold ${uciiTone.cls}`}
               >
                 {formatNumber(uciiPct, 1)}%
               </span>
-              <span className="text-[10.5px] font-mono text-slate-400">Uso industrial instalado</span>
+              <span className="text-[10.5px] font-mono text-slate-400">
+                Techo sin IBIF: <strong className="text-red-400">82%</strong>
+              </span>
             </div>
 
-            {/* Thermometer bar (40% to 90%) */}
+            {/* 0% to 100% Thermometer bar with 82% overheating marker */}
             <div className="space-y-1">
               <div className="relative h-2.5 w-full rounded-xs bg-[#141C2B] overflow-hidden border border-[#222E44]">
                 <div
                   className={`h-full ${uciiTone.bar} transition-all duration-300`}
-                  style={{ width: `${uciiGaugeLeftPct}%` }}
+                  style={{ width: `${uciiGaugeWidthPct}%` }}
+                />
+                <div
+                  title="Umbral 82% UCII: recalentamiento inflacionario sin IBIF > 20%"
+                  className="absolute top-0 bottom-0 w-0.5 bg-red-400"
+                  style={{ left: `${UCII_OVERHEATING_THRESHOLD_PCT}%` }}
                 />
               </div>
               <div className="flex justify-between text-[9.5px] font-mono tabular-nums text-slate-500">
-                <span>40%</span>
-                <span>55% Recesión</span>
-                <span>70% Normal</span>
-                <span>90%</span>
+                <span>0%</span>
+                <span>55% Ociosa</span>
+                <span>82% Límite</span>
+                <span>100%</span>
               </div>
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#1A2230] space-y-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xs text-slate-400">PBI Per Cápita (USD)</span>
+          <div className="pt-3 border-t border-[#1A2230] space-y-1.5 text-[11px] font-mono tabular-nums">
+            <div className="flex items-center justify-between text-slate-400">
+              <span>Output Gap (Brecha Prod.):</span>
               <span
-                data-testid="val-pbi-per-capita"
-                className="font-mono tabular-nums text-base font-semibold text-slate-50"
+                className={`font-semibold ${
+                  na.outputGapPct > 2.0
+                    ? 'text-red-400'
+                    : na.outputGapPct < -2.5
+                      ? 'text-amber-300'
+                      : 'text-emerald-400'
+                }`}
               >
-                USD {formatInteger(na.pbiPerCapitaUSD)}
+                {formatSignedDelta(na.outputGapPct, 2, '%')}
               </span>
             </div>
-            <div className="text-[10.5px] font-mono tabular-nums text-slate-500 flex justify-between">
-              <span>Base poblacional INDEC:</span>
-              <span>{na.populationMillions} millones hab.</span>
+            <div className="flex items-center justify-between text-slate-400">
+              <span>Inversión IBIF / PBI:</span>
+              <span className={na.ibifExpandingPotential ? 'text-emerald-400 font-semibold inline-flex items-center gap-0.5' : 'text-slate-200'}>
+                {na.ibifExpandingPotential && <ArrowUpRight className="w-3 h-3" aria-hidden="true" />}
+                {formatNumber(na.aggregateDemand.investmentSharePct, 1)}%
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-slate-400">
+              <span className="whitespace-nowrap">Presión IPC UCII:</span>
+              <span
+                className={`whitespace-nowrap ${
+                  na.overheatingInflationPp > 0 ? 'text-red-400 font-semibold' : 'text-emerald-400'
+                }`}
+              >
+                {na.overheatingInflationPp > 0
+                  ? `+${formatNumber(na.overheatingInflationPp, 2)} pp`
+                  : '0,00 pp'}
+              </span>
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#1A2230] space-y-1.5 text-[10.5px] font-mono tabular-nums">
-            <div className="text-slate-400 font-sans font-medium text-[11px]">
-              Dinámica del PBI en USD (último turno)
+          {isFullMode && (
+            <div
+              data-testid="national-accounts-usd-transmission"
+              className="pt-3 border-t border-[#1A2230] space-y-1.5 text-[10.5px] font-mono tabular-nums"
+            >
+              <div className="text-slate-400 font-sans font-medium text-[11px]">
+                Dinámica del PBI en USD (último turno)
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>Crecimiento Real (EMAE):</span>
+                <span className={na.driversLastTurn.realGrowthPct >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                  {formatSignedDelta(na.driversLastTurn.realGrowthPct, 2, '%')}
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>Inflación Interna (IPC):</span>
+                <span className="text-amber-300">
+                  +{formatNumber(na.driversLastTurn.domesticInflationPct, 1)}%
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>Variación TC Oficial:</span>
+                <span className={na.driversLastTurn.fxVariationPct > 8 ? 'text-red-400' : 'text-sky-300'}>
+                  {formatSignedDelta(na.driversLastTurn.fxVariationPct, 1, '%')}
+                </span>
+              </div>
             </div>
-            <div className="flex justify-between text-slate-400">
-              <span>Crecimiento Real (EMAE):</span>
-              <span className={na.driversLastTurn.realGrowthPct >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                {formatSignedDelta(na.driversLastTurn.realGrowthPct, 2, '%')}
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-400">
-              <span>Inflación Interna (IPC):</span>
-              <span className="text-amber-300">
-                +{formatNumber(na.driversLastTurn.domesticInflationPct, 1)}%
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-400">
-              <span>Variación TC Oficial:</span>
-              <span className={na.driversLastTurn.fxVariationPct > 8 ? 'text-red-400' : 'text-sky-300'}>
-                {formatSignedDelta(na.driversLastTurn.fxVariationPct, 1, '%')}
-              </span>
-            </div>
-          </div>
+          )}
         </section>
       </div>
     </div>

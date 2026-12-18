@@ -11,6 +11,7 @@ import { AI_BCRA_PROFILES, normalizeMinisterModeState } from '../engine/aiCounte
 import { normalizeMinisterAdvancedState } from '../engine/etapa10MinisterEngine';
 import { normalizeStructuralWave2State } from '../engine/structuralWave2Engine';
 import { normalizeStructuralWave3State } from '../engine/structuralWave3Engine';
+import { normalizeStructuralWave4State } from '../engine/structuralWave4Engine';
 import type {
   HaciendaBcraNegotiationAction,
   MacroSnapshot,
@@ -103,13 +104,20 @@ export function MinisterBcraDeskTab({
           </div>
         </div>
 
-        {/* Read-only visibility: Posición Vendida ROFEX / Matba & Deuda Comercial / BOPREAL del BCRA */}
+        {/* Read-only visibility: ROFEX, BOPREAL & Dólar Cripto USDT 24/7 del BCRA */}
         {(() => {
           const w2 = normalizeStructuralWave2State(current.structuralWave2, current);
           const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
+          const w4 = normalizeStructuralWave4State(current.structuralWave4, current);
           const nextMaturity = w3.boprealMaturitiesSchedule[0];
+          const cnvLabel =
+            w4.cnvCryptoTightening === 'restriccion-rampas'
+              ? 'Rampas Restringidas'
+              : w4.cnvCryptoTightening === 'parking-cnv'
+                ? 'Parking CNV'
+                : 'Libre';
           return (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
               <div
                 data-testid="minister-rofex-visibility"
                 className={`rounded-md border p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
@@ -172,6 +180,34 @@ export function MinisterBcraDeskTab({
                         (M{nextMaturity.maturityMonth})
                       </span>
                     )}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                data-testid="minister-crypto-visibility"
+                className={`rounded-md border p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+                  w4.cryptoAlert
+                    ? 'border-amber-500/45 bg-amber-950/20'
+                    : 'border-slate-800 bg-slate-900/50'
+                }`}
+              >
+                <div className="space-y-0.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-sans font-semibold">
+                    Dólar Cripto USDT 24/7 (Solo lectura)
+                  </div>
+                  <div className="text-slate-200">
+                    <strong className="text-cyan-300">
+                      ${formatInteger(w4.dolarCriptoUsdtFx)}
+                    </strong>{' '}
+                    · +{formatNumber(w4.cryptoSpreadVsMepPct, 1)}% MEP
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] text-slate-400 font-sans">CNV: {cnvLabel}</div>
+                  <div className={w4.weekendNoiseDeltaPct >= 1.5 ? 'text-amber-300 font-semibold' : 'text-slate-200 font-semibold'}>
+                    Finde {w4.weekendNoiseDeltaPct >= 0 ? '+' : ''}
+                    {formatNumber(w4.weekendNoiseDeltaPct, 1)}%
                   </div>
                 </div>
               </div>

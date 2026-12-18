@@ -23,9 +23,12 @@ import {
   normalizeMinisterAdvancedState,
   normalizeSovereignMaturity24M,
 } from '../engine/etapa10MinisterEngine';
+import { normalizeStructuralWave4State } from '../engine/structuralWave4Engine';
 import type {
+  BoardComplexityMode,
   EconomyMinisterPolicy,
   FgsMarketSupportMode,
+  InternationalLitigationStrategy,
   MacroSnapshot,
   SovereignMaturityBucket24M,
   TreasuryFxPurchaseSource,
@@ -35,6 +38,7 @@ import { formatNumber, formatUsdM } from '../utils/formatters';
 export interface MinisterAccountsDebtTabProps {
   current: MacroSnapshot;
   ministerPolicy: EconomyMinisterPolicy;
+  boardMode?: BoardComplexityMode;
   disabled?: boolean;
   onUpdateMinisterPolicy: (patch: Partial<EconomyMinisterPolicy>) => void;
   onExecuteDualBondSwap?: () => void;
@@ -42,6 +46,7 @@ export interface MinisterAccountsDebtTabProps {
   onPurchaseTreasuryFx?: (source: TreasuryFxPurchaseSource) => void;
   onMinisterSovereignBuyback?: () => void;
   onIssueNyLawBond?: () => void;
+  onNegotiateCiadiSettlement?: () => void;
 }
 
 const FGS_MODES: Array<{ id: FgsMarketSupportMode; label: string; hint: string }> = [
@@ -61,6 +66,7 @@ const FGS_MODES: Array<{ id: FgsMarketSupportMode; label: string; hint: string }
 export function MinisterAccountsDebtTab({
   current,
   ministerPolicy,
+  boardMode = 'full',
   disabled = false,
   onUpdateMinisterPolicy,
   onExecuteDualBondSwap,
@@ -68,10 +74,13 @@ export function MinisterAccountsDebtTab({
   onPurchaseTreasuryFx,
   onMinisterSovereignBuyback,
   onIssueNyLawBond,
+  onNegotiateCiadiSettlement,
 }: MinisterAccountsDebtTabProps) {
   const mp = normalizeEconomyMinisterPolicy(ministerPolicy);
   const mState = current.ministerModeState;
   const adv = normalizeMinisterAdvancedState(mState?.advanced);
+  const w4 = normalizeStructuralWave4State(current.structuralWave4, current);
+  const isExecutive = boardMode === 'executive';
   const maturity24M = normalizeSovereignMaturity24M(adv.sovereignMaturity24M);
   const chartMaturity24M = maturity24M.map((b) => ({ ...b, label: `M+${b.monthOffset}` }));
   const [selectedOffset, setSelectedOffset] = useState<number>(1);
@@ -482,6 +491,120 @@ export function MinisterAccountsDebtTab({
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Litigios Internacionales (CIADI / Tribunales NY-Londres) e Índice de Seguridad Jurídica */}
+      <section
+        data-testid="minister-debt-ciadi-section"
+        className={`rounded-lg border p-3.5 space-y-3 ${
+          w4.activeEmbargoEvent || w4.litigationAlert
+            ? 'border-amber-500/45 bg-[#121015]'
+            : 'border-slate-800 bg-[#0b101b]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Landmark className="w-4 h-4 text-amber-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
+              Litigios Internacionales (CIADI / Tribunales NY–Londres) y Seguridad Jurídica
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums">
+            <span data-testid="val-debt-pasivos-contingentes" className="text-amber-300 font-semibold">
+              Pasivos Conting.: USD {formatNumber(w4.pasivosContingentesUsdB, 1)}B
+            </span>
+            <span
+              data-testid="val-debt-seguridad-juridica"
+              className={
+                w4.seguridadJuridica >= 65
+                  ? 'text-emerald-300 font-semibold'
+                  : w4.seguridadJuridica <= 42
+                    ? 'text-red-400 font-semibold'
+                    : 'text-sky-300 font-semibold'
+              }
+            >
+              Seg. Jurídica: {w4.seguridadJuridica}/100
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          {(
+            [
+              {
+                id: 'negociar-quita',
+                label: 'Negociar Acuerdos con Quita',
+                hint: 'Cuotas mensuales (-USD 160..240M/m), evita embargos, reduce pasivo y baja -30 pb RP.',
+              },
+              {
+                id: 'litigar-dilatar',
+                label: 'Litigar y Dilatar',
+                hint: 'Ahorra divisas hoy, pero eleva riesgo de embargos externos y encarece financiamiento.',
+              },
+            ] as Array<{ id: InternationalLitigationStrategy; label: string; hint: string }>
+          ).map((opt) => {
+            const active = (mp.litigationStrategy ?? w4.litigationStrategy) === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={disabled}
+                data-testid={`btn-debt-litigation-${opt.id}`}
+                onClick={() => onUpdateMinisterPolicy({ litigationStrategy: opt.id })}
+                className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                  active
+                    ? opt.id === 'negociar-quita'
+                      ? 'border-emerald-400 bg-emerald-500/15 text-emerald-100'
+                      : 'border-amber-400 bg-amber-500/15 text-amber-100'
+                    : 'border-slate-800 bg-slate-900/50 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <div className="text-xs font-semibold">{opt.label}</div>
+                <div className="text-[10px] opacity-80 mt-0.5 leading-snug">{opt.hint}</div>
+              </button>
+            );
+          })}
+
+          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 flex flex-col justify-between gap-2">
+            <div className="space-y-0.5 text-[10.5px] font-mono tabular-nums">
+              <div className="flex justify-between">
+                <span className="text-slate-400 font-sans">Riesgo embargo ext.</span>
+                <span className={w4.embargoRiskPct >= 55 ? 'text-red-400 font-semibold' : 'text-slate-200'}>
+                  {w4.embargoRiskPct}%
+                </span>
+              </div>
+              {!isExecutive && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400 font-sans">Cambios retroactivos</span>
+                    <span className={w4.retroactiveRuleChangesCount > 0 ? 'text-red-400 font-semibold' : 'text-emerald-300'}>
+                      {w4.retroactiveRuleChangesCount} (+{w4.permanentInvestmentHurdleBps} pb)
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400 font-sans">Acuerdos pagados</span>
+                    <span className="text-sky-300">USD {w4.settlementInstallmentsPaidUsdM}M</span>
+                  </div>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              data-testid="btn-debt-ciadi-settlement"
+              disabled={disabled || !onNegotiateCiadiSettlement || w4.pasivosContingentesUsdB <= 0.5}
+              onClick={() => onNegotiateCiadiSettlement?.()}
+              className="w-full py-1.5 px-2 rounded text-[10.5px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-emerald-200 disabled:opacity-40 cursor-pointer"
+            >
+              Cerrar Tramo c/Quita (-$350M → -$2,5B)
+            </button>
+          </div>
+        </div>
+
+        {w4.lastLitigationNotice && (
+          <div className="text-[11px] text-amber-200/90 bg-slate-950/60 border border-slate-800 rounded px-2.5 py-1.5">
+            {w4.lastLitigationNotice}
+          </div>
+        )}
       </section>
     </div>
   );

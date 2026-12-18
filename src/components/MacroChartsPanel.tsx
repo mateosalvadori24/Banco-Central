@@ -66,6 +66,8 @@ import type {
   MinisterLegislativeProposalId,
   MinisterSpeechTone,
   MultilateralInstitutionId,
+  NegotiationActorId,
+  NegotiationTopicType,
   NormativaComAState,
   PlayerRole,
   PolicyDecision,
@@ -107,6 +109,8 @@ import { NationalAccountsTab } from './NationalAccountsTab';
 import { QuantitativeAnalysisPanel } from './QuantitativeAnalysisPanel';
 import { RofexImpliedCurveCard } from './RofexImpliedCurveCard';
 import { StructuralMechanicsPanel } from './StructuralMechanicsPanel';
+import { TemporalCashFogPanel } from './TemporalCashFogPanel';
+import { InstitutionalDynamicsPanel } from './InstitutionalDynamicsPanel';
 import {
   buildInflationFanChart,
   buildMaturityHeatmap12M,
@@ -215,6 +219,10 @@ interface MacroChartsPanelProps {
   onSanitizeEnterprise?: (enterpriseId: import('../simulation/types').StateEnterpriseId) => void;
   onPrivatizeEnterprise?: (enterpriseId: import('../simulation/types').StateEnterpriseId) => void;
   onResolveProvincialBailout?: (choice: import('../simulation/types').ProvincialBailoutChoice) => void;
+  onEnactObrasSocialesDeregulation?: () => void;
+  onNegotiateCiadiSettlement?: () => void;
+  onInterveneIndec?: () => void;
+  onOpenNegotiationTable?: (topic: NegotiationTopicType, actorId?: NegotiationActorId) => void;
   isGhostBarOpen?: boolean;
   speechTone?: MinisterSpeechTone;
   onSpeechToneChange?: (tone: MinisterSpeechTone) => void;
@@ -264,7 +272,7 @@ const CHART_TABS: Array<{ id: ChartTab; label: string; subtitle: string }> = [
   {
     id: 'activity-credibility',
     label: 'Actividad',
-    subtitle: 'Índice de Actividad Económica (Base 100) frente a Credibilidad (%) + Proyección fantasma',
+    subtitle: 'PBI Real / EMAE (Base 100) frente a Credibilidad (%) + Proyección fantasma',
   },
   {
     id: 'markets',
@@ -504,6 +512,10 @@ export function MacroChartsPanel({
   onSanitizeEnterprise,
   onPrivatizeEnterprise,
   onResolveProvincialBailout,
+  onEnactObrasSocialesDeregulation,
+  onNegotiateCiadiSettlement,
+  onInterveneIndec,
+  onOpenNegotiationTable,
   isGhostBarOpen = false,
   speechTone = 'tecnico-tranquilizador',
   onSpeechToneChange,
@@ -1176,6 +1188,7 @@ export function MacroChartsPanel({
           <NationalAccountsTab
             history={history}
             projectedNext={projectedNext}
+            boardMode={boardMode}
           />
         ) : activeTab === 'markets' ? (
           <CapitalMarketsPanel
@@ -1219,6 +1232,7 @@ export function MacroChartsPanel({
               onDisburseMultilateral={(instId) => onDisburseMultilateral?.(instId)}
               onExecuteInvestorRoadshow={(tone) => onExecuteInvestorRoadshow?.(tone)}
               onRequestProactiveImfAdvance={() => onRequestProactiveImfAdvance?.()}
+              onNegotiateCiadiSettlement={onNegotiateCiadiSettlement}
               disabled={disabled}
             />
           ) : (
@@ -1250,6 +1264,7 @@ export function MacroChartsPanel({
               onSanitizeEnterprise={onSanitizeEnterprise}
               onPrivatizeEnterprise={onPrivatizeEnterprise}
               onResolveProvincialBailout={onResolveProvincialBailout}
+              onEnactObrasSocialesDeregulation={onEnactObrasSocialesDeregulation}
             />
           ) : (
             <BCRANormativaTab
@@ -1466,6 +1481,8 @@ export function MacroChartsPanel({
               onPurchaseTreasuryFx={onPurchaseTreasuryFx}
               onMinisterSovereignBuyback={onMinisterSovereignBuyback}
               onIssueNyLawBond={onIssueNyLawBond}
+              onNegotiateCiadiSettlement={onNegotiateCiadiSettlement}
+              boardMode={boardMode}
             />
           ) : (
             <div
@@ -2613,7 +2630,7 @@ export function MacroChartsPanel({
                   yAxisId="left"
                   type="monotone"
                   dataKey="activityIndex"
-                  name="Actividad Económica"
+                  name="PBI Real / EMAE"
                   stroke="#38BDF8"
                   strokeWidth={2}
                   dot={{ r: 3, fill: '#38BDF8', strokeWidth: 0 }}
@@ -2622,7 +2639,7 @@ export function MacroChartsPanel({
                   yAxisId="left"
                   type="monotone"
                   dataKey="ghostActivity"
-                  name="Actividad Proyectada"
+                  name="EMAE Proyectado"
                   stroke="#7DD3FC"
                   strokeWidth={2}
                   strokeDasharray="4 4"
@@ -2861,6 +2878,24 @@ export function MacroChartsPanel({
         current={latestSnapshot}
         boardMode={boardMode}
         onResolveSectoralConflict={onResolveSectoralConflict}
+        disabled={disabled}
+      />
+
+      {/* Núcleo Temporal: Efectos en Curso, Niebla INDEC y Caja CUT */}
+      <TemporalCashFogPanel
+        current={latestSnapshot}
+        boardMode={boardMode}
+        playerRole={playerRole}
+        onInterveneIndec={onInterveneIndec}
+        disabled={disabled}
+      />
+
+      {/* Dinámica Institucional: Mesa Económica y Toma y Daca */}
+      <InstitutionalDynamicsPanel
+        current={latestSnapshot}
+        boardMode={boardMode}
+        playerRole={playerRole}
+        onOpenNegotiationTable={onOpenNegotiationTable}
         disabled={disabled}
       />
 

@@ -1312,8 +1312,11 @@ export function TopKpiBar({
                   {currentRisk.toLocaleString('es-AR')} pb
                 </span>
               </div>
-              <div className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5 whitespace-nowrap">
-                AL30D USD {formatNumber(al30Parity, 1)} · {currentRisk < 750 ? 'Ley NY Abierta' : 'Mercado Cerrado'}
+              <div
+                title={`AL30D USD ${formatNumber(al30Parity, 1)} · ${currentRisk < 750 ? 'Ley NY Abierta' : 'Mercado Cerrado'}`}
+                className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5 truncate"
+              >
+                AL30D ${formatNumber(al30Parity, 1)} · {currentRisk < 750 ? 'Ley NY' : 'Cerrado'}
               </div>
             </div>
           );
@@ -1335,7 +1338,7 @@ export function TopKpiBar({
                 ${formatNumber(current.totalMonetaryStockTrn, 2)} B
               </span>
             </div>
-            <div className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5 whitespace-nowrap">
+            <div className="text-[10px] font-mono tabular-nums text-slate-400 mt-0.5 truncate">
               BM ${formatNumber(current.monetaryBaseTrn, 1)} · PR ${formatNumber(current.remuneratedLiabilitiesTrn, 1)}
             </div>
           </div>

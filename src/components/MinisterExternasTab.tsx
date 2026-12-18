@@ -5,6 +5,7 @@ import {
   Globe2,
   Landmark,
   Plane,
+  Scale,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
@@ -24,12 +25,14 @@ import {
   normalizeTradePolicyState,
 } from '../engine/jurisdictionEngine';
 import { normalizeStructuralWave3State } from '../engine/structuralWave3Engine';
+import { normalizeStructuralWave4State } from '../engine/structuralWave4Engine';
 import type {
   BilateralTradeAgreementId,
   BoardComplexityMode,
   CepoLayers,
   DistortiveTaxCutLevel,
   EconomyMinisterPolicy,
+  InternationalLitigationStrategy,
   LiquidityAgreement,
   MacroSnapshot,
   MultilateralInstitutionId,
@@ -53,6 +56,7 @@ export interface MinisterExternasTabProps {
   onDisburseMultilateral: (institutionId: MultilateralInstitutionId) => void;
   onExecuteInvestorRoadshow: (speechTone: RoadshowSpeechTone) => void;
   onRequestProactiveImfAdvance: () => void;
+  onNegotiateCiadiSettlement?: () => void;
   disabled?: boolean;
 }
 
@@ -91,6 +95,7 @@ export function MinisterExternasTab({
   onDisburseMultilateral,
   onExecuteInvestorRoadshow,
   onRequestProactiveImfAdvance,
+  onNegotiateCiadiSettlement,
   disabled = false,
 }: MinisterExternasTabProps) {
   const [selectedRoadshowTone, setSelectedRoadshowTone] =
@@ -105,8 +110,11 @@ export function MinisterExternasTab({
   const multilateral = normalizeMultilateralCreditsState(current.multilateralCredits);
   const roadshow = normalizeInvestorRoadshowState(current.investorRoadshow);
   const w3 = normalizeStructuralWave3State(current.structuralWave3, current);
+  const w4 = normalizeStructuralWave4State(current.structuralWave4, current);
   const dollarCardPct = mp.dollarCardPerceptionPct ?? w3.dollarCardPerceptionPct;
   const effectiveDollarCardFx = Math.round(current.officialFx * (1 + dollarCardPct / 100));
+  const litigationStrategy: InternationalLitigationStrategy =
+    mp.litigationStrategy ?? w4.litigationStrategy;
 
   const countryRiskBps = current.capitalMarkets?.countryRiskBps ?? 1200;
   const isImfActive = activeAgreement?.type === 'imf-facility';
@@ -118,6 +126,7 @@ export function MinisterExternasTab({
 
   const displayNotice =
     lastDiplomacyNotice ??
+    w4.lastLitigationNotice ??
     trade.lastTradeNotice ??
     roadshow.lastNotice ??
     multilateral.lastNotice ??
@@ -623,6 +632,110 @@ export function MinisterExternasTab({
                 : isImfActive
                   ? 'Adelanto no habilitado este trimestre'
                   : 'Sin programa FMI activo'}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Litigios Internacionales (CIADI / Tribunales NY-Londres) e Índice de Seguridad Jurídica */}
+      <section
+        data-testid="minister-externas-ciadi-section"
+        className="rounded-lg border border-slate-800 bg-[#0b101b] p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Scale className="w-4 h-4 text-sky-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-100">
+              Litigios Internacionales (CIADI / NY–Londres) y Seguridad Jurídica
+            </h3>
+          </div>
+          <span
+            data-testid="val-externas-seguridad-juridica"
+            className={`text-xs font-mono font-semibold tabular-nums ${
+              w4.seguridadJuridica >= 65
+                ? 'text-emerald-300'
+                : w4.seguridadJuridica >= 42
+                  ? 'text-amber-300'
+                  : 'text-red-400'
+            }`}
+          >
+            Seguridad Jurídica: {w4.seguridadJuridica}/100 · Pasivos USD {w4.pasivosContingentesUsdB.toFixed(1)}B
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
+          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 space-y-2 font-mono tabular-nums">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400 font-sans">Pasivos conting.</span>
+              <span className={`whitespace-nowrap ${w4.pasivosContingentesUsdB >= 18 ? 'text-red-400 font-semibold' : 'text-amber-300 font-semibold'}`}>
+                USD {w4.pasivosContingentesUsdB.toFixed(1)}B
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400 font-sans">Riesgo embargo</span>
+              <span className={`whitespace-nowrap ${w4.embargoRiskPct >= 50 ? 'text-red-400 font-semibold' : 'text-slate-200'}`}>
+                {w4.embargoRiskPct}% {w4.activeEmbargoEvent ? '(EMBARGO)' : ''}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400 font-sans">Retroactivos</span>
+              <span className={`whitespace-nowrap ${w4.retroactiveRuleChangesCount > 0 ? 'text-red-400 font-semibold' : 'text-emerald-300'}`}>
+                {w4.retroactiveRuleChangesCount} · +{w4.permanentInvestmentHurdleBps} pb
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 space-y-2">
+            <div className="text-[10.5px] font-semibold text-slate-200">
+              Estrategia ante Fallos Internacionales
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: 'negociar-quita', label: 'Negociar Quita', hint: 'Cuotas · -RP' },
+                  { id: 'litigar-dilatar', label: 'Litigar y Dilatar', hint: 'Ahorra caja · Embargo' },
+                ] as Array<{ id: InternationalLitigationStrategy; label: string; hint: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={disabled}
+                  data-testid={`btn-externas-litigation-${opt.id}`}
+                  onClick={() => onUpdateMinisterPolicy({ litigationStrategy: opt.id })}
+                  className={`px-2 py-1.5 rounded border text-center cursor-pointer ${
+                    litigationStrategy === opt.id
+                      ? opt.id === 'negociar-quita'
+                        ? 'bg-emerald-950/55 border-emerald-400 text-emerald-200 font-semibold'
+                        : 'bg-amber-950/55 border-amber-400 text-amber-200 font-semibold'
+                      : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  <div className="text-[10px]">{opt.label}</div>
+                  <div className="text-[8.5px] opacity-80 font-mono">{opt.hint}</div>
+                </button>
+              ))}
+            </div>
+            {!isExecutive && (
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Subir retenciones ya bajadas o revertir bajas impositivas/RIGI desploma la Seguridad Jurídica y encarece el crédito de forma permanente.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 flex flex-col justify-between gap-2">
+            <div className="text-[10px] text-slate-300 leading-snug">
+              <strong className="text-sky-300">Acuerdo de Quita Inmediato:</strong> paga USD 350M hoy para cancelar USD 2.5B de pasivos CIADI/NY, bajar -45 pb el Riesgo País y sumar +7 pts en Seguridad Jurídica.
+            </div>
+            <button
+              type="button"
+              data-testid="btn-externas-ciadi-settle"
+              disabled={disabled || !onNegotiateCiadiSettlement || w4.pasivosContingentesUsdB < 1.5}
+              onClick={() => onNegotiateCiadiSettlement?.()}
+              className="w-full py-1.5 px-2.5 rounded text-[11px] font-semibold bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 disabled:opacity-40 cursor-pointer"
+            >
+              {w4.pasivosContingentesUsdB < 1.5
+                ? 'Pasivos CIADI cancelados'
+                : 'Cerrar Tramo CIADI (-USD 350M)'}
             </button>
           </div>
         </div>

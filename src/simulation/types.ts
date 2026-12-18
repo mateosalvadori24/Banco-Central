@@ -1080,6 +1080,8 @@ export interface PolicyDecision {
   usdTransactionalEncajePct?: number;
   /** Percepciones impositivas / Dólar Tarjeta (0..60%) para regular turismo emisivo y cuenta servicios */
   dollarCardPerceptionPct?: number;
+  /** Regulación BCRA / CNV sobre rampas peso-cripto (USDT) y operatoria bursátil */
+  cnvCryptoTightening?: CnvCryptoRegulationMode;
   /** Etapa 5: Share of Letras/LECAPs issuance indexed to CPI (CER %) vs Fixed Nominal Rate */
   cerIssuanceSharePct?: CerIssuanceSharePct;
   /** Etapa 5: Coordinated public utility tariff update pace with Economy Ministry */
@@ -1697,6 +1699,32 @@ export interface MacroSnapshot {
   deudaPbiRatio?: number;
   deficitFiscalPbi?: number;
   nationalAccounts?: NationalAccountsState;
+  /** Cuarta ola de 5 mecánicas estructurales: Balanza Energética/Vaca Muerta, Apertura Asimétrica, Dólar Cripto USDT/CNV, Obras Sociales/Prepagas y Litigios CIADI/Seguridad Jurídica */
+  structuralWave4?: StructuralWave4State;
+  /** Espejo directo: Balanza Energética Anualizada (USD B) */
+  balanzaEnergeticaAnual?: number;
+  /** Espejo directo: Capacidad efectiva de evacuación de oleoductos y gasoductos de Vaca Muerta (%) */
+  capacidadEvacuacionDuctos?: number;
+  /** Espejo directo: Cotización Dólar Cripto USDT 24/7 (ARS) */
+  dolarCriptoUsdtFx?: number;
+  /** Espejo directo: Índice de Seguridad Jurídica (0..100) */
+  seguridadJuridica?: number;
+  /** Núcleo temporal y de caja: Cola de rezagos reales, Niebla estadística INDEC y Flujo de Caja CUT */
+  temporalCash?: TemporalCashState;
+  /** Espejo directo: Cola de efectos diferidos de política económica */
+  delayedEffectsQueue?: DelayedPolicyEffect[];
+  /** Espejo directo: Saldo líquido en pesos de la Cuenta Única del Tesoro (B ARS) */
+  cajaCUT?: number;
+  /** Modal de priorización de pagos en crisis de liquidez CUT */
+  pendingCashCrisis?: PendingCashCrisisEvent | null;
+  /** Tensión real doctrinal BCRA ↔ Ministro de Economía (Mesa Económica) */
+  counterpartRivalry?: CounterpartRivalryState;
+  /** Conflicto de gabinete que obliga al Presidente a arbitrar o pedir renuncia */
+  pendingCabinetArbitration?: PendingCabinetArbitrationEvent | null;
+  /** Registro de la bala táctica aplicada en Quincena 2 del último mes cerrado */
+  lastTacticalBulletLabel?: string | null;
+  /** Historial reciente de mesas de negociación "Toma y Daca" */
+  negotiationHistory?: NegotiationHistoryRecord[];
 }
 
 // --- Expansión Final: Geopolítica, Microeconomía Sectorial, Gabinete y Libro Blanco ---
@@ -2136,6 +2164,116 @@ export interface StructuralWave3State {
   activeAlertsSummary: string[];
 }
 
+export type EnergyPipelineScheme = 'none' | 'sovereign-guarantees' | 'rigi-infra';
+
+export type CnvCryptoRegulationMode = 'libre' | 'parking-cnv' | 'restriccion-rampas';
+
+export type PrepagaPricingMode = 'libre' | 'acuerdo-ipc' | 'pisadas-decreto';
+
+export type InternationalLitigationStrategy = 'negociar-quita' | 'litigar-dilatar';
+
+export interface StructuralWave4State {
+  // 1. Balanza Energética, Vaca Muerta y Cuellos de Botella de Infraestructura
+  /** Balanza energética anualizada (USD B/año) */
+  balanzaEnergeticaAnual: number;
+  /** Capacidad física efectiva de evacuación de oleoductos y gasoductos de Vaca Muerta (0..100%) */
+  capacidadEvacuacionDuctos: number;
+  /** Esquema de financiamiento de obras de evacuación energética */
+  energyPipelineScheme: EnergyPipelineScheme;
+  /** Turnos restantes de maduración (12-16 meses) de obras de ductos/GNL */
+  energyPipelineMaturationTurnsRemaining: number;
+  /** Si la ampliación de ductos ya maduró y sumó el salto estructural (+USD 4B..7.5B/año) */
+  energyPipelineMatured: boolean;
+  /** Salto anual estructural de divisas genuinas al madurar los ductos (USD B/año) */
+  energyAnnualBonusUsdB: number;
+  /** Si el mes actual es invierno (Jun-Ago) con importaciones de GNL por cuello de botella */
+  winterLngImportActive: boolean;
+  /** Drenaje mensual por importación invernal de GNL (USD M, >= 0) */
+  winterLngImportDrainUsdM: number;
+  /** Si el cuello de botella físico de ductos está topando exportaciones */
+  physicalExportCapActive: boolean;
+  energyBottleneckAlert: boolean;
+  lastEnergyInfraNotice: string | null;
+
+  // 2. Apertura Comercial Asimétrica: Insumos/Capital vs. Bienes Finales
+  /** Arancel y trabas para Insumos Industriales, Maquinaria y Fertilizantes (0..30%) */
+  tariffsInputsCapitalPct: number;
+  /** Arancel y licencias para Bienes Finales de Consumo (0..35%) */
+  tariffsFinalGoodsPct: number;
+  /** Ganancia mensual de productividad industrial por insumos baratos (pts) */
+  industrialProductivityBonusPts: number;
+  /** Salto mensual de importaciones de bienes finales de consumo (USD M/mes) */
+  finalGoodsImportSurgeUsdM: number;
+  /** Índice de cierres y estrés de PyMEs industriales urbanas (0..100) */
+  smeClosuresIndex: number;
+  /** Impacto acumulado en desempleo urbano por apertura asimétrica de bienes finales (pp) */
+  urbanUnemploymentDeltaPp: number;
+  asymmetricTradeAlert: boolean;
+
+  // 3. Dólar Cripto (USDT 24/7), Termómetro de Fin de Semana y Regulación CNV
+  /** Cotización continua 24/7 del Dólar Cripto USDT (ARS) */
+  dolarCriptoUsdtFx: number;
+  /** Brecha del Dólar Cripto USDT contra el tipo de cambio oficial (%) */
+  cryptoGapVsOfficialPct: number;
+  /** Brecha entre el Dólar Cripto paralelo puro y el financiero regulado MEP/CCL (%) */
+  cryptoSpreadVsMepPct: number;
+  /** Variación anticipada de fin de semana ante ruido político, crisis de gabinete o fallos (%) */
+  weekendNoiseDeltaPct: number;
+  /** Motivo resumido del termómetro de fin de semana */
+  weekendNoiseDriver: string;
+  /** Postura regulatoria BCRA / CNV sobre rampas peso-cripto y operatoria bursátil */
+  cnvCryptoTightening: CnvCryptoRegulationMode;
+  /** Drenaje mensual estimado por subfacturación de exportaciones y sobrefacturación de importaciones (USD M) */
+  tradeMisInvoicingDrainUsdM: number;
+  cryptoAlert: boolean;
+
+  // 4. Obras Sociales Sindicales, Medicina Prepaga y Poder Gremial
+  /** Si la Superintendencia de Servicios de Salud desreguló el traspaso directo sin intermediación sindical */
+  obrasSocialesDeregulated: boolean;
+  /** Poder financiero / caja de huelga de la estructura sindical opositora (40..100%) */
+  unionWarChestPct: number;
+  /** Régimen de precios de medicina prepaga y medicamentos */
+  prepagaPricingMode: PrepagaPricingMode;
+  /** Atraso acumulado en cuotas de prepagas y medicamentos (%) */
+  prepagaPriceLagPct: number;
+  /** Solvencia y abastecimiento del sistema privado de salud (25..100%) */
+  privateHealthSystemSolvencyPct: number;
+  /** Alerta de escasez de insumos médicos / desfinanciamiento por precios pisados */
+  medicalShortageAlert: boolean;
+  /** Salto puntual en IPC núcleo del último turno por liberación de prepagas (pp) */
+  lastPrepagaCoreIpcJumpPp: number;
+  healthUnionAlert: boolean;
+  lastHealthUnionNotice: string | null;
+
+  // 5. Litigios Internacionales (CIADI / NY-Londres) e Índice de Seguridad Jurídica
+  /** Stock de Pasivos Contingentes Internacionales por juicios CIADI / NY / Londres (USD B) */
+  pasivosContingentesUsdB: number;
+  /** Índice de Seguridad Jurídica percibida por inversores (0..100) */
+  seguridadJuridica: number;
+  /** Estrategia legal internacional vigente */
+  litigationStrategy: InternationalLitigationStrategy;
+  /** Probabilidad / riesgo de embargos externos sobre activos o pagos (0..100%) */
+  embargoRiskPct: number;
+  /** Si se produjo un incidente/amenaza de embargo externo este turno */
+  activeEmbargoEvent: boolean;
+  /** Cantidad de modificaciones retroactivas de impuestos, retenciones o reglas RIGI detectadas */
+  retroactiveRuleChangesCount: number;
+  /** Sobretasa permanente exigida para nuevas inversiones por cambios retroactivos (pb) */
+  permanentInvestmentHurdleBps: number;
+  /** Total de divisas aplicadas a acuerdos escalonados con quita (USD M) */
+  settlementInstallmentsPaidUsdM: number;
+  /** Referencias internas para detectar cambios retroactivos de reglas */
+  lowestRetentionsAvgSeenPct: number;
+  maxPaisCutLevelSeen: number;
+  maxPayrollCutLevelSeen: number;
+  prevDomesticTaxPressurePct: number;
+  litigationAlert: boolean;
+  lastLitigationNotice: string | null;
+
+  /** Alertas consolidadas de las 5 mecánicas de Ola 4 */
+  activeAlertsSummary: string[];
+}
+
 export type DoctrinalArchetypeId =
   | 'estabilizador-ortodoxo'
   | 'desarrollista-pragmatico'
@@ -2521,6 +2659,14 @@ export interface EconomyMinisterPolicy {
   provincialPensionTransfersMode?: ProvincialPensionTransfersMode;
   /** Hacienda / Externas: Percepciones impositivas sobre turismo y consumos en moneda extranjera / Dólar Tarjeta (0..60%) */
   dollarCardPerceptionPct?: number;
+  /** Comercio / Agro: Arancel e insumos industriales, maquinaria y fertilizantes (0..30%, baseline 12%) */
+  tariffsInputsCapitalPct?: number;
+  /** Comercio / Agro: Arancel y licencias sobre bienes finales de consumo (0..35%, baseline 20%) */
+  tariffsFinalGoodsPct?: number;
+  /** Hacienda / Leyes: Régimen de precios de medicina prepaga y medicamentos */
+  prepagaPricingMode?: PrepagaPricingMode;
+  /** Deuda y Externas: Estrategia frente a litigios internacionales CIADI / NY-Londres */
+  litigationStrategy?: InternationalLitigationStrategy;
 }
 
 export interface EconomyMinisterModeState {
@@ -2712,41 +2858,74 @@ export interface MandateHistoryRecord {
 
 // --- Sistema Completo de PBI y Cuentas Nacionales (EMAE, Demanda Agregada, Sectores, UCII) ---
 
+export type GdpTrajectoryShape = 'V' | 'Nike' | 'L' | 'expansion' | 'contraction';
+
 export interface AggregateDemandBreakdown {
   /** Peso porcentual de Consumo Privado (C) en el PBI (%) */
   consumptionSharePct: number;
   /** Aporte al crecimiento interanual de C (puntos porcentuales) */
   consumptionContributionPp: number;
+  /** Aporte mensual desestacionalizado de C al EMAE m/m (pp) */
+  consumptionMonthlyContribPp: number;
+  /** Aporte trimestral móvil (3M) de C (pp) */
+  consumptionQuarterlyContribPp: number;
   /** Variación interanual de C (% i.a.) */
   consumptionYoyPct: number;
   /** Peso porcentual de Inversión Bruta / IBIF (I) en el PBI (%) */
   investmentSharePct: number;
   /** Aporte al crecimiento interanual de I (pp) */
   investmentContributionPp: number;
+  /** Aporte mensual desestacionalizado de I (pp) */
+  investmentMonthlyContribPp: number;
+  /** Aporte trimestral móvil (3M) de I (pp) */
+  investmentQuarterlyContribPp: number;
   /** Variación interanual de I (% i.a.) */
   investmentYoyPct: number;
+  /** Sub-desglose IBIF: Construcción (% PBI) y Maquinaria/Equipo (% PBI) */
+  ibifConstructionPctGdp: number;
+  ibifEquipmentPctGdp: number;
   /** Peso porcentual de Gasto Público (G) en el PBI (%) */
   publicSpendingSharePct: number;
   /** Aporte al crecimiento interanual de G (pp) */
   publicSpendingContributionPp: number;
+  /** Aporte mensual desestacionalizado de G (pp) */
+  publicSpendingMonthlyContribPp: number;
+  /** Aporte trimestral móvil (3M) de G (pp) */
+  publicSpendingQuarterlyContribPp: number;
   /** Variación interanual de G (% i.a.) */
   publicSpendingYoyPct: number;
+  /** Exportaciones (X): peso % PBI, variación i.a., aportes mensual/trimestral/anual */
+  exportsSharePct: number;
+  exportsYoyPct: number;
+  exportsContributionPp: number;
+  exportsMonthlyContribPp: number;
+  exportsQuarterlyContribPp: number;
+  /** Importaciones (M): peso % PBI, variación i.a., aportes (negativo resta al PBI) */
+  importsSharePct: number;
+  importsYoyPct: number;
+  importsContributionPp: number;
+  importsMonthlyContribPp: number;
+  importsQuarterlyContribPp: number;
   /** Peso porcentual del Saldo Comercial (X - M) en el PBI (%) */
   netExportsSharePct: number;
   /** Aporte al crecimiento interanual de (X - M) (pp) */
   netExportsContributionPp: number;
+  /** Aporte mensual de (X - M) (pp) */
+  netExportsMonthlyContribPp: number;
+  /** Aporte trimestral de (X - M) (pp) */
+  netExportsQuarterlyContribPp: number;
   /** Variación interanual del balance comercial real (% i.a.) */
   netExportsYoyPct: number;
 }
 
 export interface SectoralEmaeBreakdown {
-  /** Agro y Pesca (% i.a.) */
+  /** Agro y Pesca (% i.a.) — sensible a clima/sequía y retenciones */
   agroPescaYoyPct: number;
-  /** Industria y Construcción (% i.a.) */
+  /** Industria y Construcción (% i.a.) — sensible a tasas reales, crédito UVA, apertura y obra pública */
   industriaConstruccionYoyPct: number;
-  /** Comercio y Servicios (% i.a.) */
+  /** Comercio y Servicios (% i.a.) — sensible a salario real, consumo y turismo */
   comercioServiciosYoyPct: number;
-  /** Energía y Minería (% i.a.) */
+  /** Energía, Minería y Vaca Muerta (% i.a.) — apalancado en RIGI, tarifas de equilibrio e infraestructura */
   energiaMineriaYoyPct: number;
 }
 
@@ -2755,10 +2934,22 @@ export interface NationalAccountsState {
   pbiNominalUSD: number;
   /** Índice de PBI Real (Base 100.0 en Mes 1) */
   pbiRealIndice: number;
+  /** PBI Potencial (Índice Base 100, se expande cuando IBIF > 20% PBI) */
+  pbiPotencialIndice: number;
+  /** Brecha del Producto / Output Gap (%) = ((PBI Real - PBI Potencial) / PBI Potencial) * 100 */
+  outputGapPct: number;
   /** Variación mensual desestacionalizada del EMAE (% m/m) */
   emaeMensual: number;
+  /** Variación trimestral móvil acumulada del EMAE (% t/t, 3 meses) */
+  emaeTrimestral: number;
   /** Variación interanual del EMAE (% i.a. respecto a 12 meses atrás) */
   emaeInteranual: number;
+  /** Arrastre estadístico automático INDEC para el año calendario siguiente (%) */
+  arrastreEstadisticoPct: number;
+  /** Curva de trayectoria del ciclo económico ('V', 'Nike', 'L', 'expansion', 'contraction') */
+  trajectoryShape: GdpTrajectoryShape;
+  /** Etiqueta legible de la curva de trayectoria */
+  trajectoryLabel: string;
   /** PBI Per Cápita en USD = pbiNominalUSD * 1000 / 47 millones */
   pbiPerCapitaUSD: number;
   /** Deuda Pública Total consolidada en USD Miles de Millones */
@@ -2767,11 +2958,31 @@ export interface NationalAccountsState {
   deudaPbiRatio: number;
   /** Resultado Fiscal Anualizado / PBI (%) — positivo = superávit, negativo = déficit */
   deficitFiscalPbi: number;
-  /** Utilización de la Capacidad Instalada en la Industria (UCII %) */
+  /** Utilización de la Capacidad Instalada en la Industria (UCII %, 0..100) */
   uciiPct: number;
+  /** Alerta de recalentamiento: UCII > 82% sin expansión suficiente de IBIF */
+  overheatingActive: boolean;
+  /** Inflación adicional generada por recalentamiento (UCII > 82%) este turno (pp IPC mensual) */
+  overheatingInflationPp: number;
+  /** Consumo impulsado artificialmente por emisión o tarifas pisadas */
+  artificialConsumptionBoom: boolean;
+  /** Presión adicional al IPC mensual por boom de consumo artificial (pp) */
+  artificialConsumptionIpcPp: number;
+  /** Drenaje extra de divisas en el MULC por consumo artificial (USD M) */
+  artificialConsumptionImportDrainUsdM: number;
+  /** Restricción Externa (Stop-and-Go): elasticidad-producto de las importaciones (~2.5x a 3.0x) */
+  importElasticity: number;
+  /** Crecimiento inducido de importaciones por expansión del PBI interno (% m/m) */
+  stopAndGoImportGrowthPct: number;
+  /** Demanda extra de divisas al MULC por elasticidad importadora (USD M/mes) */
+  stopAndGoMulcDemandUsdM: number;
+  /** Indica si la inversión IBIF supera el umbral del 20% PBI que expande el PBI Potencial */
+  ibifExpandingPotential: boolean;
+  /** Variación mensual del PBI Potencial (%) */
+  potentialGrowthMonthlyPct: number;
   /** Población de referencia (millones de habitantes, Argentina = 47) */
   populationMillions: number;
-  /** Serie histórica móvil de los últimos 12 meses del índice PBI Real para cálculo interanual exacto */
+  /** Serie histórica móvil de los últimos 12 meses del índice PBI Real para cálculo interanual y arrastre exacto */
   trailingRealGdpIndex12m: number[];
   /** Desglose de la Demanda Agregada Y = C + I + G + (X - M) */
   aggregateDemand: AggregateDemandBreakdown;
@@ -2785,5 +2996,289 @@ export interface NationalAccountsState {
     nominalUsdDeltaB: number;
   };
 }
+
+// --- Núcleo Temporal, Niebla Estadística INDEC y Flujo de Caja CUT ---
+
+export type DelayedEffectCategory = 'policy-rate' | 'fx-deval' | 'structural-reform';
+
+export interface DelayedPolicyEffect {
+  id: string;
+  category: DelayedEffectCategory;
+  label: string;
+  channelLabel: string;
+  createdMonth: number;
+  targetMonth: number;
+  turnsRemaining: number;
+  inflationDeltaPp: number;
+  activityDeltaPts: number;
+  reservesDeltaUsdM: number;
+  potentialGdpDeltaPts: number;
+  investmentDeltaPts: number;
+}
+
+export type IndecInterventionStatus = 'clean' | 'active' | 'exposed';
+
+export interface StatisticalFogState {
+  /** Margen de incertidumbre de proyecciones de alta frecuencia (±0.7%) */
+  uncertaintyMarginPct: number;
+  /** Proyección privada de alta frecuencia del IPC mensual en curso */
+  estimatedIpcHighFreq: number;
+  estimatedIpcMin: number;
+  estimatedIpcMax: number;
+  /** Proyección de alta frecuencia del EMAE mensual (% m/m) */
+  estimatedEmaeHighFreq: number;
+  estimatedEmaeMin: number;
+  estimatedEmaeMax: number;
+  /** Proxy diario de recaudación ARCA (% i.a. real) */
+  dailyArcaRevenueYoyPct: number;
+  /** Proxy diario de demanda eléctrica CAMMESA (% i.a.) */
+  electricityDemandYoyPct: number;
+  /** Último mes cerrado oficialmente por el INDEC */
+  lastConfirmedMonth: number;
+  officialConfirmedIpc: number;
+  officialConfirmedEmae: number;
+  /** Sorpresa estadística frente a la proyección previa (pp) */
+  lastIpcSurprisePp: number;
+  lastEmaeSurprisePp: number;
+  /** Estado de intervención metodológica del INDEC */
+  indecInterventionStatus: IndecInterventionStatus;
+  /** Turnos restantes de maquillaje antes de filtrarse al mercado (2 -> 1 -> 0 -> filtrado al 3er turno) */
+  indecMaskTurnsRemaining: number;
+  /** IPC reportado públicamente (maquillado si hay intervención activa) */
+  reportedIpcMonthly: number;
+  /** Descuento cosmético aplicado al IPC/pobreza durante intervención activa (pp) */
+  indecCosmeticDiscountPp: number;
+  /** Turnos restantes de congelamiento de revisiones del FMI por escándalo INDEC */
+  imfReviewsFrozenTurns: number;
+  indecAlert: boolean;
+  lastIndecNotice: string | null;
+}
+
+export interface CutMaturityMonthEntry {
+  month: number;
+  calendarMonth: number;
+  dateLabel: string;
+  /** Licitación 1ra Quincena en pesos (B ARS) */
+  pesoFirstFortnightTrn: number;
+  /** Licitación 2da Quincena en pesos (B ARS) */
+  pesoSecondFortnightTrn: number;
+  /** Vencimiento total mensual en pesos (B ARS) */
+  totalPesoMaturityTrn: number;
+  /** Vencimientos de capital e intereses en USD (picos en Enero y Julio: Bonares/Globales) */
+  usdBondMaturityUsdM: number;
+  isUsdPeakMonth: boolean;
+  /** Necesidad bruta consolidada equivalente en pesos (B ARS) */
+  totalCashNeedTrn: number;
+  label: string;
+}
+
+export interface FloatingDebtExplosionTranche {
+  id: string;
+  createdMonth: number;
+  explosionMonth: number;
+  turnsRemaining: number;
+  amountTrn: number;
+  sourceLabel: string;
+}
+
+export type CashCrisisChoice =
+  | 'freeze-provinces'
+  | 'floating-debt-cammesa'
+  | 'reprofile-maturities';
+
+export interface PendingCashCrisisEvent {
+  id: string;
+  month: number;
+  dateLabel: string;
+  cajaCutAvailableTrn: number;
+  cashNeedTrn: number;
+  shortfallTrn: number;
+  usdPeakMaturityUsdM: number;
+  isUsdPeakMonth: boolean;
+  headline: string;
+  summary: string;
+}
+
+export interface CutCashFlowState {
+  /** Caja líquida en pesos en la Cuenta Única del Tesoro (B ARS) */
+  cajaCUT: number;
+  /** Liquidez en dólares del Tesoro aplicada a cupones USD (USD M) */
+  cajaCutUsdM: number;
+  /** Calendario de vencimientos a 6 meses (picos Ene/Jul USD + quincenales ARS) */
+  maturityCalendar6m: CutMaturityMonthEntry[];
+  /** Demanda neta de caja del mes en curso tras rollover (B ARS) */
+  currentMonthNetCashOutflowTrn: number;
+  /** Stock acumulado de deuda flotante diferida con contratistas / CAMMESA (B ARS) */
+  deudaFlotanteTrn: number;
+  /** Tramos de deuda flotante que explotan a los 3 turnos */
+  floatingDebtQueue: FloatingDebtExplosionTranche[];
+  provincesFrozenCount: number;
+  reprofiledCount: number;
+  lastCashCrisisNotice: string | null;
+  cashAlert: boolean;
+}
+
+export interface TemporalCashState {
+  delayedEffectsQueue: DelayedPolicyEffect[];
+  maturedEffectsLastTurn: DelayedPolicyEffect[];
+  statisticalFog: StatisticalFogState;
+  cutCashFlow: CutCashFlowState;
+  activeAlertsSummary: string[];
+}
+
+// --- Dinámica de 2 Fases (Quincena 1 y 2), Tensión Institucional y Mesa "Toma y Daca" ---
+
+export type TurnPhase = 'quincena-1' | 'quincena-2';
+
+export type TacticalBulletId =
+  | 'none'
+  | 'intervene-rofex-futures'
+  | 'validate-second-round-rate'
+  | 'announce-compensatory-bonus'
+  | 'podium-message';
+
+export interface TacticalBulletSpec {
+  id: TacticalBulletId;
+  label: string;
+  shortTag: string;
+  summary: string;
+  tradeOff: string;
+  tone: 'sky' | 'emerald' | 'amber' | 'violet' | 'slate';
+}
+
+export interface MidMonthMarketPulse {
+  month: number;
+  dateLabel: string;
+  headline: string;
+  summary: string;
+  gapDeltaPp: number;
+  projectedGapPct: number;
+  depositsDeltaUsdM: number;
+  reservesDeltaUsdM: number;
+  unionConflictDeltaPts: number;
+  streetTensionPct: number;
+  auctionDemandLabel: string;
+  availableBullets: TacticalBulletSpec[];
+  selectedBullet: TacticalBulletId;
+}
+
+export type CounterpartDoctrineId =
+  | 'ortodoxo-halcon'
+  | 'pragmatico'
+  | 'desarrollista'
+  | 'heterodoxo';
+
+export interface CounterpartWarningItem {
+  id: string;
+  month: number;
+  senderRole: PlayerRole;
+  senderName: string;
+  doctrine: CounterpartDoctrineId;
+  severity: 'advisory' | 'warning' | 'critical';
+  message: string;
+  frictionDelta: number;
+}
+
+export type CabinetArbitrationChoice =
+  | 'demand-resignation'
+  | 'concede-economic-table'
+  | 'freeze-coordination';
+
+export interface PendingCabinetArbitrationEvent {
+  id: string;
+  month: number;
+  headline: string;
+  summary: string;
+  counterpartName: string;
+  counterpartRoleLabel: string;
+  counterpartDoctrine: CounterpartDoctrineId;
+  counterpartDoctrineLabel: string;
+  frictionScore: number;
+  reason: string;
+}
+
+export interface CounterpartRivalryState {
+  counterpartRole: PlayerRole;
+  counterpartName: string;
+  counterpartDoctrine: CounterpartDoctrineId;
+  counterpartDoctrineLabel: string;
+  alignmentScore: number;
+  frictionScore: number;
+  coordinationDelayTurns: number;
+  warnings: CounterpartWarningItem[];
+  resignationsTriggered: number;
+  lastArbitrationNotice: string | null;
+}
+
+export type NegotiationTopicType = 'critical-law' | 'national-budget' | 'imf-review';
+
+export type NegotiationActorId =
+  | 'gobernadores-dialoguistas'
+  | 'bloques-provinciales'
+  | 'staff-fmi'
+  | 'cgt';
+
+export type NegotiationCompensationChip = 'atn' | 'rigi-works' | 'reserve-targets';
+
+export type RedLineStance =
+  | 'pending'
+  | 'accept-concession'
+  | 'offer-compensation'
+  | 'stand-firm';
+
+export interface NegotiationRedLine {
+  id: string;
+  actorId: NegotiationActorId;
+  actorLabel: string;
+  title: string;
+  detail: string;
+  concessionCostLabel: string;
+  concessionCutTrn: number;
+  concessionDeficitTrn: number;
+  concessionUnrestDelta: number;
+  preferredChip: NegotiationCompensationChip;
+  stance: RedLineStance;
+  chosenChip?: NegotiationCompensationChip;
+}
+
+export interface ActiveNegotiationTable {
+  id: string;
+  topicType: NegotiationTopicType;
+  title: string;
+  subtitle: string;
+  month: number;
+  sourceProposalId?: string;
+  actorId: NegotiationActorId;
+  actorLabel: string;
+  baseApprovalOddsPct: number;
+  redLines: NegotiationRedLine[];
+  rewardSummary: string;
+  failureRiskSummary: string;
+}
+
+export interface NegotiationPreviewMetrics {
+  approvalOddsPct: number;
+  resolvedCount: number;
+  totalCount: number;
+  totalCutCostTrn: number;
+  totalDeficitDeltaTrn: number;
+  extraReservesTargetUsdM: number;
+  rigiWorksCount: number;
+  standFirmCount: number;
+  riskTier: 'Seguro' | 'Disputado' | 'Riesgo de Caída';
+}
+
+export interface NegotiationHistoryRecord {
+  id: string;
+  month: number;
+  topicType: NegotiationTopicType;
+  actorLabel: string;
+  title: string;
+  approved: boolean;
+  approvalOddsPct: number;
+  summary: string;
+}
+
+
 
 

@@ -234,6 +234,10 @@ export function createDefaultEconomyMinisterPolicy(): EconomyMinisterPolicy {
     beefPolicyMode: 'mercado-libre',
     provincialPensionTransfersMode: 'en-tiempo-y-forma',
     dollarCardPerceptionPct: 30,
+    tariffsInputsCapitalPct: 12,
+    tariffsFinalGoodsPct: 20,
+    prepagaPricingMode: 'acuerdo-ipc',
+    litigationStrategy: 'litigar-dilatar',
   };
 }
 
@@ -313,6 +317,18 @@ export function normalizeEconomyMinisterPolicy(
         ? 'pisar-giros'
         : 'en-tiempo-y-forma',
     dollarCardPerceptionPct: Math.round(clamp(raw.dollarCardPerceptionPct ?? def.dollarCardPerceptionPct ?? 30, 0, 60)),
+    tariffsInputsCapitalPct: Math.round(
+      clamp(raw.tariffsInputsCapitalPct ?? def.tariffsInputsCapitalPct ?? 12, 0, 30)
+    ),
+    tariffsFinalGoodsPct: Math.round(
+      clamp(raw.tariffsFinalGoodsPct ?? def.tariffsFinalGoodsPct ?? 20, 0, 35)
+    ),
+    prepagaPricingMode:
+      raw.prepagaPricingMode === 'libre' || raw.prepagaPricingMode === 'pisadas-decreto'
+        ? raw.prepagaPricingMode
+        : 'acuerdo-ipc',
+    litigationStrategy:
+      raw.litigationStrategy === 'negociar-quita' ? 'negociar-quita' : 'litigar-dilatar',
   };
 }
 
