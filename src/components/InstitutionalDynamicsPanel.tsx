@@ -7,6 +7,7 @@ import {
   ShieldAlert,
   Users,
 } from 'lucide-react';
+import { SYSTEMIC_EVENT_CATEGORY_LABELS } from '../engine/events';
 import { normalizeCounterpartRivalryState } from '../engine/institutionalNegotiationEngine';
 import type {
   BoardComplexityMode,
@@ -282,6 +283,37 @@ export function InstitutionalDynamicsPanel({
           )}
         </div>
       </div>
+
+      {/* Subtle Systemic Event Director strip (never exposes hidden mutators) */}
+      {(current.worldSeed || (current.eventDirector?.resolvedHistory?.length ?? 0) > 0) && (
+        <div
+          data-testid="event-director-footer-strip"
+          className="px-4 py-1.5 border-t border-[#18202E] bg-[#080B12] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-400"
+        >
+          <span className="truncate">
+            {current.eventDirector?.resolvedHistory?.[0] ? (
+              <>
+                Último evento ({SYSTEMIC_EVENT_CATEGORY_LABELS[current.eventDirector.resolvedHistory[0].category]} · M
+                {current.eventDirector.resolvedHistory[0].month}):{' '}
+                <strong className="text-slate-200">
+                  {current.eventDirector.resolvedHistory[0].title}
+                </strong>{' '}
+                — {current.eventDirector.resolvedHistory[0].chosenOptionLabel}
+              </>
+            ) : (
+              'Director de Eventos Sistémico activo · Escenario dinámico por tensión macro y decisiones.'
+            )}
+          </span>
+          {current.worldSeed && (
+            <span
+              data-testid="world-seed-tag"
+              className="px-1.5 py-0.5 border border-[#222D40] bg-[#0D131F] text-slate-400 shrink-0"
+            >
+              Semilla: {current.worldSeed}
+            </span>
+          )}
+        </div>
+      )}
     </section>
   );
 }

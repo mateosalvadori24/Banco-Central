@@ -25,6 +25,7 @@ import { QuarterlyStaffReportModal } from './components/QuarterlyStaffReportModa
 import { QuincenaTwoDeskModal } from './components/QuincenaTwoDeskModal';
 import { ScenarioSelector } from './components/ScenarioSelector';
 import { SemestralRatingModal } from './components/SemestralRatingModal';
+import { SystemicEventModal } from './components/SystemicEventModal';
 import { TechnicalBulletinModal } from './components/TechnicalBulletinModal';
 import { TopKpiBar } from './components/TopKpiBar';
 import { TreasuryAuctionModal } from './components/TreasuryAuctionModal';
@@ -56,6 +57,7 @@ import {
   createCityLeakEvent,
   createEventMilestone,
   createInitialCreditRating,
+  createInitialEventDirectorState,
   createInitialMaturityWall,
   createInitialNominalAnchorState,
   createSeededTurnRng,
@@ -79,6 +81,7 @@ import {
   executeVoluntaryDebtSwap,
   exitCurrencyBoard,
   generateDeterministicCompetitiveShock,
+  generateRandomWorldSeed,
   generateScenarioByDifficulty,
   hashSeedToUint32,
   MANAGEMENT_STYLE_CATALOG,
@@ -107,6 +110,7 @@ import {
   resolveNegotiationTable,
   resolveProvincialDebtDilemma,
   resolvePutsExecutionChoice,
+  resolveSystemicEventChoice,
   sanitizeSnapshot,
   sanitizeStateEnterprise,
   simulateBaselineAutopilot,
@@ -389,6 +393,10 @@ function createInitialSession(
     ministerId && archetypeSnapshot.minister?.id !== ministerId
       ? applyEconomyMinisterToSnapshot(archetypeSnapshot, ministerId)
       : archetypeSnapshot;
+  const sessionWorldSeed =
+    competitiveSeed && competitiveSeed.trim().length > 0
+      ? competitiveSeed.trim().toUpperCase()
+      : generateRandomWorldSeed();
   const initialSnapshot = sanitizeSnapshot({
     ...baseInitialSnapshot,
     playerRole,
@@ -398,6 +406,9 @@ function createInitialSession(
       playerRole === 'economy-minister'
         ? createInitialMinisterModeState(aiBcraProfile, baseInitialSnapshot)
         : undefined,
+    worldSeed: sessionWorldSeed,
+    eventDirector: createInitialEventDirectorState(sessionWorldSeed),
+    pendingSystemicEvent: null,
   });
   const defaultMinisterPolicy =
     playerRole === 'economy-minister' ? createDefaultEconomyMinisterPolicy() : undefined;
@@ -2737,10 +2748,44 @@ export default function App() {
     Boolean(current.pendingBankingStress) ||
     Boolean(current.pendingCrisisRoom) ||
     Boolean(current.pendingCashCrisis) ||
-    Boolean(current.pendingCabinetArbitration);
+    Boolean(current.pendingCabinetArbitration) ||
+    Boolean(current.pendingSystemicEvent);
 
   const hasBlockingModal =
     hasMandatoryEventModal || Boolean(pendingQuincenaTwo) || Boolean(activeNegotiationTable);
+
+  const handleResolveSystemicEvent = (optionId: string) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const latest = prev.history[prev.history.length - 1];
+      const activeEvt = latest.pendingSystemicEvent;
+      const { updatedSnapshot, executed, notice } = resolveSystemicEventChoice(latest, optionId);
+      const clean = sanitizeSnapshot(updatedSnapshot);
+      const nextMilestones =
+        executed && activeEvt
+          ? [
+              ...prev.milestones,
+              createEventMilestone(
+                `systemic-${activeEvt.instanceId}`,
+                activeEvt.title,
+                notice,
+                activeEvt.severity === 'critical'
+                  ? 'critical'
+                  : activeEvt.severity === 'opportunity'
+                    ? 'positive'
+                    : 'political',
+                clean
+              ),
+            ]
+          : prev.milestones;
+      return {
+        ...prev,
+        history: [...prev.history.slice(0, -1), clean],
+        milestones: nextMilestones,
+        advisorTip: notice,
+      };
+    });
+  };
 
   const handleResolveCabinetArbitration = (choice: CabinetArbitrationChoice) => {
     setSession((prev) => {
@@ -3466,7 +3511,8 @@ export default function App() {
           Boolean(finalSnapshot.pendingBankingStress) ||
           Boolean(finalSnapshot.pendingCrisisRoom) ||
           Boolean(finalSnapshot.pendingCashCrisis) ||
-          Boolean(finalSnapshot.pendingCabinetArbitration);
+          Boolean(finalSnapshot.pendingCabinetArbitration) ||
+          Boolean(finalSnapshot.pendingSystemicEvent);
         const provincialScripPending =
           Boolean(finalSnapshot.provincialQuasiCurrency?.active) &&
           finalSnapshot.provincialQuasiCurrency?.choice === 'pending';
@@ -3501,8 +3547,15 @@ export default function App() {
   const activeCreditRating = current.creditRating ?? createInitialCreditRating(current);
   const activeRatingModalReport =
     session.pendingRatingReport ?? (isRatingInspectorOpen ? activeCreditRating.lastReport : null);
+  const hasHigherPriorityModal =
+    Boolean(current.pendingCrisisRoom) ||
+    Boolean(current.pendingBankingStress) ||
+    Boolean(current.pendingCashCrisis) ||
+    Boolean(current.pendingCabinetArbitration) ||
+    Boolean(current.pendingSystemicEvent);
   const showRatingModal =
     !isMandateEnded &&
+    !hasHigherPriorityModal &&
     !session.pendingImfAudit &&
     !session.pendingAuction &&
     !session.pendingProfitDistribution &&
@@ -3512,6 +3565,7 @@ export default function App() {
     session.pendingStaffReport ?? (isStaffReportInspectorOpen ? session.latestStaffReport : null);
   const showStaffReportModal =
     !isMandateEnded &&
+    !hasHigherPriorityModal &&
     !session.pendingImfAudit &&
     !session.pendingAuction &&
     !session.pendingProfitDistribution &&
@@ -4052,11 +4106,25 @@ export default function App() {
           />
         )}
 
+      {/* Systemic & Random Event Director Modal (role-adapted, branching consequences) */}
+      {!current.pendingCrisisRoom &&
+        !current.pendingBankingStress &&
+        !current.pendingCashCrisis &&
+        !current.pendingCabinetArbitration &&
+        current.pendingSystemicEvent &&
+        !isMandateEnded && (
+          <SystemicEventModal
+            event={current.pendingSystemicEvent}
+            onResolve={handleResolveSystemicEvent}
+          />
+        )}
+
       {/* IMF Audit & Waiver Modal takes priority over Treasury Auction and Rating Modals so modals never overlap */}
       {!current.pendingCrisisRoom &&
         !current.pendingBankingStress &&
         !current.pendingCashCrisis &&
         !current.pendingCabinetArbitration &&
+        !current.pendingSystemicEvent &&
         session.pendingImfAudit &&
         !isMandateEnded && (
           <ImfAuditModal
@@ -4067,6 +4135,7 @@ export default function App() {
 
       {!current.pendingCashCrisis &&
         !current.pendingCabinetArbitration &&
+        !current.pendingSystemicEvent &&
         !session.pendingImfAudit &&
         session.pendingAuction &&
         !isMandateEnded && (
@@ -4078,6 +4147,7 @@ export default function App() {
 
       {!current.pendingCashCrisis &&
         !current.pendingCabinetArbitration &&
+        !current.pendingSystemicEvent &&
         !session.pendingImfAudit &&
         !session.pendingAuction &&
         session.pendingProfitDistribution &&

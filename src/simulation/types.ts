@@ -1725,6 +1725,12 @@ export interface MacroSnapshot {
   lastTacticalBulletLabel?: string | null;
   /** Historial reciente de mesas de negociación "Toma y Daca" */
   negotiationHistory?: NegotiationHistoryRecord[];
+  /** Semilla única aleatoria de la partida para el Director de Eventos */
+  worldSeed?: string;
+  /** Estado interno del Director de Eventos Sistémico y Aleatorio */
+  eventDirector?: EventDirectorState;
+  /** Evento sistémico dinámico pendiente de respuesta del jugador */
+  pendingSystemicEvent?: ActiveSystemicEvent | null;
 }
 
 // --- Expansión Final: Geopolítica, Microeconomía Sectorial, Gabinete y Libro Blanco ---
@@ -3278,6 +3284,117 @@ export interface NegotiationHistoryRecord {
   approvalOddsPct: number;
   summary: string;
 }
+
+// --- Director de Eventos Sistémico y Aleatorio ---
+
+export type ClimaCicloMutator = 'LA_NINA_SEVERA' | 'NEUTRO' | 'COSECHA_RECORD';
+
+export type ContextoGlobalMutator = 'VIENTO_DE_COLA' | 'ESTABLE' | 'SHOCK_EXTERNO_FED';
+
+export type ClimaSocialPoliticoMutator = 'CONFLICTIVIDAD_ALTA' | 'EQUILIBRADO' | 'CONSENSUAL';
+
+export interface WorldSeedMutators {
+  climaCiclo: ClimaCicloMutator;
+  contextoGlobal: ContextoGlobalMutator;
+  climaSocialPolitico: ClimaSocialPoliticoMutator;
+}
+
+export type SystemicEventCategory =
+  | 'CAMBIARIO'
+  | 'FISCAL'
+  | 'GREMIAL'
+  | 'EXTERNO'
+  | 'JUDICIAL'
+  | 'PRODUCTIVO'
+  | 'CISNE_BLANCO';
+
+export type SystemicEventSeverity = 'opportunity' | 'warning' | 'critical';
+
+export interface SystemicEventEffectDelta {
+  netReservesUsdM?: number;
+  fxGap?: number;
+  monthlyInflation?: number;
+  remInflation3m?: number;
+  activityIndex?: number;
+  credibility?: number;
+  countryRiskBps?: number;
+  cajaCUT?: number;
+  treasuryDeficitTrn?: number;
+  politicalTension?: number;
+  socialUnrestPct?: number;
+  realWageIndex?: number;
+  seguridadJuridica?: number;
+  deudaFlotanteTrn?: number;
+  silobolsasStock?: number;
+}
+
+export interface SystemicEventOption {
+  id: string;
+  label: string;
+  jurisdictionTag: string;
+  description: string;
+  tradeOffSummary: string;
+  tone: 'sky' | 'emerald' | 'amber' | 'red';
+  effects: SystemicEventEffectDelta;
+  followUpEventId?: string | null;
+  followUpDelayRange?: [number, number];
+  followUpHint?: string;
+}
+
+export interface ActiveSystemicEvent {
+  id: string;
+  instanceId: string;
+  month: number;
+  dateLabel: string;
+  category: SystemicEventCategory;
+  severity: SystemicEventSeverity;
+  isUnique: boolean;
+  isFollowUp: boolean;
+  followUpOriginTitle?: string;
+  followUpOriginChoice?: string;
+  title: string;
+  summary: string;
+  sourceDesk: string;
+  triggerReason: string;
+  playerRole: PlayerRole;
+  options: SystemicEventOption[];
+}
+
+export interface ScheduledFollowUpEvent {
+  eventId: string;
+  targetMonth: number;
+  scheduledOnMonth: number;
+  originEventId: string;
+  originEventTitle: string;
+  originChoiceLabel: string;
+}
+
+export interface ResolvedSystemicEventRecord {
+  instanceId: string;
+  eventId: string;
+  month: number;
+  category: SystemicEventCategory;
+  severity: SystemicEventSeverity;
+  title: string;
+  chosenOptionId: string;
+  chosenOptionLabel: string;
+  outcomeNotice: string;
+  scheduledFollowUpEventId: string | null;
+}
+
+export interface EventDirectorState {
+  worldSeed: string;
+  mutators: WorldSeedMutators;
+  triggeredEventIds: string[];
+  lastTriggeredMonthByEventId: Record<string, number>;
+  recentEventCategories: SystemicEventCategory[];
+  silenceTurnsRemaining: number;
+  scheduledFollowUps: ScheduledFollowUpEvent[];
+  resolvedHistory: ResolvedSystemicEventRecord[];
+  lastBaseProbabilityPct: number;
+  lastDirectorNote: string | null;
+}
+
 
 
 

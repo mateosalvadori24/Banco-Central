@@ -132,6 +132,20 @@ import {
   resolveNegotiationTable,
   TACTICAL_BULLET_CATALOG,
 } from './institutionalNegotiationEngine';
+import {
+  computeDynamicEventProbability,
+  createInitialEventDirectorState,
+  createSeededEventRng,
+  evaluateEventDirectorTurn,
+  generateRandomWorldSeed,
+  getSystemicEventDefinitionById,
+  hashEventSeed,
+  normalizeEventDirectorState,
+  resolveSystemicEventChoice,
+  rollHiddenWorldMutators,
+  SYSTEMIC_EVENT_CATEGORY_LABELS,
+  SYSTEMIC_EVENTS_CATALOG,
+} from './events';
 export {
   ARGENTINA_BASELINE_GDP_USD_B,
   ARGENTINA_POPULATION_MILLIONS,
@@ -145,15 +159,19 @@ export {
   INDEC_LEAK_IMF_FREEZE_TURNS,
   NEGOTIATION_ACTOR_LABELS,
   STATISTICAL_FOG_MARGIN_PCT,
+  SYSTEMIC_EVENT_CATEGORY_LABELS,
+  SYSTEMIC_EVENTS_CATALOG,
   TACTICAL_BULLET_CATALOG,
   UCII_OVERHEATING_THRESHOLD_PCT,
   applyTacticalBulletToSnapshot,
   buildCutMaturityCalendar6m,
   classifyGdpTrajectory,
   computeConsolidatedPublicDebtUsdB,
+  computeDynamicEventProbability,
   computeFiscalResultGdpPct,
   computeStatisticalCarryoverPct,
   createInitialCounterpartRivalry,
+  createInitialEventDirectorState,
   createInitialNationalAccounts,
   createInitialStructuralMechanics,
   createInitialStructuralWave2,
@@ -161,11 +179,13 @@ export {
   createInitialStructuralWave4,
   createInitialTemporalCashState,
   createNegotiationTable,
+  createSeededEventRng,
   deriveCounterpartDoctrine,
   dissolveFiduciaryTrustFund,
   enactObrasSocialesDeregulation,
   enqueueStructuralDelayedEffects,
   evaluateCounterpartRivalryTurn,
+  evaluateEventDirectorTurn,
   evaluateMidMonthQuincena1,
   evaluateNationalAccountsTurn,
   evaluateStructuralMechanicsTurn,
@@ -174,14 +194,18 @@ export {
   evaluateStructuralWave4Turn,
   evaluateTemporalCashTurn,
   formatSimMonthDateLabel,
+  generateRandomWorldSeed,
   getCalendarMonthNumber,
   getInitialBaselinePbiUsdB,
+  getSystemicEventDefinitionById,
+  hashEventSeed,
   interveneIndecMethodology,
   isArgentineWinterMonth,
   isUsdBondPeakMonth,
   launchEnergyPipelineScheme,
   negotiateCiadiSettlementTranche,
   normalizeCounterpartRivalryState,
+  normalizeEventDirectorState,
   normalizeNationalAccountsState,
   normalizeStructuralMechanicsState,
   normalizeStructuralWave2State,
@@ -195,6 +219,8 @@ export {
   resolveNegotiationTable,
   resolveProvincialDebtDilemma,
   resolvePutsExecutionChoice,
+  resolveSystemicEventChoice,
+  rollHiddenWorldMutators,
   sanitizeStateEnterprise,
   STATE_ENTERPRISE_CATALOG,
   STATE_ENTERPRISE_LIST,
@@ -283,6 +309,7 @@ import type {
   PolicyDecision,
   PoliticalPartyId,
   PoliticalPartyState,
+  WorldSeedMutators,
   PresidentArchetypeId,
   PresidentArchetypeSpec,
   PresidentTraitTreeState,
@@ -2703,6 +2730,10 @@ export interface BaseTurnContext {
   disableRandomCrisisRoom?: boolean;
   /** Etapa 6: Optional random generator override for Crisis Room triggers */
   crisisRoomRandomFn?: () => number;
+  /** Systemic Event Director: optional RNG override for deterministic tests */
+  eventRandomFn?: () => number;
+  /** Systemic Event Director: disable random systemic events (e.g., autopilot counterfactual) */
+  disableEventDirector?: boolean;
 }
 
 export interface BaseTurnCalculation {
@@ -3441,6 +3472,7 @@ export interface GlobalContextEvolutionOptions {
   forcedBlackSwanId?: BlackSwanEventId | null;
   blackSwanRandomFn?: () => number;
   disableRandomBlackSwans?: boolean;
+  worldMutators?: WorldSeedMutators;
 }
 
 /**
@@ -3532,18 +3564,25 @@ export function advanceBlackSwanEvent(
   }
 
   const rng = options?.blackSwanRandomFn ?? Math.random;
+  const mutatorBoost =
+    options?.worldMutators?.contextoGlobal === 'SHOCK_EXTERNO_FED'
+      ? 1.25
+      : options?.worldMutators?.climaCiclo === 'LA_NINA_SEVERA'
+        ? 1.15
+        : options?.worldMutators?.contextoGlobal === 'VIENTO_DE_COLA'
+          ? 0.85
+          : 1.0;
+
   let triggerProb = 0;
   if (count === 0) {
-    // Window 1 (Months 8–19): guarantees 1st Black Swan arrives by Month 19 in a standard mandate
-    if (nextMonth === 19) {
-      triggerProb = 1.0;
-    } else if (nextMonth >= 8 && nextMonth < 19) {
-      triggerProb = 0.14;
+    // Dynamic cumulative hazard (no fixed calendar month trigger)
+    if (nextMonth >= 6) {
+      triggerProb = Math.min(0.45, (0.06 + (nextMonth - 6) * 0.018) * mutatorBoost);
     }
   } else if (count === 1) {
-    // Window 2 (Months 28–42): gives ~70–80% chance of a 2nd distinct Black Swan in the second half
-    if (nextMonth >= 28 && nextMonth <= 42) {
-      triggerProb = 0.13;
+    // Secondary dynamic hazard after cooldown window
+    if (nextMonth >= 20) {
+      triggerProb = Math.min(0.3, (0.06 + Math.max(0, nextMonth - 20) * 0.011) * mutatorBoost);
     }
   }
 
@@ -4268,6 +4307,10 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
         snapshot.counterpartRivalry,
         snapshot
       );
+      const normalizedEventDirector = normalizeEventDirectorState(
+        snapshot.eventDirector,
+        snapshot.worldSeed
+      );
       return {
         structuralMechanics: normalizedStruct,
         silobolsasStock: normalizedStruct.silobolsasStock,
@@ -4302,6 +4345,9 @@ export function sanitizeSnapshot(snapshot: MacroSnapshot): MacroSnapshot {
         negotiationHistory: Array.isArray(snapshot.negotiationHistory)
           ? snapshot.negotiationHistory.slice(0, 8)
           : [],
+        worldSeed: normalizedEventDirector.worldSeed,
+        eventDirector: normalizedEventDirector,
+        pendingSystemicEvent: snapshot.pendingSystemicEvent ?? null,
       };
     })(),
   };
@@ -4608,6 +4654,7 @@ export function calculateBaseTurn(
     forcedBlackSwanId: context.forcedBlackSwanId,
     blackSwanRandomFn: context.blackSwanRandomFn,
     disableRandomBlackSwans: context.disableRandomBlackSwans,
+    worldMutators: current.eventDirector?.mutators,
   });
   const activeBlackSwan = nextGlobalContext.activeBlackSwan ?? null;
   const fedPressure = nextGlobalContext.fedRatePct - 3.5;
@@ -9031,17 +9078,28 @@ export function calculateBaseTurn(
     pendingCashCrisis: temporalCashEval.pendingCashCrisis,
     counterpartRivalry: rivalryEval.nextState,
     pendingCabinetArbitration: rivalryEval.pendingCabinetArbitration,
+    worldSeed: current.worldSeed,
+    eventDirector: current.eventDirector,
+    pendingSystemicEvent: current.pendingSystemicEvent ?? null,
   });
 
   const nextManagementStyle =
     context.recentHistory && context.recentHistory.length > 0
       ? evaluateManagementStyle([...context.recentHistory, postNaDraft])
       : activeStyle;
+  const directorEval = evaluateEventDirectorTurn(postNaDraft, {
+    isPreview: Boolean(context.isPreview),
+    disableEventDirector: Boolean(context.disableEventDirector),
+    eventRandomFn: context.eventRandomFn,
+  });
   const nextBaseSnapshot = sanitizeSnapshot({
     ...postNaDraft,
     realSolvency: computeBcraRealSolvency(postNaDraft, survivingContracts),
     managementStyle: nextManagementStyle,
     offTheRecordIntel: generateOffTheRecordIntel(postNaDraft),
+    worldSeed: directorEval.nextDirectorState.worldSeed,
+    eventDirector: directorEval.nextDirectorState,
+    pendingSystemicEvent: directorEval.triggeredEvent,
   });
 
   return {
@@ -10732,6 +10790,7 @@ export function simulateBaselineAutopilot(
       disableRandomBlackSwans: true,
       disableRandomCityLeaks: true,
       disableRandomLegislativeBills: true,
+      disableEventDirector: true,
     });
 
     // Align dateLabel & month with the corresponding player mandate point
