@@ -98,6 +98,7 @@ test('rollHiddenWorldMutators covers all hidden mutator axes and measurably skew
       EXTERNO: 0,
       JUDICIAL: 0,
       PRODUCTIVO: 0,
+      CISNE_NEGRO: 0,
       CISNE_BLANCO: 0,
     };
     const rng = createSeededEventRng(
@@ -414,32 +415,54 @@ test('branching followUpEventId schedules sequel 2–5 turns later and fires it 
 
 test('events adapt operational choices to both Presidente del BCRA and Ministro de Economía roles', () => {
   const baseSnap = makeSnapshot({ month: 7 });
-  let adaptedCount = 0;
+  let dualRoleCount = 0;
+  let dualRoleAdaptedCount = 0;
+  let exclusiveRoleCount = 0;
 
   for (const def of SYSTEMIC_EVENTS_CATALOG) {
-    const bcraOpts = def.buildOptions('bcra-president', { ...baseSnap, playerRole: 'bcra-president' });
-    const ministerOpts = def.buildOptions('economy-minister', {
-      ...baseSnap,
-      playerRole: 'economy-minister',
-    });
+    if (def.eligibleRoles.length === 2) {
+      dualRoleCount += 1;
+      const bcraOpts = def.buildOptions('bcra-president', {
+        ...baseSnap,
+        playerRole: 'bcra-president',
+      });
+      const ministerOpts = def.buildOptions('economy-minister', {
+        ...baseSnap,
+        playerRole: 'economy-minister',
+      });
 
-    assert.ok(bcraOpts.length >= 2 && bcraOpts.length <= 3, `${def.id} BCRA should have 2–3 options`);
-    assert.ok(
-      ministerOpts.length >= 2 && ministerOpts.length <= 3,
-      `${def.id} Minister should have 2–3 options`
-    );
+      assert.ok(bcraOpts.length >= 2 && bcraOpts.length <= 3, `${def.id} BCRA should have 2–3 options`);
+      assert.ok(
+        ministerOpts.length >= 2 && ministerOpts.length <= 3,
+        `${def.id} Minister should have 2–3 options`
+      );
 
-    const bcraSig = bcraOpts.map((o) => `${o.label}|${o.jurisdictionTag}`).join('||');
-    const minSig = ministerOpts.map((o) => `${o.label}|${o.jurisdictionTag}`).join('||');
-    if (bcraSig !== minSig) {
-      adaptedCount += 1;
+      const bcraSig = bcraOpts.map((o) => `${o.label}|${o.jurisdictionTag}`).join('||');
+      const minSig = ministerOpts.map((o) => `${o.label}|${o.jurisdictionTag}`).join('||');
+      if (bcraSig !== minSig) {
+        dualRoleAdaptedCount += 1;
+      }
+    } else {
+      exclusiveRoleCount += 1;
+      const onlyRole = def.eligibleRoles[0];
+      const opts = def.buildOptions(onlyRole, { ...baseSnap, playerRole: onlyRole });
+      assert.ok(opts.length >= 2 && opts.length <= 3, `${def.id} (${onlyRole}) should have 2–3 options`);
+      if (def.roleCompatibility) {
+        assert.equal(
+          def.roleCompatibility,
+          onlyRole === 'bcra-president' ? 'BCRA' : 'MINISTRO',
+          `${def.id} roleCompatibility must match eligibleRoles`
+        );
+      }
     }
   }
 
+  assert.ok(dualRoleCount >= 20, `Expected >= 20 dual-role events, got ${dualRoleCount}`);
+  assert.ok(exclusiveRoleCount >= 10, `Expected >= 10 single-role specialized events, got ${exclusiveRoleCount}`);
   assert.equal(
-    adaptedCount,
-    SYSTEMIC_EVENTS_CATALOG.length,
-    'Every systemic event in the catalog must adapt its choices/jurisdiction tags between BCRA and Ministro roles'
+    dualRoleAdaptedCount,
+    dualRoleCount,
+    'Every dual-role (AMBOS) systemic event in the catalog must adapt its choices/jurisdiction tags between BCRA and Ministro roles'
   );
 });
 

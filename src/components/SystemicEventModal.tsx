@@ -16,7 +16,21 @@ interface SystemicEventModalProps {
   onResolve: (optionId: string) => void;
 }
 
-function getSeverityAccent(severity: ActiveSystemicEvent['severity']) {
+function getSeverityAccent(
+  severity: ActiveSystemicEvent['severity'],
+  category: ActiveSystemicEvent['category']
+) {
+  if (category === 'CISNE_NEGRO') {
+    return {
+      border: 'border-rose-500/80',
+      headerBg: 'bg-rose-950/60 border-rose-500/45',
+      eyebrow: 'text-rose-300',
+      badge: 'border-rose-400/60 bg-rose-950/85 text-rose-100',
+      label: 'CISNE NEGRO · ALTA TENSIÓN',
+      Icon: ShieldAlert,
+      iconColor: 'text-rose-400',
+    };
+  }
   if (severity === 'critical') {
     return {
       border: 'border-red-500/70',
@@ -84,11 +98,12 @@ function getOptionToneClasses(tone: SystemicEventOption['tone']) {
 }
 
 export function SystemicEventModal({ event, onResolve }: SystemicEventModalProps) {
-  const accent = getSeverityAccent(event.severity);
+  const accent = getSeverityAccent(event.severity, event.category);
   const HeaderIcon = accent.Icon;
   const categoryLabel = SYSTEMIC_EVENT_CATEGORY_LABELS[event.category];
   const roleLabel =
     event.playerRole === 'economy-minister' ? 'Ministro de Economía' : 'Presidente del BCRA';
+  const roleCompatibilityLabel = event.roleCompatibility ?? 'AMBOS';
 
   return (
     <div
@@ -96,14 +111,14 @@ export function SystemicEventModal({ event, onResolve }: SystemicEventModalProps
       aria-modal="true"
       aria-labelledby="systemic-event-title"
       data-testid="systemic-event-modal"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
       <div
-        className={`w-full max-w-2xl bg-[#0D121D] border ${accent.border} shadow-2xl overflow-hidden my-auto`}
+        className={`w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-[#0D121D] border ${accent.border} shadow-2xl my-auto flex flex-col`}
       >
         {/* Header */}
         <div
-          className={`px-5 py-3.5 ${accent.headerBg} border-b flex items-start justify-between gap-3`}
+          className={`px-5 py-3 ${accent.headerBg} border-b flex items-start justify-between gap-3 shrink-0`}
         >
           <div className="flex items-start gap-2.5 min-w-0">
             <HeaderIcon className={`w-5 h-5 ${accent.iconColor} shrink-0 mt-0.5`} aria-hidden="true" />
@@ -133,7 +148,7 @@ export function SystemicEventModal({ event, onResolve }: SystemicEventModalProps
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4">
+        <div className="p-4 sm:p-5 space-y-3.5">
           {event.isFollowUp && (
             <div
               data-testid="systemic-event-followup-banner"
@@ -161,13 +176,21 @@ export function SystemicEventModal({ event, onResolve }: SystemicEventModalProps
               <TrendingUp className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
               <span className="text-slate-300 leading-snug">{event.triggerReason}</span>
             </div>
-            <span className="font-mono text-[10px] px-1.5 py-0.5 border border-[#2C3A52] bg-[#111827] text-slate-300 shrink-0">
-              Atribución: {roleLabel}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                data-testid="systemic-event-role-compat"
+                className="font-mono text-[9px] uppercase tracking-wider px-1.5 py-0.5 border border-sky-500/35 bg-sky-950/40 text-sky-200"
+              >
+                Rol: {roleCompatibilityLabel}
+              </span>
+              <span className="font-mono text-[10px] px-1.5 py-0.5 border border-[#2C3A52] bg-[#111827] text-slate-300">
+                Atribución: {roleLabel}
+              </span>
+            </div>
           </div>
 
           {/* Role-adapted Response Options */}
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <div className="font-mono text-[10px] uppercase tracking-widest text-slate-400 flex items-center justify-between">
               <span>Opciones de Respuesta Operativa ({event.options.length})</span>
               <span className="text-slate-500">Elegí una línea de acción</span>
@@ -181,7 +204,7 @@ export function SystemicEventModal({ event, onResolve }: SystemicEventModalProps
                   type="button"
                   data-testid={`systemic-event-option-${opt.id}`}
                   onClick={() => onResolve(opt.id)}
-                  className={`w-full text-left p-3.5 border transition-colors cursor-pointer group ${tone.card}`}
+                  className={`w-full text-left p-3 border transition-colors cursor-pointer group ${tone.card}`}
                 >
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="min-w-0">
@@ -193,7 +216,7 @@ export function SystemicEventModal({ event, onResolve }: SystemicEventModalProps
                           {opt.label}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-slate-300 leading-relaxed">
+                      <p className="mt-1 text-xs text-slate-300 leading-snug">
                         {opt.description}
                       </p>
                     </div>

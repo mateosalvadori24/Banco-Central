@@ -1,4 +1,10 @@
 import { normalizeTemporalCashState } from './temporalCashEngine';
+import {
+  EVENTS_POOL_32,
+  EVENTS_POOL_COUNT,
+  EVENTS_POOL_FOLLOWUPS,
+  EVENTS_POOL_THEMATIC_GROUPS,
+} from './eventsPool';
 import type {
   ActiveSystemicEvent,
   ClimaCicloMutator,
@@ -10,11 +16,20 @@ import type {
   ResolvedSystemicEventRecord,
   ScheduledFollowUpEvent,
   SystemicEventCategory,
+  SystemicEventDefinition,
   SystemicEventEffectDelta,
   SystemicEventOption,
   SystemicEventSeverity,
   WorldSeedMutators,
 } from '../simulation/types';
+
+export type { SystemicEventDefinition };
+export {
+  EVENTS_POOL_32,
+  EVENTS_POOL_COUNT,
+  EVENTS_POOL_FOLLOWUPS,
+  EVENTS_POOL_THEMATIC_GROUPS,
+};
 
 // ============================================================================
 // 1. SEEDED PRNG & WORLD SEED / HIDDEN MUTATORS
@@ -35,6 +50,7 @@ export const SYSTEMIC_EVENT_CATEGORY_LABELS: Record<SystemicEventCategory, strin
   EXTERNO: 'Externo',
   JUDICIAL: 'Judicial',
   PRODUCTIVO: 'Productivo',
+  CISNE_NEGRO: 'Cisne Negro',
   CISNE_BLANCO: 'Cisne Blanco',
 };
 
@@ -177,32 +193,7 @@ export function normalizeEventDirectorState(
 // 2. SYSTEMIC EVENT CATALOG (7 CATEGORIES + BRANCHING FOLLOW-UP CHAINS)
 // ============================================================================
 
-export interface SystemicEventDefinition {
-  id: string;
-  category: SystemicEventCategory;
-  severity: SystemicEventSeverity;
-  isUnique: boolean;
-  /** Mandatory cooldown in turns for recurring events (strictly 10..16) */
-  cooldownTurns: number;
-  /** True for sequel events that only fire when scheduled via followUpEventId */
-  isFollowUpOnly?: boolean;
-  eligibleRoles: PlayerRole[];
-  title: string;
-  summary: string;
-  sourceDesk: string;
-  baseWeight: number;
-  mutatorMultipliers?: {
-    climaCiclo?: Partial<Record<ClimaCicloMutator, number>>;
-    contextoGlobal?: Partial<Record<ContextoGlobalMutator, number>>;
-    climaSocialPolitico?: Partial<Record<ClimaSocialPoliticoMutator, number>>;
-  };
-  /** Dynamic weight multiplier driven by current real macroeconomic state */
-  computeStateAffinity: (snap: MacroSnapshot) => { multiplier: number; reason: string };
-  /** Builds 2–3 response choices adapted to the real legal attributes of the played role */
-  buildOptions: (role: PlayerRole, snap: MacroSnapshot) => SystemicEventOption[];
-}
-
-export const SYSTEMIC_EVENTS_CATALOG: SystemicEventDefinition[] = [
+const LEGACY_SYSTEMIC_EVENTS_CATALOG: SystemicEventDefinition[] = [
   // --------------------------------------------------------------------------
   // CAMBIARIO
   // --------------------------------------------------------------------------
@@ -1910,6 +1901,12 @@ export const SYSTEMIC_EVENTS_CATALOG: SystemicEventDefinition[] = [
   },
 ];
 
+export const SYSTEMIC_EVENTS_CATALOG: SystemicEventDefinition[] = [
+  ...EVENTS_POOL_32,
+  ...EVENTS_POOL_FOLLOWUPS,
+  ...LEGACY_SYSTEMIC_EVENTS_CATALOG,
+];
+
 export function getSystemicEventDefinitionById(eventId: string): SystemicEventDefinition | undefined {
   return SYSTEMIC_EVENTS_CATALOG.find((e) => e.id === eventId);
 }
@@ -1962,18 +1959,22 @@ function computeMutatorMultiplier(
   if (mutators.contextoGlobal === 'VIENTO_DE_COLA') {
     if (def.category === 'CISNE_BLANCO') m *= 1.45;
     if (def.category === 'EXTERNO') m *= 0.75;
+    if (def.category === 'CISNE_NEGRO') m *= 0.85;
   } else if (mutators.contextoGlobal === 'SHOCK_EXTERNO_FED') {
     if (def.category === 'EXTERNO') m *= 1.45;
     if (def.category === 'CAMBIARIO') m *= 1.2;
+    if (def.category === 'CISNE_NEGRO') m *= 1.2;
     if (def.category === 'CISNE_BLANCO') m *= 0.55;
   }
 
   if (mutators.climaSocialPolitico === 'CONFLICTIVIDAD_ALTA') {
     if (def.category === 'GREMIAL') m *= 1.4;
     if (def.category === 'JUDICIAL') m *= 1.2;
+    if (def.category === 'CISNE_NEGRO') m *= 1.15;
   } else if (mutators.climaSocialPolitico === 'CONSENSUAL') {
     if (def.category === 'GREMIAL') m *= 0.65;
     if (def.category === 'JUDICIAL') m *= 0.75;
+    if (def.category === 'CISNE_NEGRO') m *= 0.8;
     if (def.category === 'CISNE_BLANCO') m *= 1.25;
   }
 
@@ -2007,6 +2008,7 @@ function instantiateEvent(
     severity: def.severity,
     isUnique: def.isUnique,
     isFollowUp: Boolean(followUpMeta),
+    roleCompatibility: def.roleCompatibility ?? 'AMBOS',
     followUpOriginTitle: followUpMeta?.originEventTitle,
     followUpOriginChoice: followUpMeta?.originChoiceLabel,
     title: def.title,
@@ -2150,6 +2152,7 @@ export function evaluateEventDirectorTurn(
   for (const def of SYSTEMIC_EVENTS_CATALOG) {
     if (def.isFollowUpOnly) continue;
     if (!def.eligibleRoles.includes(role)) continue;
+    if (def.isEligible && !def.isEligible(snapshot, prevState.mutators)) continue;
 
     // Never repeat unique events in the same game
     if (def.isUnique && prevState.triggeredEventIds.includes(def.id)) {
@@ -2239,9 +2242,31 @@ function applyEffectDeltaToSnapshot(
   const nextRem = round1(
     clamp(snapshot.remInflation3m + (effects.remInflation3m ?? 0), 0.2, 48, snapshot.remInflation3m)
   );
+  const derivedActivityDelta =
+    effects.activityIndex !== undefined
+      ? effects.activityIndex
+      : effects.emaeDeltaPct !== undefined
+        ? round2(effects.emaeDeltaPct * 1.4)
+        : 0;
   const nextAct = round1(
-    clamp(snapshot.activityIndex + (effects.activityIndex ?? 0), 50, 140, snapshot.activityIndex)
+    clamp(snapshot.activityIndex + derivedActivityDelta, 50, 140, snapshot.activityIndex)
   );
+  const emaeDelta = effects.emaeDeltaPct ?? 0;
+  const baseEmae = snapshot.emaeMensual ?? snapshot.nationalAccounts?.emaeMensual ?? 0;
+  const nextEmae =
+    emaeDelta !== 0 ? round2(clamp(baseEmae + emaeDelta, -18, 18, baseEmae)) : snapshot.emaeMensual;
+  const pbiFactor = emaeDelta !== 0 ? 1 + emaeDelta / 100 : 1;
+  const basePbiReal = snapshot.pbiRealIndice ?? snapshot.nationalAccounts?.pbiRealIndice ?? 100;
+  const nextPbiReal =
+    emaeDelta !== 0
+      ? round1(clamp(basePbiReal * pbiFactor, 55, 180, basePbiReal))
+      : snapshot.pbiRealIndice;
+  const basePbiNominal = snapshot.pbiNominalUSD ?? snapshot.nationalAccounts?.pbiNominalUSD ?? 610;
+  const nextPbiNominal =
+    emaeDelta !== 0
+      ? round1(clamp(basePbiNominal * pbiFactor, 250, 1400, basePbiNominal))
+      : snapshot.pbiNominalUSD;
+
   const nextCred = Math.round(
     clamp(snapshot.credibility + (effects.credibility ?? 0), 5, 100, snapshot.credibility)
   );
@@ -2263,6 +2288,12 @@ function applyEffectDeltaToSnapshot(
     typeof snapshot.silobolsasStock === 'number'
       ? round1(clamp(snapshot.silobolsasStock + (effects.silobolsasStock ?? 0), 0, 45, snapshot.silobolsasStock))
       : snapshot.silobolsasStock;
+  const baseStockGanadero =
+    snapshot.stockGanadero ?? snapshot.structuralWave2?.stockGanadero ?? 100;
+  const nextStockGanadero =
+    effects.stockGanaderoDelta !== undefined
+      ? round1(clamp(baseStockGanadero + effects.stockGanaderoDelta, 40, 135, baseStockGanadero))
+      : snapshot.stockGanadero;
 
   return {
     ...snapshot,
@@ -2273,12 +2304,33 @@ function applyEffectDeltaToSnapshot(
     monthlyInflation: nextInf,
     remInflation3m: nextRem,
     activityIndex: nextAct,
+    emaeMensual: nextEmae,
+    pbiRealIndice: nextPbiReal,
+    pbiNominalUSD: nextPbiNominal,
+    pbiPerCapitaUSD:
+      typeof nextPbiNominal === 'number'
+        ? Math.round((nextPbiNominal * 1000) / 47)
+        : snapshot.pbiPerCapitaUSD,
     credibility: nextCred,
     politicalTension: nextTension,
     treasuryDeficitTrn: nextDeficit,
     cajaCUT: nextCut,
     seguridadJuridica: nextLegal,
     silobolsasStock: nextSilo,
+    stockGanadero: nextStockGanadero,
+    nationalAccounts:
+      snapshot.nationalAccounts && emaeDelta !== 0
+        ? {
+            ...snapshot.nationalAccounts,
+            emaeMensual: nextEmae ?? snapshot.nationalAccounts.emaeMensual,
+            pbiRealIndice: nextPbiReal ?? snapshot.nationalAccounts.pbiRealIndice,
+            pbiNominalUSD: nextPbiNominal ?? snapshot.nationalAccounts.pbiNominalUSD,
+            pbiPerCapitaUSD:
+              typeof nextPbiNominal === 'number'
+                ? Math.round((nextPbiNominal * 1000) / 47)
+                : snapshot.nationalAccounts.pbiPerCapitaUSD,
+          }
+        : snapshot.nationalAccounts,
     temporalCash: {
       ...tc,
       cutCashFlow: {
@@ -2311,8 +2363,47 @@ function applyEffectDeltaToSnapshot(
               snapshot.ministerModeState.socialUnrestPct
             )
           ),
+          presidentialTrustPct: Math.round(
+            clamp(
+              snapshot.ministerModeState.presidentialTrustPct +
+                (effects.presidentialApprovalDeltaPct ?? 0) +
+                Math.round((effects.governabilityDeltaPct ?? 0) * 0.5),
+              0,
+              100,
+              snapshot.ministerModeState.presidentialTrustPct
+            )
+          ),
         }
       : snapshot.ministerModeState,
+    congress:
+      snapshot.congress && effects.governabilityDeltaPct !== undefined
+        ? {
+            ...snapshot.congress,
+            governingSupportPct: round1(
+              clamp(
+                snapshot.congress.governingSupportPct + effects.governabilityDeltaPct,
+                10,
+                85,
+                snapshot.congress.governingSupportPct
+              )
+            ),
+          }
+        : snapshot.congress,
+    cabinetDynamics:
+      snapshot.cabinetDynamics && effects.presidentialApprovalDeltaPct !== undefined
+        ? {
+            ...snapshot.cabinetDynamics,
+            presidentialApprovalPct: round1(
+              clamp(
+                snapshot.cabinetDynamics.presidentialApprovalPct +
+                  effects.presidentialApprovalDeltaPct,
+                5,
+                88,
+                snapshot.cabinetDynamics.presidentialApprovalPct
+              )
+            ),
+          }
+        : snapshot.cabinetDynamics,
     unionTariff: snapshot.unionTariff
       ? {
           ...snapshot.unionTariff,
@@ -2326,6 +2417,13 @@ function applyEffectDeltaToSnapshot(
           ),
         }
       : snapshot.unionTariff,
+    structuralWave2:
+      snapshot.structuralWave2 && typeof nextStockGanadero === 'number'
+        ? {
+            ...snapshot.structuralWave2,
+            stockGanadero: nextStockGanadero,
+          }
+        : snapshot.structuralWave2,
     structuralWave4: snapshot.structuralWave4
       ? {
           ...snapshot.structuralWave4,

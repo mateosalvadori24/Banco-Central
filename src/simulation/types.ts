@@ -3306,7 +3306,10 @@ export type SystemicEventCategory =
   | 'EXTERNO'
   | 'JUDICIAL'
   | 'PRODUCTIVO'
+  | 'CISNE_NEGRO'
   | 'CISNE_BLANCO';
+
+export type EventRoleCompatibility = 'BCRA' | 'MINISTRO' | 'AMBOS';
 
 export type SystemicEventSeverity = 'opportunity' | 'warning' | 'critical';
 
@@ -3316,16 +3319,23 @@ export interface SystemicEventEffectDelta {
   monthlyInflation?: number;
   remInflation3m?: number;
   activityIndex?: number;
+  /** Direct monthly EMAE / real GDP delta in percentage points (e.g. -0.8 or +0.6) */
+  emaeDeltaPct?: number;
   credibility?: number;
   countryRiskBps?: number;
   cajaCUT?: number;
   treasuryDeficitTrn?: number;
   politicalTension?: number;
   socialUnrestPct?: number;
+  /** Direct change to congressional / fiscal governability (pp) */
+  governabilityDeltaPct?: number;
+  /** Direct change to Presidential public approval / image (pp) */
+  presidentialApprovalDeltaPct?: number;
   realWageIndex?: number;
   seguridadJuridica?: number;
   deudaFlotanteTrn?: number;
   silobolsasStock?: number;
+  stockGanaderoDelta?: number;
 }
 
 export interface SystemicEventOption {
@@ -3350,6 +3360,7 @@ export interface ActiveSystemicEvent {
   severity: SystemicEventSeverity;
   isUnique: boolean;
   isFollowUp: boolean;
+  roleCompatibility?: EventRoleCompatibility;
   followUpOriginTitle?: string;
   followUpOriginChoice?: string;
   title: string;
@@ -3393,6 +3404,44 @@ export interface EventDirectorState {
   resolvedHistory: ResolvedSystemicEventRecord[];
   lastBaseProbabilityPct: number;
   lastDirectorNote: string | null;
+}
+
+export interface SystemicEventDefinition {
+  id: string;
+  category: SystemicEventCategory;
+  /** Thematic front group key for catalog organization and reporting */
+  thematicFront?:
+    | 'cambiario-monetario'
+    | 'fiscal-federal-empresas'
+    | 'sector-real-agro-energia'
+    | 'sindical-social-previsional'
+    | 'judicial-institucional-geopolitico'
+    | 'cisnes-negros'
+    | 'cisnes-blancos';
+  severity: SystemicEventSeverity;
+  isUnique: boolean;
+  /** Mandatory cooldown in turns for recurring events (strictly 10..16) */
+  cooldownTurns: number;
+  /** True for sequel events that only fire when scheduled via followUpEventId */
+  isFollowUpOnly?: boolean;
+  /** Explicit Spanish role compatibility badge (BCRA, MINISTRO, AMBOS) */
+  roleCompatibility?: EventRoleCompatibility;
+  eligibleRoles: PlayerRole[];
+  title: string;
+  summary: string;
+  sourceDesk: string;
+  baseWeight: number;
+  mutatorMultipliers?: {
+    climaCiclo?: Partial<Record<ClimaCicloMutator, number>>;
+    contextoGlobal?: Partial<Record<ContextoGlobalMutator, number>>;
+    climaSocialPolitico?: Partial<Record<ClimaSocialPoliticoMutator, number>>;
+  };
+  /** Optional dynamic eligibility gate based strictly on real macro state / mutators (never fixed month) */
+  isEligible?: (snap: MacroSnapshot, mutators: WorldSeedMutators) => boolean;
+  /** Dynamic weight multiplier driven by current real macroeconomic state */
+  computeStateAffinity: (snap: MacroSnapshot) => { multiplier: number; reason: string };
+  /** Builds 2–3 response choices adapted to the real legal attributes of the played role */
+  buildOptions: (role: PlayerRole, snap: MacroSnapshot) => SystemicEventOption[];
 }
 
 
